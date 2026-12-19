@@ -4,6 +4,7 @@ import { createApp } from "../app.js";
 import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter } from "../adapters/payment.js";
+import { AuthService } from "../services/auth.service.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 
 describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, EUR/GBP/JPY)", () => {
@@ -177,5 +178,59 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
     const tel = await services.analytics.getEventTelemetry(paris.event.id);
     expect(tel.metrics.faceValueResalesCompleted).toBe(1);
     expect(tel.currency).toBe("EUR");
+  });
+
+  it("enforces DEMO_SANDBOX_MODE security boundaries for OTP preview and sandbox reset", async () => {
+    const dbHandle = await createDatabase();
+    handles.push(dbHandle);
+
+    // 1. Disabled by default: POST /api/demo/reset MUST return 404
+    const prodApp = createApp({
+      db: dbHandle.db,
+      paymentAdapter: new MockPaymentAdapter(),
+      identityAdapter: new DefaultIdentityAdapter("sandbox-boundary-pepper"),
+      demoSandboxMode: false
+    });
+    const blockedReset = await prodApp.app.request("/api/demo/reset", { method: "POST" });
+    expect(blockedReset.status).toBe(404);
+
+    // Production AuthService without sandbox opt-in MUST hide devPreviewCode
+    const strictAuth = new AuthService(dbHandle.db, {
+      isProduction: true,
+      allowSandboxOtpPreview: false
+    });
+    await prodApp.services.ticketing.registerIdentity({
+      email: "strict.fan@example.com",
+      displayName: "Strict Fan",
+      phoneNumber: "+14158829911"
+    });
+    const hiddenOtp = await strictAuth.requestOtp("strict.fan@example.com");
+    expect(hiddenOtp.devPreviewCode).toBeUndefined();
+
+    // Production AuthService WITH explicit allowSandboxOtpPreview exposes OTP for public Live Demo
+    const sandboxAuth = new AuthService(dbHandle.db, {
+      isProduction: true,
+      allowSandboxOtpPreview: true
+    });
+    const previewOtp = await sandboxAuth.requestOtp("strict.fan@example.com");
+    expect(previewOtp.devPreviewCode).toMatch(/^\d{6}$/);
+
+    // 2. Enabled sandbox mode: POST /api/demo/reset restores clean 6-country dataset
+    const demoApp = createApp({
+      db: dbHandle.db,
+      paymentAdapter: new MockPaymentAdapter(),
+      identityAdapter: new DefaultIdentityAdapter("sandbox-boundary-pepper"),
+      demoSandboxMode: true
+    });
+    const okReset = await demoApp.app.request("/api/demo/reset", { method: "POST" });
+    expect(okReset.status).toBe(200);
+    const body = (await okReset.json()) as { reset: boolean; eventsCount: number };
+    expect(body.reset).toBe(true);
+    expect(body.eventsCount).toBe(6);
+
+    const healthRes = await demoApp.app.request("/health");
+    const health = (await healthRes.json()) as { demoSandboxMode: boolean; dbDriver: string };
+    expect(health.demoSandboxMode).toBe(true);
+    expect(health.dbDriver).toBe("pglite");
   });
 });

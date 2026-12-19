@@ -3,261 +3,1025 @@ export type LocaleKey = "en" | "zh-TW" | "fr" | "de" | "ja";
 export interface UiStrings {
   label: string;
   intlLocale: string;
-  subtitle: string;
-  actingIdentity: string;
-  registerBtn: string;
+  // Nav
+  navHome: string;
+  navTickets: string;
+  navMarketplace: string;
+  navAccount: string;
+  navVenueOps: string;
+  liveConnected: string;
+  liveOffline: string;
   closeBtn: string;
+  // Home View
+  homeKicker: string;
+  homeTitleLine1: string;
+  homeTitleHighlight: string;
+  homeSubtitle: string;
+  ctaGameDayTickets: string;
+  ctaBrowseMarketplace: string;
+  ctaHowFairWorks: string;
+  homePassPreviewTag: string;
+  homeUpcomingTitle: string;
+  homeSeeAllEvents: string;
+  trust1Title: string;
+  trust1Desc: string;
+  trust2Title: string;
+  trust2Desc: string;
+  trust3Title: string;
+  trust3Desc: string;
+  // Marketplace View
+  marketHeroTitle: string;
+  marketHeroSub: string;
+  searchPlaceholder: string;
+  filterAll: string;
+  featuredEventsTitle: string;
+  viewDetailsBtn: string;
+  scalperEstLabel: string;
+  faceValueLabel: string;
+  // 4-step Ticket Selection Flow
+  ticketSelectionTitle: string;
+  stepAddTicketsTitle: string;
+  stepAddTicketsSub: string;
+  stepReviewTitle: string;
+  stepReviewSub: string;
+  stepDoneTitle: string;
+  stepDoneSub: string;
+  selectTierLabel: string;
+  qtyLabel: string;
+  maxLimitNotePrefix: string;
+  availableSeatsPrefix: string;
+  autoBuyCheckboxLabel: string;
+  continueBtn: string;
+  confirmOrderBtn: string;
+  backBtn: string;
+  lotteryDrawnInfo: string;
+  lotteryOpenInfo: string;
+  verifyLotteryFairnessBtn: string;
+  lotteryAuditPassed: string;
+  priceBreakdownTitle: string;
+  buyerPaysLabel: string;
+  sellerRefundLabel: string;
+  organizerFeeLabel: string;
+  platformProfitLabel: string;
+  viewMyTicketsBtn: string;
+  // Tickets View (Gameday Pass + Manage Tickets)
+  modeGamedayPass: string;
+  modeManageTickets: string;
+  noActivePassTitle: string;
+  noActivePassSub: string;
+  qrUnlocksInPrefix: string;
+  qrLiveReadyLabel: string;
+  previewUnlockedToggle: string;
+  screenshotsNotValid: string;
+  addToWalletBtn: string;
+  walletAddedNote: string;
+  transferOrSellBtn: string;
+  metaSection: string;
+  metaSeat: string;
+  metaGateOpens: string;
+  metaShowtime: string;
+  metaOrderNo: string;
+  metaFaceValuePaid: string;
+  yourTicketsHeader: string;
+  searchTicketsPlaceholder: string;
+  incomingTransferBanner: string;
+  acceptTransferBtn: string;
+  selectTicketsPrompt: string;
+  ticketsSelectedSuffix: string;
+  sellMarketplaceBtn: string;
+  transferFriendBtn: string;
+  withdrawListingBtn: string;
+  // Sell & Transfer Modals
+  sellModalTitle: string;
+  sellModalSubtitle: string;
+  askingPriceLabel: string;
+  testScalperMarkupBtn: string;
+  confirmFaceValueListBtn: string;
+  transferModalTitle: string;
+  transferRecipientLabel: string;
+  sendTransferBtn: string;
+  transferBlockedExplain: string;
+  // Account View
+  profileTitle: string;
+  memberIdPrefix: string;
+  emailLabel: string;
+  phoneLabel: string;
+  verifiedLabel: string;
+  kycTierLabel: string;
+  passkeyLabel: string;
+  registerNewFanBtn: string;
   gdprEraseBtn: string;
-  tabExchange: string;
-  tabLottery: string;
-  tabGate: string;
-  tabTelemetry: string;
-  faceValueFrom: string;
-  scalperEst: string;
-  myTicketsTitle: string;
-  myTicketsDesc: string;
-  returnToPoolBtn: string;
-  controlledTransferBtn: string;
-  waitlistTitle: string;
-  waitlistDesc: string;
-  autoBuyLabel: string;
-  joinWaitlistBtn: string;
-  breakdownTitle: string;
-  faceValueLine: string;
-  buyerPaysLine: string;
-  sellerReceivesLine: string;
-  organizerSubsidyLine: string;
-  platformProfitLine: string;
-  lotteryTitle: string;
-  auditDrawBtn: string;
-  gateWalletTitle: string;
-  gateScannerTitle: string;
+  managePaymentsTitle: string;
+  pendingRefundLabel: string;
+  walletCreditLabel: string;
+  autoBuyMethodLabel: string;
+  autoBuyMethodVal: string;
+  payoutRouteLabel: string;
+  payoutRouteVal: string;
+  sandboxSwitcherTitle: string;
+  sandboxSwitcherDesc: string;
+  resetSandboxBtn: string;
+  openApiSpecBtn: string;
+  // Register modal
+  registerModalTitle: string;
+  registerNamePlaceholder: string;
+  registerEmailPlaceholder: string;
+  registerPhonePlaceholder: string;
+  registerGovPlaceholder: string;
+  registerSubmitBtn: string;
+  // Venue Ops View
+  opsTitle: string;
+  opsSub: string;
+  opsTabScanner: string;
+  opsTabAnalytics: string;
+  opsSelectEventLabel: string;
+  scannerTitle: string;
+  scannerDesc: string;
+  scannerInputPlaceholder: string;
+  startCameraBtn: string;
+  stopCameraBtn: string;
   offlineVerifyBtn: string;
-  onlineCheckInBtn: string;
+  queueOfflineBtn: string;
+  commitCheckInBtn: string;
+  syncQueuePrefix: string;
+  syncQueueSuffix: string;
+  admitEligibleStamp: string;
+  gateDeniedStamp: string;
   statFanSavings: string;
   statResales: string;
   statSubsidy: string;
-  statAttendanceProfit: string;
-  auditTrailTitle: string;
-  policySnapshotTitle: string;
+  statAttendance: string;
+  opsWorkersTitle: string;
+  expireOffersBtn: string;
+  releaseSettlementsBtn: string;
+  opsLotteryAdminTitle: string;
+  opsDrawLotteryBtn: string;
+  opsComplianceTitle: string;
+  opsAuditLedgerTitle: string;
+  viewRawJson: string;
+  // Feedback messages
+  msgSwitchedRole: string;
+  msgSandboxReset: string;
+  msgFanRegistered: string;
+  msgListedMatched: string;
+  msgListedOpen: string;
+  msgListingWithdrawn: string;
+  msgTransferSent: string;
+  msgTransferClaimed: string;
+  msgWaitlistMatched: string;
+  msgWaitlistJoined: string;
+  msgLotteryEntered: string;
+  msgLotteryDrawn: string;
+  msgGateAdmitted: string;
+  msgOfflineQueued: string;
+  msgOfflineSynced: string;
+  msgWorkersDone: string;
 }
 
 export const LOCALES: Record<LocaleKey, UiStrings> = {
   en: {
     label: "EN",
     intlLocale: "en-US",
-    subtitle:
-      "Closed-loop open-source fair-value ticketing across US, EU, UK, Taiwan, and Japan: OTP/Passkey RBAC, verified lottery, zero-escrow Refund-and-Reissue exchange, GDPR Art. 17 erasure, and Open FairPass Ed25519 offline gate verification.",
-    actingIdentity: "Authenticated Session Identity (OTP)",
-    registerBtn: "+ Register Fan",
+    navHome: "Home",
+    navTickets: "Tickets",
+    navMarketplace: "Marketplace",
+    navAccount: "Account",
+    navVenueOps: "Venue Ops",
+    liveConnected: "LIVE API",
+    liveOffline: "OFFLINE",
     closeBtn: "Close",
-    gdprEraseBtn: "GDPR Art. 17 Erase",
-    tabExchange: "01 / Fair Exchange & Transfer",
-    tabLottery: "02 / Verified Lottery",
-    tabGate: "03 / FairPass & Offline Gate",
-    tabTelemetry: "04 / Telemetry & Ops",
-    faceValueFrom: "Face Value from",
-    scalperEst: "Scalper Est.",
-    myTicketsTitle: "My Tickets & Face-Value Return Pool",
-    myTicketsDesc:
-      "Ownership is enforced via authenticated session; resale price is hard-capped at 100% original face value.",
-    returnToPoolBtn: "Return at Face Value",
-    controlledTransferBtn: "Controlled Transfer",
-    waitlistTitle: "Anonymous FIFO Waitlist & Auto-Buy (Zero-Escrow)",
-    waitlistDesc:
-      "Returned tickets never hit public FCFS pages (defeating bots). Pre-authorized Auto-Buy settles atomically with zero pooled escrow funds.",
-    autoBuyLabel: "Enable zero-escrow off-session Auto-Buy (SetupIntent / Token)",
-    joinWaitlistBtn: "Join / Upgrade Fair Waitlist",
-    breakdownTitle: "All-In Upfront Resale Breakdown",
-    faceValueLine: "Original Face Value",
-    buyerPaysLine: "All-In Buyer Total",
-    sellerReceivesLine: "Seller Native Refund",
-    organizerSubsidyLine: "Organizer Gateway Cost Absorption",
-    platformProfitLine: "Platform Profit Commission",
-    lotteryTitle: "Primary Verified Lottery (Commit-Reveal Draw)",
-    auditDrawBtn: "Independently Verify Commit-Reveal Fairness (SHA-256)",
-    gateWalletTitle: "Open FairPass Dynamic Ticket Wallet",
-    gateScannerTitle: "Venue Offline Gate Scanner (Ed25519 + Camera + Batch Sync)",
-    offlineVerifyBtn: "1. Offline Ed25519 Verify",
-    onlineCheckInBtn: "2. Commit Gate Check-In (Staff)",
-    statFanSavings: "Estimated Fan Savings vs Scalpers",
-    statResales: "Face-Value Resales Completed",
+    homeKicker: "OFFICIAL FACE-VALUE TICKETS · ZERO SCALPER MARKUP",
+    homeTitleLine1: "Your home for",
+    homeTitleHighlight: "100% Face-Value Tickets",
+    homeSubtitle:
+      "Buy, hold, transfer, and resell live event tickets with zero junk fees, verified fan protection, and dynamic entry passes that keep scalpers out.",
+    ctaGameDayTickets: "Access Your Game Day Tickets",
+    ctaBrowseMarketplace: "Browse Available Tickets",
+    ctaHowFairWorks: "Venue Scanner & Anti-Scalping Ops",
+    homePassPreviewTag: "NEXT EVENT PASS",
+    homeUpcomingTitle: "Featured Global Events",
+    homeSeeAllEvents: "Explore Marketplace",
+    trust1Title: "100% Face-Value Cap",
+    trust1Desc: "Resale prices are locked to original face value. Markups are rejected at checkout.",
+    trust2Title: "Zero-Escrow Instant Refund",
+    trust2Desc: "When your seat matches a waiting fan, your original card is refunded automatically.",
+    trust3Title: "Anti-Screenshot Entry Pass",
+    trust3Desc: "Dynamic Ed25519 QR codes unlock near showtime and verify offline at every gate.",
+    marketHeroTitle: "The safest way to buy and sell tickets",
+    marketHeroSub: "Every ticket on the official Marketplace is verified and capped at 100% original face value.",
+    searchPlaceholder: "Search city, venue, or event...",
+    filterAll: "All Regions",
+    featuredEventsTitle: "Featured Events",
+    viewDetailsBtn: "View Details",
+    scalperEstLabel: "Scalper est.",
+    faceValueLabel: "Face value",
+    ticketSelectionTitle: "Ticket selection",
+    stepAddTicketsTitle: "2. Add tickets",
+    stepAddTicketsSub: "Select your tier and how many tickets you want for this event",
+    stepReviewTitle: "3. Review & confirm",
+    stepReviewSub: "Transparent all-in pricing with $0 platform profit commission",
+    stepDoneTitle: "4. Confirmed",
+    stepDoneSub: "Your fair-value request is locked in with zero scalper fees",
+    selectTierLabel: "Seat Level / Tier",
+    qtyLabel: "# of tickets",
+    maxLimitNotePrefix: "*Max tickets you can purchase:",
+    availableSeatsPrefix: "*Available Seats:",
+    autoBuyCheckboxLabel: "Enable instant Auto-Buy when a fan lists a ticket at face value (zero upfront hold)",
+    continueBtn: "Continue",
+    confirmOrderBtn: "Confirm Fair-Value Entry",
+    backBtn: "Back",
+    lotteryDrawnInfo: "Primary draw finished — join the official FIFO Face-Value Waitlist below.",
+    lotteryOpenInfo: "Verified Fan Lottery is OPEN — enter at original face value.",
+    verifyLotteryFairnessBtn: "Verify Draw Fairness (SHA-256)",
+    lotteryAuditPassed: "Fairness verified: revealed draw seed matches the pre-draw SHA-256 commitment.",
+    priceBreakdownTitle: "All-In Upfront Price Breakdown",
+    buyerPaysLabel: "Total You Pay (All-In)",
+    sellerRefundLabel: "Original Holder Refund",
+    organizerFeeLabel: "Gateway Cost (Organizer Absorbs)",
+    platformProfitLabel: "Platform Resale Profit",
+    viewMyTicketsBtn: "Go to My Tickets",
+    modeGamedayPass: "Game Day Pass",
+    modeManageTickets: "Manage Your Tickets",
+    noActivePassTitle: "No active tickets yet",
+    noActivePassSub: "Browse the official Marketplace to join a face-value event or switch demo persona in Account.",
+    qrUnlocksInPrefix: "QR unlocks in",
+    qrLiveReadyLabel: "Dynamic Gate QR Active",
+    previewUnlockedToggle: "Demo: Preview unlocked gameday QR now",
+    screenshotsNotValid: "Screenshots are not valid for entry.",
+    addToWalletBtn: "Save Offline FairPass (FP1)",
+    walletAddedNote: "Signed Ed25519 pass cached for offline gate scan.",
+    transferOrSellBtn: "View transfer or face-value sell options",
+    metaSection: "Section",
+    metaSeat: "Seat",
+    metaGateOpens: "Gate Opens",
+    metaShowtime: "Showtime",
+    metaOrderNo: "Order #",
+    metaFaceValuePaid: "Face Value Paid",
+    yourTicketsHeader: "Your Tickets",
+    searchTicketsPlaceholder: "Search your events or seats...",
+    incomingTransferBanner: "Pending ticket transfer sent to your email",
+    acceptTransferBtn: "Accept Transfer",
+    selectTicketsPrompt: "Select ticket(s) to transfer or sell at face value.",
+    ticketsSelectedSuffix: "ticket(s) selected",
+    sellMarketplaceBtn: "Sell on Marketplace",
+    transferFriendBtn: "Transfer to Friend",
+    withdrawListingBtn: "Withdraw Listing",
+    sellModalTitle: "Sell on Official Marketplace",
+    sellModalSubtitle: "Your ticket goes directly to the next verified fan in line at 100% original face value.",
+    askingPriceLabel: "Asking Price",
+    testScalperMarkupBtn: "Try Scalper Price (+250%)",
+    confirmFaceValueListBtn: "List at 100% Face Value",
+    transferModalTitle: "Transfer Ticket to a Friend",
+    transferRecipientLabel: "Friend's verified email address",
+    sendTransferBtn: "Send Controlled Transfer",
+    transferBlockedExplain:
+      "Direct friend-to-friend transfers are disabled under this event's anti-scalping rule to prevent off-platform cash markups. Use the Official Marketplace to get a 100% face-value refund.",
+    profileTitle: "Profile Info",
+    memberIdPrefix: "Fan ID",
+    emailLabel: "Email",
+    phoneLabel: "Phone #",
+    verifiedLabel: "Verified",
+    kycTierLabel: "Identity Verification",
+    passkeyLabel: "Passkey Protection",
+    registerNewFanBtn: "+ Register New Fan",
+    gdprEraseBtn: "Erase My Personal Data (GDPR Art. 17)",
+    managePaymentsTitle: "Manage Payments",
+    pendingRefundLabel: "Pending Amount",
+    walletCreditLabel: "Wallet Credit",
+    autoBuyMethodLabel: "Auto-Buy Card on File",
+    autoBuyMethodVal: "Pre-Authorized · Zero Escrow",
+    payoutRouteLabel: "Marketplace Refund Method",
+    payoutRouteVal: "Native Card Refund (<= 170 days)",
+    sandboxSwitcherTitle: "Live Demo Persona & Sandbox Controls",
+    sandboxSwitcherDesc: "Switch roles instantly using real backend OTP sessions, or reset all 6 global events.",
+    resetSandboxBtn: "Reset Demo Sandbox",
+    openApiSpecBtn: "OpenAPI 3.1 Spec",
+    registerModalTitle: "Create Verified Fan Account",
+    registerNamePlaceholder: "Full name (e.g. Jordan Taylor)",
+    registerEmailPlaceholder: "Email address",
+    registerPhonePlaceholder: "Mobile number E.164 (try +1555... to test VoIP block)",
+    registerGovPlaceholder: "Optional Gov ID token (leave blank for carrier SMS)",
+    registerSubmitBtn: "Verify & Sign In",
+    opsTitle: "Venue Gate & Organizer Operations",
+    opsSub: "Staff turnstile verification, cryptographic lottery control, and anti-scalping telemetry.",
+    opsTabScanner: "Gate Scanner (Staff)",
+    opsTabAnalytics: "Anti-Scalping Telemetry & Law",
+    opsSelectEventLabel: "Active Event",
+    scannerTitle: "Offline Venue Gate Scanner (Ed25519 + CRL)",
+    scannerDesc: "Verify dynamic QR passes offline with zero network; Staff or Organizer role required to commit entry.",
+    scannerInputPlaceholder: "Paste FP1.<payload>.<signature> token or scan with camera",
+    startCameraBtn: "Start Camera",
+    stopCameraBtn: "Stop Camera",
+    offlineVerifyBtn: "1. Offline Verify",
+    queueOfflineBtn: "Queue Offline",
+    commitCheckInBtn: "2. Commit Entry (Staff)",
+    syncQueuePrefix: "Sync",
+    syncQueueSuffix: "Offline Scans",
+    admitEligibleStamp: "ADMITTED // SIGNATURE, TTL & REVOCATION LIST VERIFIED",
+    gateDeniedStamp: "ENTRY DENIED",
+    statFanSavings: "Est. Fan Savings vs Scalpers",
+    statResales: "Face-Value Resales",
     statSubsidy: "Organizer Gateway Subsidy",
-    statAttendanceProfit: "Gate Attendance / Platform Fee",
-    auditTrailTitle: "Immutable Audit Ledger (Append-Only)",
-    policySnapshotTitle: "Jurisdiction Compliance & Anti-Scalping Policy"
+    statAttendance: "Attendance / Platform Profit",
+    opsWorkersTitle: "Organizer Background Workers",
+    expireOffersBtn: "Recycle Expired 15m Holds",
+    releaseSettlementsBtn: "Release Due Refunds",
+    opsLotteryAdminTitle: "Commit-Reveal Lottery Controls",
+    opsDrawLotteryBtn: "Run Verifiable Draw (Admin)",
+    opsComplianceTitle: "Jurisdiction Compliance Profile",
+    opsAuditLedgerTitle: "Immutable Audit Ledger",
+    viewRawJson: "Inspect Raw Policy JSON",
+    msgSwitchedRole: "Signed in via real OTP session",
+    msgSandboxReset: "Demo sandbox restored to clean 6-country state",
+    msgFanRegistered: "Verified fan account created and signed in",
+    msgListedMatched: "Sold at face value! Atomic refund & reissue completed",
+    msgListedOpen: "Ticket listed on Official Marketplace; old barcode revoked",
+    msgListingWithdrawn: "Listing withdrawn and ticket restored to your wallet",
+    msgTransferSent: "Transfer invitation sent (48h claim window)",
+    msgTransferClaimed: "Transfer accepted! New ticket added to your wallet",
+    msgWaitlistMatched: "Matched immediately at 100% face value",
+    msgWaitlistJoined: "Added to the official FIFO Face-Value Waitlist",
+    msgLotteryEntered: "Entered the Verified Fan Lottery at face value",
+    msgLotteryDrawn: "Commit-Reveal lottery draw completed",
+    msgGateAdmitted: "Ticket admitted and signed receipt issued",
+    msgOfflineQueued: "Offline scan saved to local sync queue",
+    msgOfflineSynced: "Offline scans synchronized with server",
+    msgWorkersDone: "Background maintenance completed"
   },
   "zh-TW": {
     label: "繁中",
     intlLocale: "zh-TW",
-    subtitle:
-      "支援美國、歐盟、英國、台灣與日本之跨國閉環反黃牛票務引擎：OTP/Passkey 權限隔離、實名抽籤、零託管退款重發、GDPR 第 17 條抹除與 Open FairPass Ed25519 離線驗票。",
-    actingIdentity: "已驗證 Session 身分 (OTP Authenticated)",
-    registerBtn: "+ 註冊實名",
+    navHome: "首頁",
+    navTickets: "我的票券",
+    navMarketplace: "原價市集",
+    navAccount: "我的帳戶",
+    navVenueOps: "場館與營運",
+    liveConnected: "即時連線",
+    liveOffline: "離線",
     closeBtn: "關閉",
-    gdprEraseBtn: "GDPR 第 17 條個資抹除",
-    tabExchange: "01 / 原價交換池與轉讓 (Exchange)",
-    tabLottery: "02 / 實名驗證抽籤 (Lottery)",
-    tabGate: "03 / FairPass 與離線驗票 (Gate)",
-    tabTelemetry: "04 / 反黃牛數據與運維 (Telemetry)",
-    faceValueFrom: "原價起",
-    scalperEst: "黃牛估價",
-    myTicketsTitle: "我的票券與原價退回交換池",
-    myTicketsDesc: "後端強制以 Session 驗證所有權，且鎖定轉售價格不得高於原始實付票面價。",
-    returnToPoolBtn: "交回原價池",
-    controlledTransferBtn: "受控轉贈",
-    waitlistTitle: "匿名 FIFO 候補與自動扣款 (Zero-Escrow)",
-    waitlistDesc:
-      "退回票券不進入公開搶購頁以杜絕機器人秒搶。啟用預授權自動扣款不託管任何預付款，有票即原價成交。",
-    autoBuyLabel: "啟用零託管預授權自動原價扣款 (SetupIntent / Token)",
-    joinWaitlistBtn: "加入 / 升級官方原價候補",
-    breakdownTitle: "全包透明原價交易試算 (All-In Pricing)",
-    faceValueLine: "原始票面價 (Face Value)",
-    buyerPaysLine: "買家全包實付總額",
-    sellerReceivesLine: "賣家原卡退款實收",
-    organizerSubsidyLine: "主辦方吸收金流成本 (雙邊)",
-    platformProfitLine: "平台抽成利潤 (Platform Profit)",
-    lotteryTitle: "一級實名抽籤 (Commit-Reveal Verifiable Draw)",
-    auditDrawBtn: "瀏覽器端獨立驗證 Commit-Reveal 公平性 (SHA-256)",
-    gateWalletTitle: "Open FairPass 動態憑證錢包",
-    gateScannerTitle: "場館離線驗票閘口 (Ed25519 + 相機掃碼 + 批次對帳)",
-    offlineVerifyBtn: "1. 瀏覽器離線驗票",
-    onlineCheckInBtn: "2. 線上正式核銷 (Gate Staff)",
-    statFanSavings: "為粉絲節省預估黃牛溢價",
-    statResales: "原價二手交換成交張數",
-    statSubsidy: "主辦方吸收金流補貼成本",
-    statAttendanceProfit: "實際驗票進場率 / 平台抽成",
-    auditTrailTitle: "不可變稽核事件帳本 (Append-Only Audit Trail)",
-    policySnapshotTitle: "跨區法規與反黃牛策略設定快照"
+    homeKicker: "官方原價票券平台 · 零黃牛加價 · 零隱藏手續費",
+    homeTitleLine1: "屬於真粉絲的",
+    homeTitleHighlight: "100% 原價購票主場",
+    homeSubtitle:
+      "買票、入場、轉贈與原價釋出全在一站完成。系統強制鎖定原價上限、零託管原卡自動退款，並以動態防截圖憑證徹底杜絕黃牛。",
+    ctaGameDayTickets: "開啟我的活動入場票",
+    ctaBrowseMarketplace: "瀏覽官方原價市集",
+    ctaHowFairWorks: "場館驗票與反黃牛後台",
+    homePassPreviewTag: "即將登場入場券",
+    homeUpcomingTitle: "精選跨國原價場次",
+    homeSeeAllEvents: "前往原價市集",
+    trust1Title: "100% 原價硬上限",
+    trust1Desc: "轉售價格由系統強制鎖定於原始票面價，任何加價行為於結帳前即遭攔截。",
+    trust2Title: "零託管原卡自動退款",
+    trust2Desc: "票券媒合給候補粉絲後，款項自動原卡退回，平台不託管預付款、不賺價差。",
+    trust3Title: "防截圖動態入場憑證",
+    trust3Desc: "開演前自動解鎖短效 Ed25519 動態 QR，即使場館斷網仍可秒速離線驗票。",
+    marketHeroTitle: "最安心的原價買賣票券市集",
+    marketHeroSub: "官方市集內所有票券皆經實名驗證，強制鎖定 100% 原始票面價，絕無黃牛溢價。",
+    searchPlaceholder: "搜尋城市、場館或活動名稱...",
+    filterAll: "全部地區",
+    featuredEventsTitle: "精選活動場次",
+    viewDetailsBtn: "查看票種",
+    scalperEstLabel: "黃牛估價",
+    faceValueLabel: "官方原價",
+    ticketSelectionTitle: "選擇票種與張數",
+    stepAddTicketsTitle: "2. 選擇票數",
+    stepAddTicketsSub: "挑選您想參與的票區與張數（全額原價透明標示）",
+    stepReviewTitle: "3. 確認原價明細",
+    stepReviewSub: "全包原價透明計價，平台轉售抽成固定為 0 元",
+    stepDoneTitle: "4. 已完成登記",
+    stepDoneSub: "您的官方原價排隊或抽籤登記已鎖定生效",
+    selectTierLabel: "選擇票區",
+    qtyLabel: "購買張數",
+    maxLimitNotePrefix: "*每人限購上限：",
+    availableSeatsPrefix: "*剩餘席次：",
+    autoBuyCheckboxLabel: "啟用原價自動候補扣款（有粉絲原價釋出即自動成交，不預先圈存資金）",
+    continueBtn: "下一步",
+    confirmOrderBtn: "確認原價送出",
+    backBtn: "返回",
+    lotteryDrawnInfo: "首輪實名抽籤已完成，歡迎加入官方 FIFO 原價候補佇列。",
+    lotteryOpenInfo: "本場次開放實名抽籤登記，全程原價保障。",
+    verifyLotteryFairnessBtn: "獨立驗證抽籤公平性 (SHA-256)",
+    lotteryAuditPassed: "公平性驗證通過：開獎種子與事前 SHA-256 承諾雜湊完全吻合。",
+    priceBreakdownTitle: "全包原價透明明細",
+    buyerPaysLabel: "買家實付總額",
+    sellerRefundLabel: "原持票人原卡實收退款",
+    organizerFeeLabel: "金流手續費（主辦方吸收）",
+    platformProfitLabel: "平台轉售抽成利潤",
+    viewMyTicketsBtn: "前往我的票券",
+    modeGamedayPass: "活動入場券 (QR)",
+    modeManageTickets: "管理票券 (轉售 / 轉贈)",
+    noActivePassTitle: "目前尚無有效入場券",
+    noActivePassSub: "請前往原價市集報名活動，或於「我的帳戶」切換示範身分體驗。",
+    qrUnlocksInPrefix: "QR 憑證解鎖倒數",
+    qrLiveReadyLabel: "動態入場憑證已生效",
+    previewUnlockedToggle: "Demo 模式：立即預覽已解鎖之入場動態 QR",
+    screenshotsNotValid: "靜態截圖無法用於入場驗票。",
+    addToWalletBtn: "儲存離線入場憑證 (FairPass)",
+    walletAddedNote: "已於本機暫存 Ed25519 數位簽章憑證，場館無網路亦可核驗。",
+    transferOrSellBtn: "查看原價轉售或轉贈選項",
+    metaSection: "票區",
+    metaSeat: "座位",
+    metaGateOpens: "開放入場",
+    metaShowtime: "開演時間",
+    metaOrderNo: "訂單編號",
+    metaFaceValuePaid: "原價實付",
+    yourTicketsHeader: "您持有的票券",
+    searchTicketsPlaceholder: "搜尋您的活動或座位...",
+    incomingTransferBanner: "您有待領取的好友轉贈票券",
+    acceptTransferBtn: "立即驗證領取",
+    selectTicketsPrompt: "勾選票券以執行官方原價釋出或轉贈親友。",
+    ticketsSelectedSuffix: "張票券已選取",
+    sellMarketplaceBtn: "原價上架市集",
+    transferFriendBtn: "轉贈給親友",
+    withdrawListingBtn: "撤回上架",
+    sellModalTitle: "於官方市集原價釋出",
+    sellModalSubtitle: "票券將直接依序原價媒合給候補粉絲，成交後原卡自動全額退費。",
+    askingPriceLabel: "設定轉售價格",
+    testScalperMarkupBtn: "實測黃牛加價 (+250%)",
+    confirmFaceValueListBtn: "確認 100% 原價釋出",
+    transferModalTitle: "受控轉贈給親友",
+    transferRecipientLabel: "親友實名註冊之電子郵件",
+    sendTransferBtn: "發送 48 小時領取邀請",
+    transferBlockedExplain:
+      "本場次依反黃牛規範關閉私下點對點轉贈，以防場外私收溢價。請使用「原價上架市集」，系統將為您自動原卡全額退款。",
+    profileTitle: "個人帳戶資料",
+    memberIdPrefix: "粉絲編號",
+    emailLabel: "電子郵件",
+    phoneLabel: "手機號碼",
+    verifiedLabel: "已驗證",
+    kycTierLabel: "實名驗證等級",
+    passkeyLabel: "Passkey 金鑰防護",
+    registerNewFanBtn: "+ 註冊新粉絲帳號",
+    gdprEraseBtn: "執行個資抹除 (GDPR 第 17 條)",
+    managePaymentsTitle: "付款與退款設定",
+    pendingRefundLabel: "待結算金額",
+    walletCreditLabel: "帳戶折抵餘額",
+    autoBuyMethodLabel: "自動候補付款方式",
+    autoBuyMethodVal: "預授權代幣 · 零託管風險",
+    payoutRouteLabel: "市集售出退款路徑",
+    payoutRouteVal: "原卡直接刷退（170 天內）",
+    sandboxSwitcherTitle: "即時沙盒角色切換與重置",
+    sandboxSwitcherDesc: "一鍵以真實後端 OTP 切換粉絲、閘口人員或主辦方角色，或重置 6 國資料。",
+    resetSandboxBtn: "一鍵重置沙盒",
+    openApiSpecBtn: "檢視 OpenAPI 3.1",
+    registerModalTitle: "註冊實名粉絲帳號",
+    registerNamePlaceholder: "姓名或顯示名稱（例：陳小美）",
+    registerEmailPlaceholder: "電子郵件地址",
+    registerPhonePlaceholder: "E.164 手機號（輸入 +1555... 可測 VoIP 攔截）",
+    registerGovPlaceholder: "選填證件 Token（留空為電信門號驗證）",
+    registerSubmitBtn: "驗證門號並立即登入",
+    opsTitle: "場館驗票與主辦方反黃牛營運中心",
+    opsSub: "專供場館入口工作人員與主辦方使用的離線驗票、開獎稽核與合規數據視圖。",
+    opsTabScanner: "場館離線驗票閘口",
+    opsTabAnalytics: "反黃牛數據與法規稽核",
+    opsSelectEventLabel: "選擇場次",
+    scannerTitle: "場館離線驗票掃描器 (Ed25519 + CRL)",
+    scannerDesc: "不需網路即可即時驗證簽章與作廢清單；正式核銷需切換至場館人員或主辦方身分。",
+    scannerInputPlaceholder: "貼上 FP1.<payload>.<signature> 憑證，或啟動鏡頭掃碼",
+    startCameraBtn: "啟動相機",
+    stopCameraBtn: "關閉相機",
+    offlineVerifyBtn: "1. 離線驗證",
+    queueOfflineBtn: "暫存離線佇列",
+    commitCheckInBtn: "2. 正式核銷入場 (Staff)",
+    syncQueuePrefix: "批次同步",
+    syncQueueSuffix: "筆離線驗票",
+    admitEligibleStamp: "核准入場 // 數位簽章、效期與作廢清單驗證通過",
+    gateDeniedStamp: "拒絕入場",
+    statFanSavings: "為粉絲節省預估溢價",
+    statResales: "原價市集成交張數",
+    statSubsidy: "主辦方吸收金流補貼",
+    statAttendance: "進場率 / 平台抽成",
+    opsWorkersTitle: "背景排程運維控制",
+    expireOffersBtn: "回收 15 分鐘逾期保留",
+    releaseSettlementsBtn: "釋放到期延遲退款",
+    opsLotteryAdminTitle: "可驗證抽籤管理 (Commit-Reveal)",
+    opsDrawLotteryBtn: "執行可驗證開獎 (Admin)",
+    opsComplianceTitle: "法域合規策略設定",
+    opsAuditLedgerTitle: "不可變稽核事件帳本",
+    viewRawJson: "檢視原始策略 JSON",
+    msgSwitchedRole: "已透過真實 OTP 切換登入身分",
+    msgSandboxReset: "沙盒已重置為 6 國乾淨初始狀態",
+    msgFanRegistered: "已建立實名帳號並完成 OTP 登入",
+    msgListedMatched: "原價成交！已完成自動退款與新票重發",
+    msgListedOpen: "票券已原價上架官方市集，原條碼同步作廢",
+    msgListingWithdrawn: "已撤回上架並恢復您的入場票券",
+    msgTransferSent: "已發送好友轉贈邀請（48 小時內有效）",
+    msgTransferClaimed: "已領取轉贈！新票已加入您的票夾",
+    msgWaitlistMatched: "候補即時以 100% 原價媒合成交",
+    msgWaitlistJoined: "已排入官方 FIFO 原價候補佇列",
+    msgLotteryEntered: "已完成實名原價抽籤登記",
+    msgLotteryDrawn: "已完成 Commit-Reveal 可驗證開獎",
+    msgGateAdmitted: "驗票通過，已簽發不可否認入場存證",
+    msgOfflineQueued: "已將離線驗票存入本機同步佇列",
+    msgOfflineSynced: "離線驗票批次同步完成",
+    msgWorkersDone: "背景維護排程執行完成"
   },
   fr: {
     label: "FR",
     intlLocale: "fr-FR",
-    subtitle:
-      "Billetterie open-source en circuit fermé (UE, UK, USA, Taïwan, Japon) : tirage vérifiable, revente au prix facial sans séquestre, conformité RGPD Art. 17 et contrôle hors ligne Ed25519.",
-    actingIdentity: "Identité vérifiée (Session OTP)",
-    registerBtn: "+ Inscrire un fan",
+    navHome: "Accueil",
+    navTickets: "Billets",
+    navMarketplace: "Bourse",
+    navAccount: "Compte",
+    navVenueOps: "Ops Salle",
+    liveConnected: "API LIVE",
+    liveOffline: "HORS LIGNE",
     closeBtn: "Fermer",
-    gdprEraseBtn: "Effacement RGPD Art. 17",
-    tabExchange: "01 / Bourse Prix Facial",
-    tabLottery: "02 / Tirage Vérifiable",
-    tabGate: "03 / FairPass & Contrôle",
-    tabTelemetry: "04 / Données & Audit",
-    faceValueFrom: "Prix facial dès",
-    scalperEst: "Marché noir est.",
-    myTicketsTitle: "Mes billets et bourse officielle au prix facial",
-    myTicketsDesc:
-      "La revente est verrouillée au prix facial d'origine (Code pénal art. 313-6-2).",
-    returnToPoolBtn: "Remettre au prix facial",
-    controlledTransferBtn: "Transfert contrôlé",
-    waitlistTitle: "Liste d'attente FIFO anonyme & Auto-Achat",
-    waitlistDesc:
-      "Les billets remis en jeu sont attribués automatiquement sans séquestre financier.",
-    autoBuyLabel: "Activer l'achat automatique pré-autorisé (sans séquestre)",
-    joinWaitlistBtn: "Rejoindre la liste d'attente",
-    breakdownTitle: "Détail transparent tout compris",
-    faceValueLine: "Prix facial d'origine",
-    buyerPaysLine: "Total acheteur tout compris",
-    sellerReceivesLine: "Remboursement vendeur",
-    organizerSubsidyLine: "Frais bancaires absorbés (organisateur)",
-    platformProfitLine: "Commission plateforme",
-    lotteryTitle: "Tirage au sort vérifiable (Commit-Reveal)",
-    auditDrawBtn: "Vérifier l'équité du tirage (SHA-256)",
-    gateWalletTitle: "Portefeuille FairPass dynamique",
-    gateScannerTitle: "Scanner de porte hors ligne (Ed25519 + CRL)",
+    homeKicker: "BILLETS AU PRIX FACIAL · ZÉRO SPÉCULATION",
+    homeTitleLine1: "Votre espace pour des",
+    homeTitleHighlight: "Billets 100% Prix Facial",
+    homeSubtitle:
+      "Achetez, conservez, transférez et revendez vos billets sans frais cachés, avec remboursement automatique et pass dynamique anti-capture.",
+    ctaGameDayTickets: "Accéder à mes billets du jour",
+    ctaBrowseMarketplace: "Explorer les billets disponibles",
+    ctaHowFairWorks: "Scanner d'entrée & Ops Organisateur",
+    homePassPreviewTag: "PROCHAIN PASS",
+    homeUpcomingTitle: "Événements mondiaux à la une",
+    homeSeeAllEvents: "Voir la bourse",
+    trust1Title: "Plafond 100% Prix Facial",
+    trust1Desc: "Revente verrouillée au prix d'origine. Toute surcote est bloquée automatiquement.",
+    trust2Title: "Remboursement sans séquestre",
+    trust2Desc: "Dès qu'un fan achète votre billet, votre carte d'origine est remboursée.",
+    trust3Title: "Pass dynamique anti-capture",
+    trust3Desc: "QR Ed25519 déverrouillé avant le spectacle et vérifiable hors ligne.",
+    marketHeroTitle: "Le moyen le plus sûr d'acheter et vendre des billets",
+    marketHeroSub: "Chaque billet de la bourse officielle est vérifié et plafonné à 100% du prix facial.",
+    searchPlaceholder: "Rechercher ville, salle ou événement...",
+    filterAll: "Toutes régions",
+    featuredEventsTitle: "Événements à la une",
+    viewDetailsBtn: "Voir détails",
+    scalperEstLabel: "Marché noir est.",
+    faceValueLabel: "Prix facial",
+    ticketSelectionTitle: "Sélection des billets",
+    stepAddTicketsTitle: "2. Ajouter des billets",
+    stepAddTicketsSub: "Choisissez votre catégorie et le nombre de billets souhaité",
+    stepReviewTitle: "3. Vérifier et confirmer",
+    stepReviewSub: "Tarification transparente tout compris avec 0 € de marge plateforme",
+    stepDoneTitle: "4. Confirmé",
+    stepDoneSub: "Votre demande au prix facial est enregistrée",
+    selectTierLabel: "Catégorie",
+    qtyLabel: "Nb de billets",
+    maxLimitNotePrefix: "*Maximum par personne :",
+    availableSeatsPrefix: "*Places disponibles :",
+    autoBuyCheckboxLabel: "Activer l'achat automatique au prix facial (sans prépaiement)",
+    continueBtn: "Continuer",
+    confirmOrderBtn: "Confirmer au prix facial",
+    backBtn: "Retour",
+    lotteryDrawnInfo: "Tirage terminé — rejoignez la liste d'attente FIFO au prix facial.",
+    lotteryOpenInfo: "Tirage vérifié OUVERT — inscrivez-vous au prix facial.",
+    verifyLotteryFairnessBtn: "Vérifier l'équité (SHA-256)",
+    lotteryAuditPassed: "Audit validé : la graine révélée correspond à l'engagement SHA-256.",
+    priceBreakdownTitle: "Détail transparent tout compris",
+    buyerPaysLabel: "Total acheteur",
+    sellerRefundLabel: "Remboursement vendeur",
+    organizerFeeLabel: "Frais bancaires (organisateur)",
+    platformProfitLabel: "Commission plateforme",
+    viewMyTicketsBtn: "Voir mes billets",
+    modeGamedayPass: "Pass d'entrée (QR)",
+    modeManageTickets: "Gérer mes billets",
+    noActivePassTitle: "Aucun billet actif",
+    noActivePassSub: "Explorez la bourse officielle ou changez de profil dans Compte.",
+    qrUnlocksInPrefix: "Déverrouillage QR dans",
+    qrLiveReadyLabel: "QR d'entrée dynamique actif",
+    previewUnlockedToggle: "Démo : Prévisualiser le QR déverrouillé",
+    screenshotsNotValid: "Les captures d'écran ne sont pas valides à l'entrée.",
+    addToWalletBtn: "Enregistrer FairPass hors ligne",
+    walletAddedNote: "Pass signé Ed25519 prêt pour un contrôle hors ligne.",
+    transferOrSellBtn: "Options de transfert ou revente prix facial",
+    metaSection: "Zone",
+    metaSeat: "Place",
+    metaGateOpens: "Ouverture portes",
+    metaShowtime: "Début",
+    metaOrderNo: "Commande #",
+    metaFaceValuePaid: "Prix facial payé",
+    yourTicketsHeader: "Vos billets",
+    searchTicketsPlaceholder: "Rechercher un événement ou siège...",
+    incomingTransferBanner: "Transfert de billet en attente sur votre e-mail",
+    acceptTransferBtn: "Accepter le transfert",
+    selectTicketsPrompt: "Sélectionnez un billet à transférer ou revendre au prix facial.",
+    ticketsSelectedSuffix: "billet(s) sélectionné(s)",
+    sellMarketplaceBtn: "Revendre sur la bourse",
+    transferFriendBtn: "Transférer à un ami",
+    withdrawListingBtn: "Retirer l'annonce",
+    sellModalTitle: "Vendre sur la bourse officielle",
+    sellModalSubtitle: "Attribué directement au prochain fan en attente à 100% du prix facial.",
+    askingPriceLabel: "Prix demandé",
+    testScalperMarkupBtn: "Tester surcote (+250%)",
+    confirmFaceValueListBtn: "Mettre en vente au prix facial",
+    transferModalTitle: "Transférer à un proche",
+    transferRecipientLabel: "E-mail vérifié du bénéficiaire",
+    sendTransferBtn: "Envoyer le transfert (48h)",
+    transferBlockedExplain:
+      "Le transfert P2P est désactivé pour cet événement afin d'empêcher les paiements occultes. Utilisez la bourse officielle pour un remboursement à 100%.",
+    profileTitle: "Profil",
+    memberIdPrefix: "ID Fan",
+    emailLabel: "E-mail",
+    phoneLabel: "Téléphone",
+    verifiedLabel: "Vérifié",
+    kycTierLabel: "Vérification d'identité",
+    passkeyLabel: "Clé Passkey",
+    registerNewFanBtn: "+ Nouveau fan",
+    gdprEraseBtn: "Effacer mes données (RGPD Art. 17)",
+    managePaymentsTitle: "Gérer les paiements",
+    pendingRefundLabel: "Montant en attente",
+    walletCreditLabel: "Crédit portefeuille",
+    autoBuyMethodLabel: "Carte Auto-Achat",
+    autoBuyMethodVal: "Pré-autorisée · Sans séquestre",
+    payoutRouteLabel: "Remboursement bourse",
+    payoutRouteVal: "Remboursement carte d'origine",
+    sandboxSwitcherTitle: "Changement de rôle & Bac à sable",
+    sandboxSwitcherDesc: "Testez chaque rôle via OTP réel ou réinitialisez les 6 pays.",
+    resetSandboxBtn: "Réinitialiser la démo",
+    openApiSpecBtn: "Spec OpenAPI 3.1",
+    registerModalTitle: "Créer un compte fan vérifié",
+    registerNamePlaceholder: "Nom complet",
+    registerEmailPlaceholder: "Adresse e-mail",
+    registerPhonePlaceholder: "Mobile E.164 (+1555... teste blocage VoIP)",
+    registerGovPlaceholder: "Jeton ID optionnel",
+    registerSubmitBtn: "Vérifier et se connecter",
+    opsTitle: "Contrôle d'accès & Opérations Organisateur",
+    opsSub: "Scanner hors ligne, tirage cryptographique et suivi anti-spéculation.",
+    opsTabScanner: "Scanner d'entrée (Staff)",
+    opsTabAnalytics: "Données & Conformité",
+    opsSelectEventLabel: "Événement",
+    scannerTitle: "Scanner d'entrée hors ligne (Ed25519 + CRL)",
+    scannerDesc: "Vérification hors ligne instantanée ; rôle Staff requis pour valider l'entrée.",
+    scannerInputPlaceholder: "Coller le jeton FP1 ou scanner à la caméra",
+    startCameraBtn: "Caméra",
+    stopCameraBtn: "Arrêter",
     offlineVerifyBtn: "1. Vérifier hors ligne",
-    onlineCheckInBtn: "2. Valider l'entrée (Staff)",
-    statFanSavings: "Économies fans vs marché noir",
-    statResales: "Reventes au prix facial",
-    statSubsidy: "Subvention frais bancaires",
-    statAttendanceProfit: "Taux de présence / Profit",
-    auditTrailTitle: "Journal d'audit immuable",
-    policySnapshotTitle: "Politique réglementaire de juridiction"
+    queueOfflineBtn: "File locale",
+    commitCheckInBtn: "2. Valider entrée (Staff)",
+    syncQueuePrefix: "Synchroniser",
+    syncQueueSuffix: "scans",
+    admitEligibleStamp: "ENTRÉE VALIDÉE // SIGNATURE, TTL ET CRL CONFORMES",
+    gateDeniedStamp: "ACCÈS REFUSÉ",
+    statFanSavings: "Économies fans estimées",
+    statResales: "Reventes prix facial",
+    statSubsidy: "Frais absorbés",
+    statAttendance: "Présence / Profit",
+    opsWorkersTitle: "Tâches de maintenance",
+    expireOffersBtn: "Recycler offres expirées",
+    releaseSettlementsBtn: "Libérer remboursements",
+    opsLotteryAdminTitle: "Tirage Commit-Reveal",
+    opsDrawLotteryBtn: "Lancer le tirage (Admin)",
+    opsComplianceTitle: "Conformité réglementaire",
+    opsAuditLedgerTitle: "Journal d'audit immuable",
+    viewRawJson: "Voir le JSON brut",
+    msgSwitchedRole: "Connecté via session OTP réelle",
+    msgSandboxReset: "Bac à sable réinitialisé (6 pays)",
+    msgFanRegistered: "Compte fan vérifié créé et connecté",
+    msgListedMatched: "Vendu au prix facial ! Remboursement et réémission effectués",
+    msgListedOpen: "Billet listé au prix facial ; ancien code révoqué",
+    msgListingWithdrawn: "Annonce retirée et billet restauré",
+    msgTransferSent: "Invitation de transfert envoyée (48h)",
+    msgTransferClaimed: "Transfert accepté ! Nouveau billet ajouté",
+    msgWaitlistMatched: "Attribué immédiatement au prix facial",
+    msgWaitlistJoined: "Inscrit sur la liste d'attente FIFO",
+    msgLotteryEntered: "Inscription au tirage confirmée",
+    msgLotteryDrawn: "Tirage Commit-Reveal exécuté",
+    msgGateAdmitted: "Entrée validée avec reçu signé",
+    msgOfflineQueued: "Scan hors ligne enregistré localement",
+    msgOfflineSynced: "Scans hors ligne synchronisés",
+    msgWorkersDone: "Maintenance terminée"
   },
   de: {
     label: "DE",
     intlLocale: "de-DE",
-    subtitle:
-      "Open-Source-Ticketing zum Originalpreis (EU, UK, USA, Taiwan, Japan): verifizierbare Verlosung, treuhandfreier Zweitmarkt, DSGVO Art. 17 Löschung und Offline-Ed25519-Einlass.",
-    actingIdentity: "Verifizierte Sitzung (OTP)",
-    registerBtn: "+ Fan registrieren",
+    navHome: "Start",
+    navTickets: "Tickets",
+    navMarketplace: "Marktplatz",
+    navAccount: "Konto",
+    navVenueOps: "Veranstalter",
+    liveConnected: "LIVE-API",
+    liveOffline: "OFFLINE",
     closeBtn: "Schließen",
-    gdprEraseBtn: "DSGVO Art. 17 löschen",
-    tabExchange: "01 / Fairer Zweitmarkt",
-    tabLottery: "02 / Verlosung",
-    tabGate: "03 / FairPass & Einlass",
-    tabTelemetry: "04 / Telemetrie & Audit",
-    faceValueFrom: "Originalpreis ab",
-    scalperEst: "Schwarzmarkt ca.",
-    myTicketsTitle: "Meine Tickets & offizieller Originalpreis-Pool",
-    myTicketsDesc: "Wiederverkauf ist systemseitig strikt auf 100% Originalpreis begrenzt.",
-    returnToPoolBtn: "Zum Originalpreis einstellen",
-    controlledTransferBtn: "Kontrollierter Transfer",
-    waitlistTitle: "Anonyme FIFO-Warteliste & Auto-Kauf",
-    waitlistDesc:
-      "Zurückgegebene Tickets werden bot-sicher und treuhandfrei an die Warteliste vergeben.",
-    autoBuyLabel: "Treuhandfreien Auto-Kauf aktivieren (SetupIntent / Token)",
-    joinWaitlistBtn: "Warteliste beitreten",
-    breakdownTitle: "Transparente Endpreis-Aufschlüsselung",
-    faceValueLine: "Originalpreis",
-    buyerPaysLine: "Endpreis Käufer",
-    sellerReceivesLine: "Erstattung Verkäufer",
-    organizerSubsidyLine: "Zahlungsgebühren (Veranstalter)",
-    platformProfitLine: "Plattform-Gewinngebühr",
-    lotteryTitle: "Verifizierbare Verlosung (Commit-Reveal)",
-    auditDrawBtn: "Los-Fairness lokal prüfen (SHA-256)",
-    gateWalletTitle: "Open FairPass Ticket-Wallet",
-    gateScannerTitle: "Offline-Einlassscanner (Ed25519 + CRL)",
+    homeKicker: "OFFIZIELLE ORIGINALPREIS-TICKETS · NULL AUFSCHLAG",
+    homeTitleLine1: "Dein Zuhause für",
+    homeTitleHighlight: "100% Originalpreis-Tickets",
+    homeSubtitle:
+      "Kaufen, verwalten, übertragen und zum Originalpreis weiterverkaufen — ohne versteckte Gebühren und mit dynamischem Einlasspass gegen Schwarzmarkt.",
+    ctaGameDayTickets: "Zu deinen Event-Tickets",
+    ctaBrowseMarketplace: "Verfügbare Tickets entdecken",
+    ctaHowFairWorks: "Einlass-Scanner & Veranstalter-Ops",
+    homePassPreviewTag: "NÄCHSTER PASS",
+    homeUpcomingTitle: "Ausgewählte globale Events",
+    homeSeeAllEvents: "Zum Marktplatz",
+    trust1Title: "100% Originalpreis-Deckel",
+    trust1Desc: "Weiterverkauf ist fest auf den Originalpreis begrenzt. Aufschläge werden blockiert.",
+    trust2Title: "Sofort-Erstattung ohne Treuhand",
+    trust2Desc: "Bei Weitergabe an Wartelisten-Fans wird deine Karte automatisch erstattet.",
+    trust3Title: "Anti-Screenshot-Einlasspass",
+    trust3Desc: "Dynamische Ed25519-QR-Codes öffnen kurz vor Beginn und funktionieren offline.",
+    marketHeroTitle: "Der sicherste Weg, Tickets zu kaufen und zu verkaufen",
+    marketHeroSub: "Jedes Ticket im offiziellen Marktplatz ist geprüft und auf 100% Originalpreis gedeckelt.",
+    searchPlaceholder: "Stadt, Arena oder Event suchen...",
+    filterAll: "Alle Regionen",
+    featuredEventsTitle: "Ausgewählte Events",
+    viewDetailsBtn: "Details ansehen",
+    scalperEstLabel: "Schwarzmarkt ca.",
+    faceValueLabel: "Originalpreis",
+    ticketSelectionTitle: "Ticketauswahl",
+    stepAddTicketsTitle: "2. Tickets hinzufügen",
+    stepAddTicketsSub: "Kategorie und gewünschte Ticketanzahl für dieses Event wählen",
+    stepReviewTitle: "3. Prüfen & bestätigen",
+    stepReviewSub: "Transparente Endpreise mit 0 € Plattform-Gewinngebühr",
+    stepDoneTitle: "4. Bestätigt",
+    stepDoneSub: "Deine Originalpreis-Anfrage wurde verbindlich gespeichert",
+    selectTierLabel: "Kategorie",
+    qtyLabel: "Anzahl Tickets",
+    maxLimitNotePrefix: "*Max. Tickets pro Person:",
+    availableSeatsPrefix: "*Verfügbare Plätze:",
+    autoBuyCheckboxLabel: "Sofort-Auto-Kauf aktivieren, sobald ein Fan zum Originalpreis anbietet",
+    continueBtn: "Weiter",
+    confirmOrderBtn: "Zum Originalpreis bestätigen",
+    backBtn: "Zurück",
+    lotteryDrawnInfo: "Verlosung abgeschlossen — tritt der FIFO-Warteliste zum Originalpreis bei.",
+    lotteryOpenInfo: "Verifizierte Verlosung OFFEN — zum Originalpreis teilnehmen.",
+    verifyLotteryFairnessBtn: "Fairness prüfen (SHA-256)",
+    lotteryAuditPassed: "Geprüft: Offengelegter Seed stimmt mit dem SHA-256-Commitment überein.",
+    priceBreakdownTitle: "Transparente Endpreis-Aufschlüsselung",
+    buyerPaysLabel: "Endpreis Käufer",
+    sellerRefundLabel: "Erstattung Verkäufer",
+    organizerFeeLabel: "Zahlungsgebühr (Veranstalter)",
+    platformProfitLabel: "Plattform-Gewinn",
+    viewMyTicketsBtn: "Zu meinen Tickets",
+    modeGamedayPass: "Event-Pass (QR)",
+    modeManageTickets: "Tickets verwalten",
+    noActivePassTitle: "Noch keine aktiven Tickets",
+    noActivePassSub: "Entdecke Events im Marktplatz oder wechsle das Demo-Profil im Konto.",
+    qrUnlocksInPrefix: "QR wird freigeschaltet in",
+    qrLiveReadyLabel: "Dynamischer Einlass-QR aktiv",
+    previewUnlockedToggle: "Demo: Freigeschalteten Event-QR jetzt anzeigen",
+    screenshotsNotValid: "Screenshots sind für den Einlass nicht gültig.",
+    addToWalletBtn: "Offline-FairPass speichern",
+    walletAddedNote: "Signierter Ed25519-Pass für Offline-Scan zwischengespeichert.",
+    transferOrSellBtn: "Transfer- oder Verkaufsoptionen anzeigen",
+    metaSection: "Bereich",
+    metaSeat: "Platz",
+    metaGateOpens: "Einlass",
+    metaShowtime: "Beginn",
+    metaOrderNo: "Bestellnr.",
+    metaFaceValuePaid: "Gezahlter Originalpreis",
+    yourTicketsHeader: "Deine Tickets",
+    searchTicketsPlaceholder: "Eigene Events oder Plätze suchen...",
+    incomingTransferBanner: "Eingehender Ticket-Transfer an deine E-Mail",
+    acceptTransferBtn: "Transfer annehmen",
+    selectTicketsPrompt: "Wähle Tickets für Transfer oder Originalpreis-Verkauf.",
+    ticketsSelectedSuffix: "Ticket(s) gewählt",
+    sellMarketplaceBtn: "Auf Marktplatz verkaufen",
+    transferFriendBtn: "An Freund senden",
+    withdrawListingBtn: "Angebot zurückziehen",
+    sellModalTitle: "Im offiziellen Marktplatz verkaufen",
+    sellModalSubtitle: "Geht direkt zum Originalpreis an den nächsten verifizierten Wartelisten-Fan.",
+    askingPriceLabel: "Angebotspreis",
+    testScalperMarkupBtn: "Aufschlag testen (+250%)",
+    confirmFaceValueListBtn: "Zum 100% Originalpreis einstellen",
+    transferModalTitle: "Ticket an Freund übertragen",
+    transferRecipientLabel: "Verifizierte E-Mail des Empfängers",
+    sendTransferBtn: "Transfer senden (48h)",
+    transferBlockedExplain:
+      "Direkttransfers sind für dieses Event zum Schutz vor Schwarzmarkt deaktiviert. Nutze den offiziellen Marktplatz für 100% Rückerstattung.",
+    profileTitle: "Profilinfo",
+    memberIdPrefix: "Fan-Nr.",
+    emailLabel: "E-Mail",
+    phoneLabel: "Telefon",
+    verifiedLabel: "Verifiziert",
+    kycTierLabel: "Identitätsprüfung",
+    passkeyLabel: "Passkey-Schutz",
+    registerNewFanBtn: "+ Neuen Fan anlegen",
+    gdprEraseBtn: "Meine Daten löschen (DSGVO Art. 17)",
+    managePaymentsTitle: "Zahlungen verwalten",
+    pendingRefundLabel: "Ausstehender Betrag",
+    walletCreditLabel: "Guthaben",
+    autoBuyMethodLabel: "Auto-Kauf-Zahlungsmittel",
+    autoBuyMethodVal: "Vorautorisiert · Ohne Treuhand",
+    payoutRouteLabel: "Erstattungsweg",
+    payoutRouteVal: "Direkt auf Ursprungskarte",
+    sandboxSwitcherTitle: "Demo-Rollen & Sandbox-Steuerung",
+    sandboxSwitcherDesc: "Rollen per echtem Backend-OTP wechseln oder alle 6 Länder zurücksetzen.",
+    resetSandboxBtn: "Sandbox zurücksetzen",
+    openApiSpecBtn: "OpenAPI 3.1 Spec",
+    registerModalTitle: "Verifiziertes Fan-Konto erstellen",
+    registerNamePlaceholder: "Vollständiger Name",
+    registerEmailPlaceholder: "E-Mail-Adresse",
+    registerPhonePlaceholder: "E.164 Mobilnummer (+1555... testet VoIP-Sperre)",
+    registerGovPlaceholder: "Optionales Ausweis-Token",
+    registerSubmitBtn: "Prüfen & anmelden",
+    opsTitle: "Einlass-Scanner & Veranstalter-Betrieb",
+    opsSub: "Offline-Einlasskontrolle, kryptografische Verlosung und Anti-Scalping-Kennzahlen.",
+    opsTabScanner: "Einlass-Scanner (Staff)",
+    opsTabAnalytics: "Telemetrie & Recht",
+    opsSelectEventLabel: "Event",
+    scannerTitle: "Offline-Einlassscanner (Ed25519 + CRL)",
+    scannerDesc: "Prüft QR-Codes offline; Staff-Rolle für endgültigen Check-in erforderlich.",
+    scannerInputPlaceholder: "FP1-Token einfügen oder Kamera starten",
+    startCameraBtn: "Kamera",
+    stopCameraBtn: "Stopp",
     offlineVerifyBtn: "1. Offline prüfen",
-    onlineCheckInBtn: "2. Einlass verbuchen (Staff)",
-    statFanSavings: "Ersparnis für Fans",
-    statResales: "Fair-Value-Weiterverkäufe",
+    queueOfflineBtn: "Offline merken",
+    commitCheckInBtn: "2. Einlass verbuchen (Staff)",
+    syncQueuePrefix: "",
+    syncQueueSuffix: "Offline-Scans senden",
+    admitEligibleStamp: "ZUTRITT GÜLTIG // SIGNATUR, TTL & CRL BESTÄTIGT",
+    gateDeniedStamp: "ZUTRITT VERWEIGERT",
+    statFanSavings: "Geschätzte Fan-Ersparnis",
+    statResales: "Originalpreis-Weiterverkäufe",
     statSubsidy: "Gebühren-Zuschuss",
-    statAttendanceProfit: "Einlassquote / Profit",
-    auditTrailTitle: "Unveränderliches Audit-Protokoll",
-    policySnapshotTitle: "Rechtsraum- & Anti-Scalping-Regelwerk"
+    statAttendance: "Einlass / Profit",
+    opsWorkersTitle: "Hintergrundjobs",
+    expireOffersBtn: "15m-Holds recyceln",
+    releaseSettlementsBtn: "Erstattungen freigeben",
+    opsLotteryAdminTitle: "Commit-Reveal-Verlosung",
+    opsDrawLotteryBtn: "Auslosung starten (Admin)",
+    opsComplianceTitle: "Rechtsraum-Profil",
+    opsAuditLedgerTitle: "Unveränderliches Audit-Protokoll",
+    viewRawJson: "Policy-JSON anzeigen",
+    msgSwitchedRole: "Per echter OTP-Sitzung angemeldet",
+    msgSandboxReset: "Demo-Sandbox auf 6 Länder zurückgesetzt",
+    msgFanRegistered: "Verifiziertes Konto erstellt und angemeldet",
+    msgListedMatched: "Zum Originalpreis verkauft! Erstattung & Neuausgabe fertig",
+    msgListedOpen: "Im offiziellen Marktplatz eingestellt; alter Code gesperrt",
+    msgListingWithdrawn: "Angebot zurückgezogen und Ticket wiederhergestellt",
+    msgTransferSent: "Transfer-Einladung gesendet (48h)",
+    msgTransferClaimed: "Transfer angenommen! Neues Ticket hinzugefügt",
+    msgWaitlistMatched: "Sofort zum 100% Originalpreis bedient",
+    msgWaitlistJoined: "In der offiziellen FIFO-Warteliste eingetragen",
+    msgLotteryEntered: "Verifizierte Verlosungs-Teilnahme gespeichert",
+    msgLotteryDrawn: "Commit-Reveal-Auslosung durchgeführt",
+    msgGateAdmitted: "Einlass bestätigt und Beleg signiert",
+    msgOfflineQueued: "Offline-Scan lokal zwischengespeichert",
+    msgOfflineSynced: "Offline-Scans synchronisiert",
+    msgWorkersDone: "Wartungsjob abgeschlossen"
   },
   ja: {
     label: "日本語",
     intlLocale: "ja-JP",
-    subtitle:
-      "米国・欧州・英国・台湾・日本対応のオープンソース定価リセール基盤：本人確認抽選、エスクロー不要の自動返金再発行、GDPR対応、Ed25519オフライン入場認証。",
-    actingIdentity: "認証済みセッション (OTP)",
-    registerBtn: "+ 本人確認登録",
+    navHome: "ホーム",
+    navTickets: "チケット",
+    navMarketplace: "リセール",
+    navAccount: "アカウント",
+    navVenueOps: "会場管理",
+    liveConnected: "API 接続中",
+    liveOffline: "オフライン",
     closeBtn: "閉じる",
-    gdprEraseBtn: "GDPR 第17条 消去",
-    tabExchange: "01 / 定価リセール",
-    tabLottery: "02 / 本人確認抽選",
-    tabGate: "03 / FairPass・入場",
-    tabTelemetry: "04 / 分析・監査ログ",
-    faceValueFrom: "定価",
-    scalperEst: "転売相場目安",
-    myTicketsTitle: "保有チケット・公式定価リセール出品",
-    myTicketsDesc: "転売価格は購入時の定価100%以下にシステムで強制制限されます。",
-    returnToPoolBtn: "定価プールへ出品",
-    controlledTransferBtn: "指定譲渡",
-    waitlistTitle: "匿名FIFOキャンセル待ち・自動購入",
-    waitlistDesc:
-      "ボット買い占めを防ぐ匿名ウェイトリスト。事前決済枠により預り金リスクゼロで即時成立。",
-    autoBuyLabel: "エスクロー不要の自動定価購入を有効化",
-    joinWaitlistBtn: "キャンセル待ち登録",
-    breakdownTitle: "総額表示リセール明細",
-    faceValueLine: "券面定価",
-    buyerPaysLine: "購入者支払総額",
-    sellerReceivesLine: "出品者への返金額",
-    organizerSubsidyLine: "主催者負担決済コスト",
-    platformProfitLine: "プラットフォーム利益手数料",
-    lotteryTitle: "検証可能フェア抽選 (Commit-Reveal)",
-    auditDrawBtn: "ブラウザで抽選の公正性を検証 (SHA-256)",
-    gateWalletTitle: "Open FairPass 動的チケット",
-    gateScannerTitle: "会場オフライン入場スキャナー (Ed25519 + CRL)",
-    offlineVerifyBtn: "1. オフライン署名検証",
-    onlineCheckInBtn: "2. 入場確定 (スタッフ)",
-    statFanSavings: "高額転売からの推定節約額",
-    statResales: "定価リセール成立枚数",
+    homeKicker: "公式定価チケット · 高額転売ゼロ · 隠れ手数料ゼロ",
+    homeTitleLine1: "ファンのための",
+    homeTitleHighlight: "100% 定価チケットホーム",
+    homeSubtitle:
+      "購入・入場・譲渡・公式定価リセールをひとつに。定価上限ロック、預り金不要の自動返金、スクショ無効の動的入場パスで高額転売を遮断します。",
+    ctaGameDayTickets: "当日の入場チケットを表示",
+    ctaBrowseMarketplace: "公式リセールを探す",
+    ctaHowFairWorks: "会場スキャナー・主催者管理",
+    homePassPreviewTag: "次回の入場パス",
+    homeUpcomingTitle: "注目のグローバル公演",
+    homeSeeAllEvents: "リセール一覧へ",
+    trust1Title: "100% 定価上限ロック",
+    trust1Desc: "リセール価格は購入時の定価以下に強制制限。高額出品は即座にブロックされます。",
+    trust2Title: "エスクロー不要の自動返金",
+    trust2Desc: "待機ファンと成立した瞬間に元のカードへ自動返金され、預り金リスクはゼロです。",
+    trust3Title: "スクショ無効の動的パス",
+    trust3Desc: "開演前に解錠される Ed25519 QR で、オフライン会場ゲートでも高速認証できます。",
+    marketHeroTitle: "最も安全なチケット売買マーケットプレイス",
+    marketHeroSub: "公式リセールの全チケットは本人確認済み、かつ購入時の定価100%以下に保証されます。",
+    searchPlaceholder: "都市・会場・公演名で検索...",
+    filterAll: "すべて",
+    featuredEventsTitle: "注目の公演",
+    viewDetailsBtn: "詳細を見る",
+    scalperEstLabel: "転売相場目安",
+    faceValueLabel: "公式定価",
+    ticketSelectionTitle: "チケット選択",
+    stepAddTicketsTitle: "2. 枚数を選択",
+    stepAddTicketsSub: "ご希望の席種とチケット枚数を選択してください",
+    stepReviewTitle: "3. 定価明細を確認",
+    stepReviewSub: "総額表示・プラットフォーム転売利益 0 円",
+    stepDoneTitle: "4. 受付完了",
+    stepDoneSub: "公式定価での申込・キャンセル待ち登録が完了しました",
+    selectTierLabel: "席種・エリア",
+    qtyLabel: "チケット枚数",
+    maxLimitNotePrefix: "*お一人様の上限枚数：",
+    availableSeatsPrefix: "*残り枠：",
+    autoBuyCheckboxLabel: "定価出品が出た際に自動購入を有効化（事前預り金なし）",
+    continueBtn: "次へ進む",
+    confirmOrderBtn: "定価で確定する",
+    backBtn: "戻る",
+    lotteryDrawnInfo: "一次抽選は終了しています。公式 FIFO 定価キャンセル待ちへご登録ください。",
+    lotteryOpenInfo: "本人確認抽選を受付中です。定価でお申し込みいただけます。",
+    verifyLotteryFairnessBtn: "抽選の公正性を検証 (SHA-256)",
+    lotteryAuditPassed: "検証合格：公開シードは事前 SHA-256 コミットメントと完全一致しました。",
+    priceBreakdownTitle: "総額表示リセール明細",
+    buyerPaysLabel: "購入者支払総額",
+    sellerRefundLabel: "出品者への返金額",
+    organizerFeeLabel: "決済手数料（主催者負担）",
+    platformProfitLabel: "プラットフォーム利益",
+    viewMyTicketsBtn: "マイチケットへ",
+    modeGamedayPass: "入場パス (QR)",
+    modeManageTickets: "チケット管理",
+    noActivePassTitle: "有効なチケットがありません",
+    noActivePassSub: "公式リセールから公演へ参加するか、アカウント画面でデモロールを切り替えてください。",
+    qrUnlocksInPrefix: "QR 解錠まで",
+    qrLiveReadyLabel: "動的入場 QR 有効",
+    previewUnlockedToggle: "デモ：解錠済みの当日入場 QR をプレビュー",
+    screenshotsNotValid: "スクリーンショットでは入場できません。",
+    addToWalletBtn: "オフライン FairPass 保存",
+    walletAddedNote: "署名済み Ed25519 パスをオフライン入場用に保存しました。",
+    transferOrSellBtn: "定価リセール・譲渡オプションを見る",
+    metaSection: "エリア",
+    metaSeat: "座席",
+    metaGateOpens: "開場時間",
+    metaShowtime: "開演時間",
+    metaOrderNo: "注文番号",
+    metaFaceValuePaid: "支払済み定価",
+    yourTicketsHeader: "保有チケット一覧",
+    searchTicketsPlaceholder: "公演名や座席を検索...",
+    incomingTransferBanner: "あなた宛ての指定譲渡チケットが届いています",
+    acceptTransferBtn: "照合して受け取る",
+    selectTicketsPrompt: "リセール出品または譲渡するチケットを選択してください。",
+    ticketsSelectedSuffix: "枚を選択中",
+    sellMarketplaceBtn: "公式リセールに出品",
+    transferFriendBtn: "友人に譲渡",
+    withdrawListingBtn: "出品を取り消す",
+    sellModalTitle: "公式リセールへ定価出品",
+    sellModalSubtitle: "キャンセル待ちの先頭ファンへ定価100%で自動再発行され、元カードへ返金されます。",
+    askingPriceLabel: "出品価格",
+    testScalperMarkupBtn: "高額転売テスト (+250%)",
+    confirmFaceValueListBtn: "定価100%で出品を確定",
+    transferModalTitle: "友人への指定譲渡",
+    transferRecipientLabel: "受取人の登録メールアドレス",
+    sendTransferBtn: "指定譲渡を送信 (48時間有効)",
+    transferBlockedExplain:
+      "この公演では場外での高額取引を防ぐため個人間譲渡が無効です。公式リセールをご利用いただくと定価100%が自動返金されます。",
+    profileTitle: "プロフィール情報",
+    memberIdPrefix: "ファンID",
+    emailLabel: "メール",
+    phoneLabel: "電話番号",
+    verifiedLabel: "認証済",
+    kycTierLabel: "本人確認レベル",
+    passkeyLabel: "パスキー保護",
+    registerNewFanBtn: "+ 新規ファン登録",
+    gdprEraseBtn: "個人データを消去 (GDPR 第17条)",
+    managePaymentsTitle: "お支払い・返金管理",
+    pendingRefundLabel: "保留中金額",
+    walletCreditLabel: "ウォレット残高",
+    autoBuyMethodLabel: "自動購入カード",
+    autoBuyMethodVal: "事前認証済 · 預り金ゼロ",
+    payoutRouteLabel: "リセール返金方法",
+    payoutRouteVal: "元決済カードへ自動返金",
+    sandboxSwitcherTitle: "デモロール切替・サンドボックス管理",
+    sandboxSwitcherDesc: "実 API の OTP セッションでロールを即座に切替、または6カ国データを初期化します。",
+    resetSandboxBtn: "サンドボックス初期化",
+    openApiSpecBtn: "OpenAPI 3.1 仕様",
+    registerModalTitle: "本人確認ファン登録",
+    registerNamePlaceholder: "お名前",
+    registerEmailPlaceholder: "メールアドレス",
+    registerPhonePlaceholder: "E.164 電話番号（+1555... で VoIP 遮断テスト）",
+    registerGovPlaceholder: "公的IDトークン（任意）",
+    registerSubmitBtn: "認証してログイン",
+    opsTitle: "会場ゲート・主催者オペレーション",
+    opsSub: "スタッフ用オフライン入場スキャナー、抽選管理、転売防止メトリクス。",
+    opsTabScanner: "入場スキャナー (Staff)",
+    opsTabAnalytics: "転売防止分析・法令",
+    opsSelectEventLabel: "対象公演",
+    scannerTitle: "会場オフライン入場スキャナー (Ed25519 + CRL)",
+    scannerDesc: "オフライン署名検証に対応。入場確定にはスタッフ権限が必要です。",
+    scannerInputPlaceholder: "FP1 トークンを貼付、またはカメラで読取",
+    startCameraBtn: "カメラ起動",
+    stopCameraBtn: "カメラ停止",
+    offlineVerifyBtn: "1. オフライン検証",
+    queueOfflineBtn: "ローカル保存",
+    commitCheckInBtn: "2. 入場確定 (Staff)",
+    syncQueuePrefix: "オフライン",
+    syncQueueSuffix: "件を同期",
+    admitEligibleStamp: "入場許可 // 署名・有効期限・失効リスト適合",
+    gateDeniedStamp: "入場拒否",
+    statFanSavings: "推定ファン節約額",
+    statResales: "定価リセール成立数",
     statSubsidy: "主催者決済コスト負担",
-    statAttendanceProfit: "実入場率 / 手数料利益",
-    auditTrailTitle: "改ざん不可監査台帳 (Append-Only)",
-    policySnapshotTitle: "法域コンプライアンス設定"
+    statAttendance: "実入場率 / 利益",
+    opsWorkersTitle: "バックグラウンド処理",
+    expireOffersBtn: "15分期限切れ回収",
+    releaseSettlementsBtn: "遅延返金を解放",
+    opsLotteryAdminTitle: "検証可能抽選管理",
+    opsDrawLotteryBtn: "抽選を実行 (Admin)",
+    opsComplianceTitle: "法域コンプライアンス設定",
+    opsAuditLedgerTitle: "改ざん不可監査台帳",
+    viewRawJson: "生ポリシー JSON を表示",
+    msgSwitchedRole: "実 OTP セッションでログインしました",
+    msgSandboxReset: "サンドボックスを6カ国初期状態へ復元しました",
+    msgFanRegistered: "本人確認アカウントを作成してログインしました",
+    msgListedMatched: "定価で成立！自動返金と新チケット発行が完了しました",
+    msgListedOpen: "公式リセールへ出品し旧バーコードを失効しました",
+    msgListingWithdrawn: "出品を取り消しチケットを復元しました",
+    msgTransferSent: "指定譲渡の招待を送信しました（48時間有効）",
+    msgTransferClaimed: "譲渡を受領しました！マイチケットに追加されました",
+    msgWaitlistMatched: "定価100%で即座に成立しました",
+    msgWaitlistJoined: "公式 FIFO キャンセル待ちに登録しました",
+    msgLotteryEntered: "本人確認抽選へ申し込みました",
+    msgLotteryDrawn: "Commit-Reveal 抽選を完了しました",
+    msgGateAdmitted: "入場を確定し署名レシートを発行しました",
+    msgOfflineQueued: "オフライン検証をローカルキューへ保存しました",
+    msgOfflineSynced: "オフライン検証を一括同期しました",
+    msgWorkersDone: "メンテナンス処理を完了しました"
   }
 };

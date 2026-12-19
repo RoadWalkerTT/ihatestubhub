@@ -24,12 +24,15 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 
 export class AuthService {
   private readonly isProduction: boolean;
+  private readonly allowSandboxOtpPreview: boolean;
 
   constructor(
     private readonly db: AppDb,
-    options?: { isProduction?: boolean }
+    options?: { isProduction?: boolean; allowSandboxOtpPreview?: boolean }
   ) {
     this.isProduction = options?.isProduction ?? process.env.NODE_ENV === "production";
+    this.allowSandboxOtpPreview =
+      options?.allowSandboxOtpPreview ?? process.env.DEMO_SANDBOX_MODE === "true";
   }
 
   async requestOtp(email: string, now = new Date()) {
@@ -57,8 +60,8 @@ export class AuthService {
     return {
       challengeId,
       expiresAt,
-      // Only expose OTP preview in non-production dev/test environments
-      devPreviewCode: this.isProduction ? undefined : otpCode
+      // Expose OTP preview ONLY in non-production dev/test OR explicit DEMO_SANDBOX_MODE=true
+      devPreviewCode: !this.isProduction || this.allowSandboxOtpPreview ? otpCode : undefined
     };
   }
 
