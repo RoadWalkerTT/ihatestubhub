@@ -47,6 +47,10 @@ async function main() {
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 
+  const demoSandboxMode =
+    process.env.DEMO_SANDBOX_MODE === "true" ||
+    (process.env.NODE_ENV !== "production" && process.env.SEED_DEMO_DATA !== "false");
+
   const { app, services } = createApp({
     db: dbHandle.db,
     paymentAdapter,
@@ -54,7 +58,9 @@ async function main() {
     externalIssuerAdapter,
     distributedLock: coordinator.lock,
     rateLimiter: coordinator.rateLimiter,
-    coordinatorDriver: coordinator.driver
+    dbDriver: dbHandle.driver,
+    coordinatorDriver: coordinator.driver,
+    demoSandboxMode
   });
 
   if (process.env.SEED_DEMO_DATA !== "false") {
@@ -79,9 +85,10 @@ async function main() {
     }
   }, 30_000);
 
-  const server = serve({ fetch: app.fetch, port }, (info) => {
+  const hostname = process.env.HOST ?? "0.0.0.0";
+  const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
     console.log(
-      `[ihatestubhub-api] listening on http://localhost:${info.port} (db=${dbHandle.driver}, coord=${coordinator.driver}, psp=${paymentAdapter.providerName})`
+      `[ihatestubhub-api] listening on http://${hostname}:${info.port} (db=${dbHandle.driver}, coord=${coordinator.driver}, psp=${paymentAdapter.providerName}, sandbox=${demoSandboxMode})`
     );
   });
 

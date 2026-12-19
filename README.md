@@ -44,15 +44,15 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 
 ## Live Product Showcase
 
-| Face-Value Exchange & Anti-Scalping Markup Block | Commit-Reveal Lottery & Browser SHA-256 Auditor |
+| Consumer Launch Home & Instant Pass Access | Global 6-Country Face-Value Marketplace |
 | :---: | :---: |
-| ![Face-Value Exchange Pool & Markup Block](./docs/assets/01-exchange-markup-blocked.png) | ![Verified Commit-Reveal Lottery Audit](./docs/assets/02-verified-lottery-audit.png) |
-| Ledger-locked face value rejects USD 500 scalper attempts; zero-escrow FIFO Waitlist Auto-Buy with USD 0.00 platform profit. | Fans independently verify `SHA-256(revealedSeed) === commitmentHash` in the browser to prove zero draw manipulation. |
+| ![FairFirst Consumer Home](./docs/assets/01-consumer-home.png) | ![Global Face-Value Marketplace](./docs/assets/02-global-marketplace.png) |
+| Deep stadium-navy fan home screen with instant Game Day Ticket access, floating upcoming pass preview, and zero-markup guarantees. | Official marketplace across US, EU, UK, Taiwan, and Japan with color-coded event cards, 4-step ticket selection, and SHA-256 draw verification. |
 
-| Open FairPass Live QR & Offline Ed25519 Gate | Organizer Telemetry & Immutable Audit Trail |
+| Game Day Dynamic QR Pass (Anti-Screenshot + Ed25519) | Manage Tickets & Live Anti-Scalping Resale Cap |
 | :---: | :---: |
-| **QR preview omitted to keep signed passes out of source control.** | ![Organizer Anti-Scalping Telemetry Dashboard](./docs/assets/04-organizer-telemetry.png) |
-| Short-TTL Ed25519 `FP1.` QR pass verified 100% offline against Event Public Key and Certificate Revocation List (CRL). | Real-time fan savings vs scalper market, organizer gateway subsidy transparency, RBAC workers, and append-only audit ledger. |
+| **QR preview omitted to keep signed passes out of source control.** | ![Official Resale Anti-Scalping Block](./docs/assets/04-resale-markup-blocked.png) |
+| Swipeable mobile entry pass (`1/7`) with moving blue anti-screenshot security beam, live short-TTL Ed25519 QR, and offline FairPass support. | Venue-grouped ticket management with one-click face-value selling; attempting a `+250%` scalper markup is blocked live by the backend engine. |
 
 ---
 
