@@ -3,11 +3,11 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { POLICY_PRESETS, PolicyConfigSchema } from "@ihatestubhub/core";
-import type { AppDb } from "./db/client.js";
+import { isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
-import type { PaymentAdapter } from "./adapters/payment.js";
+import { MockPaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
 import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
 import { OPENAPI_SPEC } from "./openapi.js";
 import { AnalyticsService } from "./services/analytics.service.js";
@@ -17,6 +17,7 @@ import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import { WebhookService } from "./services/webhook.service.js";
+import { readWallet } from "./services/wallet.js";
 import { resetDemoSandbox } from "./seed.js";
 
 export interface AppDependencies {
@@ -52,7 +53,10 @@ export function createApp(deps: AppDependencies) {
   const gate = new GateService(deps.db);
   const privacy = new PrivacyService(deps.db);
   const analytics = new AnalyticsService(deps.db);
-  const demoSandboxMode = deps.demoSandboxMode ?? process.env.DEMO_SANDBOX_MODE === "true";
+  const demoSandboxMode = deps.demoSandboxMode === true;
+  if (demoSandboxMode && (!isSandboxDatabase(deps.db) || !(deps.paymentAdapter instanceof MockPaymentAdapter))) {
+    throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
+  }
   const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode });
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
@@ -137,10 +141,10 @@ export function createApp(deps: AppDependencies) {
     rateLimiter.middleware({ keyPrefix: "demo", windowMs: 60_000, maxRequests: 12 })
   );
   app.post("/api/demo/reset", async (c) => {
-    if (!demoSandboxMode) {
+    if (!demoSandboxMode || !(deps.paymentAdapter instanceof MockPaymentAdapter)) {
       throw new HttpError(404, "Demo sandbox reset is disabled outside DEMO_SANDBOX_MODE.");
     }
-    await resetDemoSandbox(deps.db, { ticketing, exchange });
+    await resetDemoSandbox(deps.db, deps.paymentAdapter, deps.identityAdapter);
     deleteCookie(c, "fth_session", { path: "/" });
     const seededEvents = await ticketing.listEvents();
     return c.json({
@@ -229,6 +233,12 @@ export function createApp(deps: AppDependencies) {
       expiresAt: session.expiresAt,
       identity: sanitizeIdentity(session.identity)
     });
+  });
+
+  app.get("/api/auth/session", async (c) => {
+    const token = extractToken(c);
+    const session = token ? await auth.resolveSession(token) : null;
+    return c.json({ identity: session ? sanitizeIdentity(session.identity) : null });
   });
 
   app.get("/api/auth/me", async (c) => {
@@ -337,11 +347,16 @@ export function createApp(deps: AppDependencies) {
   app.post("/api/lottery/:entryId/claim", async (c) => {
     const actor = await requireAuth(c);
     const entryId = c.req.param("entryId");
-    const result = await ticketing.claimLotteryWin({ lotteryEntryId: entryId });
-    if (result.order.identityId !== actor.id && actor.role !== "ORGANIZER_ADMIN") {
-      throw new HttpError(403, "Cannot claim another fan's lottery win.");
-    }
+    const result = await ticketing.claimLotteryWin({
+      lotteryEntryId: entryId,
+      identityId: actor.role === "ORGANIZER_ADMIN" ? undefined : actor.id
+    });
     return c.json(result, 201);
+  });
+
+  app.get("/api/wallet", async (c) => {
+    const actor = await requireAuth(c);
+    return c.json(await readWallet(deps.db, actor));
   });
 
   // --- Tickets ---
@@ -389,7 +404,7 @@ export function createApp(deps: AppDependencies) {
     const body = z
       .object({
         tierId: z.string(),
-        requestedQuantity: z.number().int().min(1).default(1),
+        requestedQuantity: z.literal(1).default(1),
         autoBuy: z.boolean().default(true)
       })
       .parse(await c.req.json());
@@ -456,7 +471,7 @@ export function createApp(deps: AppDependencies) {
     const pass = await gate.issueLiveFairPass({
       ticketId: c.req.param("ticketId"),
       ownerIdentityId: actor.id,
-      bypassDelayForDemo: body.bypassDelayForDemo
+      bypassDelayForDemo: demoSandboxMode && body.bypassDelayForDemo
     });
     return c.json(pass);
   });

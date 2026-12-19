@@ -92,10 +92,10 @@ npm run typecheck
 npm test
 ```
 
-啟動後端 API（預設於 `http://localhost:4000`，自動建立 3 組實戰場景：Savannah Banana Ball 零手續費封閉場、臺北大巨蛋台灣實名制專場、紐約 Barclays Center 美國州法轉讓合規場）：
+在 `http://localhost:4000` 啟動含六個活動的互動示範。沙盒僅可使用記憶體資料庫與模擬付款，請勿設定 `DATABASE_URL` 或 `PGLITE_DATA_DIR`。重設功能預設關閉。每次候補僅能申請一張票，抽籤仍可選擇多張。
 
 ```bash
-npm run dev:api
+SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 ```
 
 於另一個終端機啟動前端控制台（預設於 `http://localhost:3000`）：

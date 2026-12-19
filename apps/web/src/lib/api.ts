@@ -147,6 +147,14 @@ export interface TransferRecord {
   expiresAt: string;
 }
 
+export interface Wallet {
+  tickets: TicketRecord[];
+  listings: ExchangeListingRecord[];
+  transfers: TransferRecord[];
+  entries: LotteryEntryRecord[];
+  offers: { id: string; eventId: string; tierId: string; expiresAt: string; price: number }[];
+}
+
 export interface OfflineGateBundle {
   eventId: string;
   eventName: string;
@@ -191,6 +199,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({})
     }),
+
+  getWallet: () => request<Wallet>("/api/wallet"),
+  session: () => request<{ identity: IdentityRecord | null }>("/api/auth/session"),
 
   // --- Auth ---
   requestOtp: (email: string) =>
@@ -376,10 +387,10 @@ export function minorUnitsToMajorString(amountMinorUnits: number, currency = "US
 }
 
 export function parseMajorInputToMinorUnits(raw: string, currency = "USD"): number | undefined {
-  const cleaned = raw.replace(/[^0-9.]/g, "").trim();
-  if (!cleaned) return undefined;
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num <= 0) return undefined;
   const spec = getCurrencySpec(currency);
-  return Math.round(num * 10 ** spec.decimals);
+  const cleaned = raw.trim().replace(",", ".");
+  const pattern = spec.decimals === 0 ? /^\d+$/ : /^\d+(?:\.\d{1,2})?$/;
+  if (!pattern.test(cleaned)) return undefined;
+  const minor = Math.round(Number(cleaned) * 10 ** spec.decimals);
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : undefined;
 }

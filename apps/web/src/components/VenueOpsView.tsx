@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPassReader } from "@/lib/passReader";
 import type { FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   formatCents,
@@ -9,15 +10,9 @@ import {
   type OfflineGateBundle,
   type TelemetryResponse
 } from "@/lib/api";
-import type { UiStrings } from "@/lib/i18n";
+import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, QrScanIcon, ShieldIcon } from "./Icons";
-
-export interface QueuedOfflineScan {
-  token: string;
-  gateId: string;
-  scannedAtUnixSec: number;
-  ticketId: string;
-}
+import type { QueuedOfflineScan } from "@/lib/useOfflineQueue";
 
 interface VenueOpsViewProps {
   t: UiStrings;
@@ -32,6 +27,7 @@ interface VenueOpsViewProps {
   offlineResult: FairPassVerificationResult | null;
   onlineReceipt: string | null;
   offlineQueue: QueuedOfflineScan[];
+  storageError: boolean;
   busy: boolean;
   onSwitchRoleEmail: (email: string) => void;
   onOfflineVerify: () => void;
@@ -67,6 +63,7 @@ export function VenueOpsView({
   offlineResult,
   onlineReceipt,
   offlineQueue,
+  storageError,
   busy,
   onSwitchRoleEmail,
   onOfflineVerify,
@@ -82,46 +79,66 @@ export function VenueOpsView({
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [cameraActive, setCameraActive] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const cameraCallbacks = useRef({ onChangeScannerToken, onNotify });
+  useEffect(() => {
+    cameraCallbacks.current = { onChangeScannerToken, onNotify };
+  });
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? events[0] ?? null;
 
+  // Attach the stream only after React has mounted the video. Stop late permission
+  // grants as well as active streams when leaving the scanner or switching events.
   useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        for (const track of streamRef.current.getTracks()) track.stop();
-      }
+    const video = videoRef.current;
+    if (!cameraActive || !video || opsTab !== "scanner") return;
+    let cancelled = false;
+    let stream: MediaStream | undefined;
+    let frame = 0;
+    const stop = () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      stream?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
     };
-  }, []);
-
-  async function handleToggleCamera() {
-    if (cameraActive) {
-      if (streamRef.current) {
-        for (const track of streamRef.current.getTracks()) track.stop();
-        streamRef.current = null;
-      }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraCallbacks.current.onNotify("err", t.cameraUnavailable);
       setCameraActive(false);
       return;
     }
-
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      onNotify("err", "Camera API unavailable in this browser.");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" }
-      });
-      streamRef.current = stream;
-      setCameraActive(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+    void (async () => {
+      const read = await createPassReader(video);
+      if (cancelled) return;
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (cancelled) return stop();
+      video.srcObject = stream;
+      await video.play();
+      let nextScan = 0;
+      async function scan(timestamp: number) {
+        if (cancelled) return;
+        if (timestamp >= nextScan) {
+          nextScan = timestamp + 150;
+          try {
+            const token = await read();
+            if (cancelled) return;
+            if (token) {
+              cameraCallbacks.current.onChangeScannerToken(token);
+              setCameraActive(false);
+              return;
+            }
+          } catch {
+            // Frames can be unavailable while the camera adjusts.
+          }
+        }
+        if (!cancelled) frame = requestAnimationFrame(scan);
       }
-    } catch (err) {
-      onNotify("err", err instanceof Error ? err.message : "Camera permission denied");
-    }
-  }
+      if (!cancelled) frame = requestAnimationFrame(scan);
+    })().catch(() => {
+      if (cancelled) return;
+      cameraCallbacks.current.onNotify("err", t.cameraUnavailable);
+      setCameraActive(false);
+    });
+    return stop;
+  }, [cameraActive, opsTab, selectedEventId, t.cameraUnavailable]);
 
   return (
     <div className="page-container">
@@ -140,7 +157,7 @@ export function VenueOpsView({
             disabled={busy}
             onClick={() => onSwitchRoleEmail("gate@grayson.example")}
           >
-            Staff Role
+            {t.staff}
           </button>
           <button
             type="button"
@@ -148,7 +165,7 @@ export function VenueOpsView({
             disabled={busy}
             onClick={() => onSwitchRoleEmail("organizer@bananas.example")}
           >
-            Organizer Admin
+            {t.admin}
           </button>
         </div>
       </div>
@@ -159,7 +176,7 @@ export function VenueOpsView({
           <button
             type="button"
             className={`seg-btn ${opsTab === "analytics" ? "active" : ""}`}
-            onClick={() => setOpsTab("analytics")}
+            onClick={() => { setCameraActive(false); setOpsTab("analytics"); }}
           >
             {t.opsTabAnalytics}
           </button>
@@ -180,7 +197,8 @@ export function VenueOpsView({
             className="field-select"
             style={{ width: "auto", minWidth: 240 }}
             value={selectedEvent?.id ?? ""}
-            onChange={(e) => onSelectEventId(e.target.value)}
+            disabled={busy}
+            onChange={(e) => { setCameraActive(false); onSelectEventId(e.target.value); }}
           >
             {events.map((ev) => (
               <option key={ev.id} value={ev.id}>
@@ -224,7 +242,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn white sm"
-                  onClick={() => void handleToggleCamera()}
+                  onClick={() => setCameraActive((active) => !active)}
                 >
                   {cameraActive ? t.stopCameraBtn : t.startCameraBtn}
                 </button>
@@ -238,7 +256,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn gold sm"
-                  disabled={!offlineResult?.valid}
+                  disabled={busy || !offlineResult?.valid}
                   onClick={onQueueOfflineScan}
                 >
                   {t.queueOfflineBtn}
@@ -253,6 +271,10 @@ export function VenueOpsView({
                 </button>
               </div>
 
+              {storageError && <p role="alert">{t.queueStorageError}</p>}
+              {offlineQueue.filter((scan) => scan.reason).map((scan) => (
+                <p key={scan.ticketId} role="alert">{t.scanRetained} · {scan.ticketId} · {scan.reason}</p>
+              ))}
               {offlineQueue.length > 0 && (
                 <button
                   type="button"
@@ -310,7 +332,7 @@ export function VenueOpsView({
 
           <div className="navy-cap-card">
             <div className="navy-cap-header">
-              <span>Event Verification Bundle</span>
+              <span>{t.bundle}</span>
               <ShieldIcon size={20} />
             </div>
             <div className="card-padded stack-md">
@@ -318,7 +340,7 @@ export function VenueOpsView({
                 <>
                   <div>
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-muted)" }}>
-                      ED25519 PUBLIC KEY
+                      {t.publicKey}
                     </div>
                     <div
                       className="mono"
@@ -337,12 +359,12 @@ export function VenueOpsView({
 
                   <div className="row-wrap">
                     <span className="tag-pill crimson">
-                      Revoked CRL: {gateBundle.revocationList.revokedTicketIds.length}
+                      {t.revoked}: {gateBundle.revocationList.revokedTicketIds.length}
                     </span>
                     <span className="tag-pill green">
-                      Checked In: {gateBundle.checkedInTicketIds.length}
+                      {t.checkedIn}: {gateBundle.checkedInTicketIds.length}
                     </span>
-                    <span className="tag-pill gold">Offline Queue: {offlineQueue.length}</span>
+                    <span className="tag-pill gold">{t.queued}: {offlineQueue.length}</span>
                   </div>
                 </>
               )}
@@ -476,35 +498,36 @@ export function VenueOpsView({
               <div className="card-padded">
                 <div className="policy-spec-grid">
                   <div className="policy-spec-item">
-                    <div className="kpi-label">Transfer Mode</div>
-                    <strong style={{ fontSize: 12.5 }}>{telemetry.policyConfig.transferMode}</strong>
+                    <div className="kpi-label">{t.transferMode}</div>
+                    <strong style={{ fontSize: 12.5 }}>{telemetry.policyConfig.transferMode === "DIRECT_TRANSFER_ALLOWED" ? t.direct : t.exchangeOnly}</strong>
                   </div>
                   <div className="policy-spec-item">
-                    <div className="kpi-label">Resale Price Cap</div>
+                    <div className="kpi-label">{t.priceCap}</div>
                     <strong style={{ fontSize: 13, color: "var(--green-600)" }}>
                       {Math.round(telemetry.policyConfig.resalePriceCapBps / 100)}% HARD CAP
                     </strong>
                   </div>
                   <div className="policy-spec-item">
-                    <div className="kpi-label">Fee Absorption</div>
+                    <div className="kpi-label">{t.fees}</div>
                     <strong style={{ fontSize: 12.5 }}>
-                      {telemetry.policyConfig.feeAbsorptionPolicy}
+                      {telemetry.policyConfig.feeAbsorptionPolicy === "ORGANIZER_ABSORBS" ? t.organizerFees :
+                        telemetry.policyConfig.feeAbsorptionPolicy === "AT_COST_PASSTHROUGH" ? t.buyerFees : t.sharedFees}
                     </strong>
                   </div>
                   <div className="policy-spec-item">
-                    <div className="kpi-label">KYC Level</div>
+                    <div className="kpi-label">{t.kycTierLabel}</div>
                     <strong style={{ fontSize: 12.5 }}>
-                      {telemetry.policyConfig.identityVerificationLevel}
+                      {verificationLabel(telemetry.policyConfig.identityVerificationLevel, t)}
                     </strong>
                   </div>
                   <div className="policy-spec-item">
-                    <div className="kpi-label">Refund Window</div>
+                    <div className="kpi-label">{t.refundWindow}</div>
                     <strong style={{ fontSize: 13 }}>
-                      {telemetry.policyConfig.nativeRefundWindowDays} days
+                      {new Intl.NumberFormat(t.intlLocale, { style: "unit", unit: "day" }).format(telemetry.policyConfig.nativeRefundWindowDays)}
                     </strong>
                   </div>
                   <div className="policy-spec-item">
-                    <div className="kpi-label">QR Unlock / TTL</div>
+                    <div className="kpi-label">{t.unlock}</div>
                     <strong style={{ fontSize: 13 }}>
                       T-{telemetry.policyConfig.credentialRevealHoursBeforeStart}h ·{" "}
                       {telemetry.policyConfig.credentialTokenTtlSeconds}s
@@ -517,7 +540,7 @@ export function VenueOpsView({
                         telemetry.policyConfig.gdprErasureEnabled ? "green" : "navy"
                       }`}
                     >
-                      {telemetry.policyConfig.gdprErasureEnabled ? "ENABLED" : "OFF"}
+                      {telemetry.policyConfig.gdprErasureEnabled ? t.enabled : t.disabled}
                     </span>
                   </div>
                   <div className="policy-spec-item">
@@ -527,7 +550,7 @@ export function VenueOpsView({
                         telemetry.policyConfig.requireStrongCustomerAuth ? "green" : "navy"
                       }`}
                     >
-                      {telemetry.policyConfig.requireStrongCustomerAuth ? "ENABLED" : "OFF"}
+                      {telemetry.policyConfig.requireStrongCustomerAuth ? t.enabled : t.disabled}
                     </span>
                   </div>
                 </div>

@@ -1,19 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   api,
   setSessionToken,
   type EventRecord,
-  type ExchangeListingRecord,
+  type Wallet,
   type HealthStatus,
   type IdentityRecord,
   type OfflineGateBundle,
   type TelemetryResponse,
-  type TicketRecord,
-  type TransferRecord,
-  type WaitlistEntryRecord
+  getSessionToken
 } from "@/lib/api";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { AccountView } from "./AccountView";
@@ -22,11 +20,14 @@ import { HomeView } from "./HomeView";
 import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
-import { VenueOpsView, type QueuedOfflineScan } from "./VenueOpsView";
+import { useOfflineQueue } from "@/lib/useOfflineQueue";
+import { VenueOpsView } from "./VenueOpsView";
 
 export function FairTicketingConsole() {
   const [locale, setLocale] = useState<LocaleKey>("en");
   const t = LOCALES[locale];
+  const strings = useRef(t);
+  useEffect(() => { strings.current = t; }, [t]);
 
   const [activeView, setActiveView] = useState<AppView>("home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
@@ -37,18 +38,17 @@ export function FairTicketingConsole() {
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
   const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
   const [events, setEvents] = useState<EventRecord[]>([]);
-  const [allTickets, setAllTickets] = useState<TicketRecord[]>([]);
-  const [allListings, setAllListings] = useState<ExchangeListingRecord[]>([]);
-  const [allTransfers, setAllTransfers] = useState<TransferRecord[]>([]);
-  const [selectedEventWaitlist, setSelectedEventWaitlist] = useState<WaitlistEntryRecord[]>([]);
-
-  const [gateBundle, setGateBundle] = useState<OfflineGateBundle | null>(null);
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const walletRequest = useRef(0);
+  const opsRequest = useRef(0);
+  const [gateBundleState, setGateBundleState] = useState<OfflineGateBundle | null>(null);
+  const gateBundle = gateBundleState?.eventId === opsSelectedEventId ? gateBundleState : null;
   const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
 
   const [scannerToken, setScannerToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
-  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineScan[]>([]);
+  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(opsSelectedEventId);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,106 +63,120 @@ export function FairTicketingConsole() {
   const authenticateWithOtp = useCallback(async (email: string) => {
     const challenge = await api.requestOtp(email);
     if (!challenge.devPreviewCode) {
-      throw new Error("Production mode requires entering the OTP sent to your inbox/SMS.");
+      throw new Error(strings.current.otpRequired);
     }
     const verified = await api.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
     setSessionToken(verified.sessionToken);
+    walletRequest.current++;
+    setWallet(null);
     setSessionIdentity(verified.identity);
     return verified.identity;
   }, []);
 
+  const refreshWallet = useCallback(async () => {
+    const requestId = ++walletRequest.current;
+    const next = await api.getWallet();
+    if (requestId === walletRequest.current) setWallet(next);
+  }, []);
+
   const loadBootstrap = useCallback(async () => {
-    try {
-      const [healthRes, idRes, evRes, tktRes] = await Promise.all([
-        api.getHealth(),
-        api.listIdentities(),
-        api.listEvents(),
-        api.listTickets()
-      ]);
-      setHealth(healthRes);
-      setIdentities(idRes.identities);
-      setEvents(evRes.events);
-      setAllTickets(tktRes.tickets);
-
-      const firstEventId = evRes.events[0]?.id ?? "";
-      setOpsSelectedEventId((prev) =>
-        prev && evRes.events.some((e) => e.id === prev) ? prev : firstEventId
-      );
-
-      // Load listings & transfers across all events so Manage Your Tickets shows full wallet state
-      const perEventStates = await Promise.all(
-        evRes.events.map(async (ev) => {
-          const [ex, xfr] = await Promise.all([
-            api.getExchangeState(ev.id),
-            api.listTransfers(ev.id)
-          ]);
-          return { eventId: ev.id, listings: ex.listings, waitlist: ex.waitlist, transfers: xfr.transfers };
-        })
-      );
-      setAllListings(perEventStates.flatMap((s) => s.listings));
-      setAllTransfers(perEventStates.flatMap((s) => s.transfers));
-
-      return { identities: idRes.identities, events: evRes.events };
-    } catch (err) {
-      setHealth(null);
-      setNotice({
-        type: "err",
-        text: err instanceof Error ? err.message : "Backend API unreachable"
-      });
-      return { identities: [], events: [] };
-    }
+    const [healthRes, idRes, evRes] = await Promise.all([
+      api.getHealth(), api.listIdentities(), api.listEvents()
+    ]);
+    setHealth(healthRes);
+    setIdentities(idRes.identities);
+    setEvents(evRes.events);
+    setOpsSelectedEventId((prev) =>
+      evRes.events.some((e) => e.id === prev) ? prev : evRes.events[0]?.id ?? ""
+    );
+    return idRes.identities;
   }, []);
 
   const loadOpsData = useCallback(async (eventId: string) => {
     if (!eventId) return;
-    try {
-      const [bundleRes, telRes, exRes] = await Promise.all([
-        api.getGateBundle(eventId),
-        api.getTelemetry(eventId),
-        api.getExchangeState(eventId)
-      ]);
-      setGateBundle(bundleRes);
-      setTelemetry(telRes);
-      setSelectedEventWaitlist(exRes.waitlist);
-    } catch {
-      // Ignore transient ops refresh error
-    }
+    const requestId = ++opsRequest.current;
+    const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), api.getTelemetry(eventId)]);
+    if (requestId !== opsRequest.current) return;
+    setGateBundleState(bundle);
+    setTelemetry(metrics);
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      const { identities: idList } = await loadBootstrap();
-      const defaultFan = idList.find((i) => i.email === "alice.chen@fans.example") ?? idList[0];
-      if (defaultFan) {
-        try {
-          await authenticateWithOtp(defaultFan.email);
-        } catch {
-          // Stay unauthenticated if production OTP is enforced
-        }
+      const [idList, session] = await Promise.all([loadBootstrap(), api.session()]);
+      if (cancelled) return;
+      if (session.identity) {
+        setSessionIdentity(session.identity);
+      } else {
+        const defaultFan = idList.find((i) => i.email === "alice.chen@fans.example");
+        if (defaultFan) await authenticateWithOtp(defaultFan.email);
       }
-    })();
+    })().catch((err: Error) => {
+      if (!cancelled) setNotice({ type: "err", text: err.message });
+    });
+    return () => { cancelled = true; };
   }, [loadBootstrap, authenticateWithOtp]);
 
-  const activeDetailEventId = marketSelectedEventId || opsSelectedEventId;
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  // Refresh incoming offers even if a different browser triggered the match.
+  useEffect(() => {
+    if (!sessionIdentity) return;
+    const refresh = () => {
+      if (document.hidden) return;
+      void refreshWallet().catch((err: Error) => setNotice({ type: "err", text: err.message }));
+    };
+    refresh();
+    if (activeView !== "tickets") return;
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet]);
+
+  const activeDetailEventId = activeView === "ops" ? opsSelectedEventId : "";
   useEffect(() => {
     if (activeDetailEventId) {
-      void loadOpsData(activeDetailEventId);
+      void loadOpsData(activeDetailEventId).catch((err: Error) => setNotice({ type: "err", text: err.message }));
     }
   }, [activeDetailEventId, loadOpsData]);
 
-  async function runAction(fn: () => Promise<string>): Promise<boolean> {
+  function changeScannerToken(token: string) {
+    setScannerToken(token);
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+  }
+
+  async function refreshAfterAction(refresh = true) {
+    // A refresh failure must never invite a second charge for an action that succeeded.
+    try {
+      await Promise.all([
+        loadBootstrap(),
+        refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
+        activeDetailEventId ? loadOpsData(activeDetailEventId) : null
+      ]);
+    } catch {
+      setNotice({ type: "err", text: t.refreshFailed });
+    }
+  }
+
+  async function runAction(fn: () => Promise<string>, refresh = true): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       const msg = await fn();
       setNotice({ type: "ok", text: msg });
-      await loadBootstrap();
-      if (activeDetailEventId) await loadOpsData(activeDetailEventId);
+      await refreshAfterAction(refresh);
       return true;
     } catch (err) {
       setNotice({
         type: "err",
-        text: err instanceof Error ? err.message : "Action failed"
+        text: err instanceof Error ? err.message : t.actionFailed
       });
       return false;
     } finally {
@@ -176,24 +190,21 @@ export function FairTicketingConsole() {
     try {
       await api.resetDemoSandbox();
       setSessionToken(null);
+      walletRequest.current++;
       setSessionIdentity(null);
       setScannerToken("");
       setOfflineResult(null);
       setOnlineReceipt(null);
-      setOfflineQueue([]);
+      setWallet(null);
       setMarketSelectedEventId(null);
-      const { identities: freshIds, events: freshEvents } = await loadBootstrap();
+      const freshIds = await loadBootstrap();
       const defaultFan = freshIds.find((i) => i.email === "alice.chen@fans.example") ?? freshIds[0];
       if (defaultFan) await authenticateWithOtp(defaultFan.email);
-      if (freshEvents[0]?.id) {
-        setOpsSelectedEventId(freshEvents[0].id);
-        await loadOpsData(freshEvents[0].id);
-      }
       setNotice({ type: "ok", text: t.msgSandboxReset });
     } catch (err) {
       setNotice({
         type: "err",
-        text: err instanceof Error ? err.message : "Reset failed"
+        text: err instanceof Error ? err.message : t.actionFailed
       });
     } finally {
       setResetting(false);
@@ -207,21 +218,8 @@ export function FairTicketingConsole() {
     setOnlineReceipt(null);
   }, []);
 
-  const myTickets = useMemo(() => {
-    if (!sessionIdentity) return [];
-    return allTickets.filter((ticket) => ticket.ownerIdentityId === sessionIdentity.id);
-  }, [allTickets, sessionIdentity]);
-
-  const activeMyTickets = useMemo(
-    () => myTickets.filter((ticket) => ticket.status === "ACTIVE"),
-    [myTickets]
-  );
-
-  const incomingTransfers = useMemo(() => {
-    if (!sessionIdentity) return [];
-    const email = sessionIdentity.email.toLowerCase();
-    return allTransfers.filter((x) => x.status === "PENDING" && x.toEmail.toLowerCase() === email);
-  }, [allTransfers, sessionIdentity]);
+  const myTickets = wallet?.tickets ?? [];
+  const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
 
   return (
     <div>
@@ -278,7 +276,6 @@ export function FairTicketingConsole() {
           events={events}
           selectedEventId={marketSelectedEventId}
           sessionIdentity={sessionIdentity}
-          waitlist={selectedEventWaitlist}
           busy={busy}
           onSelectEventForFlow={setMarketSelectedEventId}
           onJoinWaitlist={(eventId, tierId, quantity, autoBuy) =>
@@ -289,7 +286,7 @@ export function FairTicketingConsole() {
                 autoBuy
               });
               return res.matchOutcome.matched
-                ? `${t.msgWaitlistMatched} (${String(res.matchOutcome.mode)})`
+                ? res.matchOutcome.mode === "MANUAL_OFFER_LOCKED" ? t.held : t.msgWaitlistMatched
                 : `${t.msgWaitlistJoined} (#${res.waitlistEntry.fifoPosition})`;
             })
           }
@@ -317,8 +314,15 @@ export function FairTicketingConsole() {
           onChangeSubMode={setTicketsSubMode}
           events={events}
           myTickets={myTickets}
-          allListings={allListings}
-          incomingTransfers={incomingTransfers}
+          allListings={wallet?.listings ?? []}
+          incomingTransfers={wallet?.transfers ?? []}
+          wallet={wallet}
+          demo={health?.demoSandboxMode === true}
+          onClaim={(kind, id) => void runAction(async () => {
+            if (kind === "lottery") await api.claimLotteryWin(id);
+            else await api.claimWaitlistOffer(id);
+            return t.claimSuccess;
+          })}
           identityMap={identityMap}
           busy={busy}
           onBrowseMarketplace={() => {
@@ -333,15 +337,15 @@ export function FairTicketingConsole() {
               const res = await api.listTicketInPool({ ticketId, requestedPriceCents });
               setNotice({
                 type: "ok",
-                text: res.matchOutcome.matched
-                  ? `${t.msgListedMatched} (${String(res.matchOutcome.settlementRoute)})`
-                  : t.msgListedOpen
+                text: res.matchOutcome.mode === "AUTO_BUY_SETTLED"
+                  ? t.msgListedMatched
+                  : res.matchOutcome.matched ? t.held : t.msgListedOpen
               });
-              await loadBootstrap();
-              if (activeDetailEventId) await loadOpsData(activeDetailEventId);
+              await refreshAfterAction();
               return { ok: true };
             } catch (err) {
-              const msg = err instanceof Error ? err.message : "Listing rejected";
+              const msg = err instanceof Error && err.message.startsWith("Anti-scalping violation")
+                ? t.aboveCap : err instanceof Error ? err.message : t.actionFailed;
               setNotice({ type: "err", text: msg });
               return { ok: false, error: msg };
             } finally {
@@ -380,7 +384,7 @@ export function FairTicketingConsole() {
           onSwitchIdentity={(email) =>
             void runAction(async () => {
               const ident = await authenticateWithOtp(email);
-              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()} [${ident.role}]`;
+              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()}`;
             })
           }
           onRegisterFan={(payload) =>
@@ -394,9 +398,11 @@ export function FairTicketingConsole() {
             void runAction(async () => {
               const res = await api.gdprEraseMe();
               setSessionToken(null);
+              walletRequest.current++;
+              setWallet(null);
               setSessionIdentity(null);
               return res.legalBasis;
-            })
+            }, false)
           }
           onResetSandbox={() => void handleResetSandbox()}
         />
@@ -407,20 +413,24 @@ export function FairTicketingConsole() {
           t={t}
           events={events}
           selectedEventId={opsSelectedEventId}
-          onSelectEventId={setOpsSelectedEventId}
+          onSelectEventId={(eventId) => {
+            changeScannerToken("");
+            setOpsSelectedEventId(eventId);
+          }}
           sessionIdentity={sessionIdentity}
           gateBundle={gateBundle}
-          telemetry={telemetry}
+          telemetry={telemetry?.eventId === opsSelectedEventId ? telemetry : null}
           scannerToken={scannerToken}
-          onChangeScannerToken={setScannerToken}
+          onChangeScannerToken={changeScannerToken}
           offlineResult={offlineResult}
           onlineReceipt={onlineReceipt}
           offlineQueue={offlineQueue}
+          storageError={storageError}
           busy={busy}
           onSwitchRoleEmail={(email) =>
             void runAction(async () => {
               const ident = await authenticateWithOtp(email);
-              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()} [${ident.role}]`;
+              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()}`;
             })
           }
           onOfflineVerify={() => {
@@ -440,15 +450,18 @@ export function FairTicketingConsole() {
           }}
           onQueueOfflineScan={() => {
             if (!offlineResult?.valid || !offlineResult.payload) return;
-            setOfflineQueue((prev) => [
-              ...prev,
-              {
-                token: scannerToken.trim(),
-                gateId: "GATE-OFFLINE-B2",
-                scannedAtUnixSec: Math.floor(Date.now() / 1000),
-                ticketId: offlineResult.payload!.tid
-              }
-            ]);
+            const now = Math.floor(Date.now() / 1000);
+            if (!gateBundle || now >= offlineResult.payload.exp) {
+              setOfflineResult(null);
+              setNotice({ type: "err", text: t.passExpired });
+              return;
+            }
+            const saved = enqueue({
+              eventId: gateBundle.eventId, token: scannerToken.trim(),
+              gateId: "GATE-OFFLINE-B2", scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
+            });
+            setOfflineResult(null);
+            if (!saved) return;
             setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
           }}
           onCommitGateCheckIn={() => {
@@ -457,7 +470,7 @@ export function FairTicketingConsole() {
               const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), "GATE-MAIN-A1");
               if (res.admitted) {
                 setOnlineReceipt(
-                  `ADMITTED // seat=${res.seatLabel} // sig=${res.receipt?.signatureHex.slice(0, 28)}...`
+                  `${t.msgGateAdmitted} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt?.signatureHex.slice(0, 28)}…`
                 );
               }
               return `${t.msgGateAdmitted} (${res.seatLabel ?? res.ticketId})`;
@@ -474,20 +487,23 @@ export function FairTicketingConsole() {
                   scannedAtUnixSec
                 }))
               );
-              setOfflineQueue([]);
-              return `${t.msgOfflineSynced} (synced=${res.syncedCount}, conflict=${res.conflictCount})`;
+              if (!reconcile(offlineQueue, res.results)) throw new Error(t.queueStorageError);
+              if (res.syncedCount !== offlineQueue.length) {
+                throw new Error(`${t.scanRetained} (${offlineQueue.length - res.syncedCount})`);
+              }
+              return `${t.msgOfflineSynced} (${res.syncedCount})`;
             });
           }}
           onRunExpireOffers={() =>
             void runAction(async () => {
               const r = await api.runExpireOffersJob();
-              return `${t.msgWorkersDone} (expired=${r.expiredCount}, rematched=${r.rematchedCount})`;
+              return `${t.msgWorkersDone} (${t.expired} ${r.expiredCount}, ${t.rematched} ${r.rematchedCount})`;
             })
           }
           onRunReleaseSettlements={() =>
             void runAction(async () => {
               const r = await api.runReleaseSettlementsJob();
-              return `${t.msgWorkersDone} (released=${r.releasedCount})`;
+              return `${t.msgWorkersDone} (${t.release} ${r.releasedCount})`;
             })
           }
           onDrawLottery={(eventId, beacon) =>

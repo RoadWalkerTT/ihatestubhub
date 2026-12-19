@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import QRCode from "qrcode";
+import { LivePass } from "./LivePass";
+import { WalletClaims, type Claim } from "./WalletClaims";
 import { calculateResaleBreakdown } from "@ihatestubhub/core";
 import {
-  api,
   formatCents,
   minorUnitsToMajorString,
   parseMajorInputToMinorUnits,
@@ -12,6 +12,7 @@ import {
   type ExchangeListingRecord,
   type IdentityRecord,
   type TicketRecord,
+  type Wallet,
   type TransferRecord
 } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
@@ -20,11 +21,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
-  QrScanIcon,
   SearchIcon,
   ShieldIcon,
-  TicketIcon,
-  WalletIcon
+  TicketIcon
 } from "./Icons";
 
 export type TicketsSubMode = "pass" | "manage";
@@ -35,6 +34,9 @@ interface TicketsViewProps {
   onChangeSubMode: (mode: TicketsSubMode) => void;
   events: EventRecord[];
   myTickets: TicketRecord[];
+  demo: boolean;
+  wallet: Wallet | null;
+  onClaim: Claim;
   allListings: ExchangeListingRecord[];
   incomingTransfers: TransferRecord[];
   identityMap: Map<string, IdentityRecord>;
@@ -47,21 +49,15 @@ interface TicketsViewProps {
   onAcceptTransfer: (transferId: string) => void;
 }
 
-function formatCountdown(targetIso: string, nowMs: number): string {
-  const diffSec = Math.max(0, Math.floor((new Date(targetIso).getTime() - nowMs) / 1000));
-  const d = Math.floor(diffSec / 86400);
-  const h = Math.floor((diffSec % 86400) / 3600);
-  const m = Math.floor((diffSec % 3600) / 60);
-  const s = diffSec % 60;
-  return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
-}
-
 export function TicketsView({
   t,
   subMode,
   onChangeSubMode,
   events,
   myTickets,
+  demo,
+  wallet,
+  onClaim,
   allListings,
   incomingTransfers,
   identityMap,
@@ -86,12 +82,6 @@ export function TicketsView({
 
   // Gameday Pass pager & dynamic QR state
   const [passIndex, setPassIndex] = useState(0);
-  const [previewUnlocked, setPreviewUnlocked] = useState(true);
-  const [qrUrl, setQrUrl] = useState<string>("");
-  const [issuedTicketId, setIssuedTicketId] = useState<string>("");
-  const [expiresAtSec, setExpiresAtSec] = useState<number>(0);
-  const [ttlSec, setTtlSec] = useState<number>(300);
-  const [walletSaved, setWalletSaved] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Manage Tickets selection & search state
@@ -105,7 +95,7 @@ export function TicketsView({
   const [sellBlockError, setSellBlockError] = useState<string | null>(null);
 
   const [transferModalTicket, setTransferModalTicket] = useState<TicketRecord | null>(null);
-  const [transferEmail, setTransferEmail] = useState("bob.lin@fans.example");
+  const [transferEmail, setTransferEmail] = useState("");
 
   const safePassIndex = activeTickets.length > 0 ? Math.min(passIndex, activeTickets.length - 1) : 0;
   const currentPassTicket = activeTickets[safePassIndex] ?? null;
@@ -115,49 +105,6 @@ export function TicketsView({
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-
-  // Automatically fetch a real signed Ed25519 FairPass QR when viewing Gameday Pass
-  useEffect(() => {
-    if (subMode !== "pass" || !currentPassTicket || !currentPassEvent) return;
-    if (!previewUnlocked) {
-      setQrUrl("");
-      setIssuedTicketId("");
-      return;
-    }
-
-    let cancelled = false;
-    setWalletSaved(false);
-    void (async () => {
-      try {
-        const res = await api.issueFairPass(currentPassTicket.id, true);
-        if (cancelled) return;
-        const dataUrl = await QRCode.toDataURL(res.token, {
-          width: 224,
-          margin: 1,
-          color: { dark: "#0f1d4a", light: "#ffffff" }
-        });
-        if (cancelled) return;
-        const exp =
-          typeof res.payload.exp === "number"
-            ? res.payload.exp
-            : Math.floor(Date.now() / 1000) + currentPassEvent.policyConfig.credentialTokenTtlSeconds;
-        setQrUrl(dataUrl);
-        setIssuedTicketId(currentPassTicket.id);
-        setExpiresAtSec(exp);
-        setTtlSec(currentPassEvent.policyConfig.credentialTokenTtlSeconds);
-        onPassTokenIssued(res.token, currentPassEvent.id);
-      } catch {
-        if (!cancelled) setQrUrl("");
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [subMode, currentPassTicket, currentPassEvent, previewUnlocked, onPassTokenIssued]);
-
-  const remainingTtl = Math.max(0, expiresAtSec - Math.floor(nowMs / 1000));
-  const ttlPct = Math.max(0, Math.min(100, Math.round((remainingTtl / Math.max(1, ttlSec)) * 100)));
 
   // Group all tickets by event for the Manage Your Tickets accordion
   const groupedTickets = useMemo(() => {
@@ -194,17 +141,46 @@ export function TicketsView({
 
   function openTransferModal(ticket: TicketRecord) {
     setTransferModalTicket(ticket);
-    setTransferEmail("bob.lin@fans.example");
+    setTransferEmail("");
   }
 
-  const firstSelectedTicket =
-    activeTickets.find((ticket) => selectedIds.includes(ticket.id)) ?? null;
+  const statusLabels: Record<string, string> = {
+    ACTIVE: t.active, LISTED_IN_POOL: t.listed, TRANSFERRED_OUT: t.transferred,
+    TRANSFER_PENDING: t.transferPending, MATCHING_LOCKED: t.held,
+    EXPIRED: t.expired, RESERVED: t.held, CHECKED_IN: t.checkedIn, REVOKED: t.revoked
+  };
+  const activeById = new Map(activeTickets.map((ticket) => [ticket.id, ticket]));
+  const selected = selectedIds.filter((id) => activeById.has(id));
+  const [reviewIds, setReviewIds] = useState<string[]>([]);
+
+  // Each seat needs its own price or recipient confirmation. Keep the unprocessed
+  // seats selected on cancellation or failure, even across events/currencies.
+  function startReview(kind: "sell" | "transfer") {
+    if (selected.length === 0) return;
+    setReviewIds(selected);
+    const ticket = activeById.get(selected[0])!;
+    if (kind === "sell") openSellModal(ticket);
+    else openTransferModal(ticket);
+  }
+
+  function advance(ticketId: string, kind: "sell" | "transfer") {
+    const remaining = reviewIds.filter((id) => id !== ticketId && activeById.has(id));
+    setSelectedIds((ids) => ids.filter((id) => id !== ticketId));
+    setReviewIds(remaining);
+    setSellModalTicket(null);
+    setTransferModalTicket(null);
+    if (remaining.length) {
+      const next = activeById.get(remaining[0])!;
+      if (kind === "sell") openSellModal(next);
+      else openTransferModal(next);
+    }
+  }
 
   return (
     <div className="page-container">
       {/* Top Mode Switcher */}
       <div className="tickets-mode-bar">
-        <div className="segmented-control" role="tablist" aria-label="Ticket views">
+        <div className="segmented-control" role="tablist" aria-label={t.navTickets}>
           <button
             type="button"
             role="tab"
@@ -234,6 +210,8 @@ export function TicketsView({
           </div>
         )}
       </div>
+
+      {wallet && <WalletClaims wallet={wallet} events={eventMap} t={t} now={nowMs} busy={busy} onClaim={onClaim} />}
 
       {/* Incoming Controlled Transfers Banner */}
       {incomingTransfers.length > 0 && (
@@ -309,7 +287,7 @@ export function TicketsView({
                 <button
                   type="button"
                   className="pager-circle"
-                  aria-label="Previous ticket"
+                  aria-label={t.previousTicket}
                   disabled={safePassIndex <= 0}
                   onClick={() => setPassIndex((i) => Math.max(0, i - 1))}
                 >
@@ -321,7 +299,7 @@ export function TicketsView({
                 <button
                   type="button"
                   className="pager-circle"
-                  aria-label="Next ticket"
+                  aria-label={t.nextTicket}
                   disabled={safePassIndex >= activeTickets.length - 1}
                   onClick={() => setPassIndex((i) => Math.min(activeTickets.length - 1, i + 1))}
                 >
@@ -340,105 +318,9 @@ export function TicketsView({
                   </div>
                 </div>
 
-                <div className="gameday-qr-zone">
-                  {previewUnlocked ? (
-                    <>
-                      <div className="tag-pill green">
-                        <CheckCircleIcon size={13} />
-                        <span>
-                          {t.qrLiveReadyLabel} · {remainingTtl}s
-                        </span>
-                      </div>
-
-                      <div className="qr-security-box">
-                        {qrUrl && issuedTicketId === currentPassTicket.id ? (
-                          <>
-                            <img src={qrUrl} alt="Dynamic Entry QR Pass" width={206} height={206} />
-                            <span className="qr-scan-beam" aria-hidden="true" />
-                          </>
-                        ) : (
-                          <div
-                            style={{
-                              width: 206,
-                              height: 206,
-                              display: "grid",
-                              placeItems: "center",
-                              color: "var(--text-muted)",
-                              fontSize: 13
-                            }}
-                          >
-                            Generating signed pass...
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--navy-900)" }}>
-                        {t.screenshotsNotValid}
-                      </div>
-
-                      <div className="ttl-progress-bar">
-                        <div className="ttl-progress-fill" style={{ width: `${ttlPct}%` }} />
-                      </div>
-                    </>
-                  ) : (
-                    <div style={{ padding: "28px 12px" }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-muted)" }}>
-                        {t.qrUnlocksInPrefix}
-                      </div>
-                      <div
-                        className="display"
-                        style={{ fontSize: 24, fontWeight: 800, color: "var(--navy-900)", marginTop: 6 }}
-                      >
-                        {formatCountdown(currentPassEvent.startsAt, nowMs)}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 10 }}>
-                        {t.screenshotsNotValid}
-                      </div>
-                    </div>
-                  )}
-
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      fontSize: 12,
-                      color: "var(--text-muted)",
-                      marginTop: 12,
-                      cursor: "pointer"
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={previewUnlocked}
-                      onChange={(e) => setPreviewUnlocked(e.target.checked)}
-                    />
-                    <span>{t.previewUnlockedToggle}</span>
-                  </label>
-
-                  <div className="stack-sm" style={{ marginTop: 16 }}>
-                    <button
-                      type="button"
-                      className="pill-btn black full sm"
-                      onClick={() => setWalletSaved(true)}
-                    >
-                      <WalletIcon size={16} />
-                      <span>{t.addToWalletBtn}</span>
-                    </button>
-                    {walletSaved && (
-                      <div style={{ fontSize: 12, color: "var(--green-600)", fontWeight: 600 }}>
-                        {t.walletAddedNote}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="pill-btn navy full sm"
-                      onClick={() => openSellModal(currentPassTicket)}
-                    >
-                      <span>{t.transferOrSellBtn}</span>
-                    </button>
-                  </div>
-                </div>
+                <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
+                  t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
+                  onIssued={onPassTokenIssued} onSell={() => openSellModal(currentPassTicket)} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -585,12 +467,12 @@ export function TicketsView({
                   {!isCollapsed &&
                     items.map((tkt) => {
                       const isActive = tkt.status === "ACTIVE";
-                      const isSelected = selectedIds.includes(tkt.id);
+                      const isSelected = isActive && selectedIds.includes(tkt.id);
                       const openListing = allListings.find(
                         (l) => l.ticketId === tkt.id && l.status === "OPEN"
                       );
                       const tierName =
-                        event.tiers.find((tier) => tier.id === tkt.tierId)?.name ?? "General";
+                        event.tiers.find((tier) => tier.id === tkt.tierId)?.name ?? t.navTickets;
 
                       return (
                         <div
@@ -619,13 +501,13 @@ export function TicketsView({
                                         : "crimson"
                                   }`}
                                 >
-                                  {tkt.status}
+                                  {statusLabels[tkt.status] ?? tkt.status}
                                 </span>
                               </div>
                               <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 3 }}>
-                                {tierName} · Seat <strong>{tkt.seatLabel}</strong> ·{" "}
+                                {tierName} · {t.metaSeat} <strong>{tkt.seatLabel}</strong> ·{" "}
                                 <span className="mono" style={{ fontSize: 12 }}>
-                                  Order #{tkt.orderId}
+                                  {t.metaOrderNo} {tkt.orderId}
                                 </span>
                               </div>
                               <div
@@ -685,24 +567,24 @@ export function TicketsView({
           {/* Fixed Bottom Action Prompt (Directly modeled on Screenshot #5!) */}
           <div className="manage-sticky-bar">
             <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>
-              {selectedIds.length > 0
-                ? `${selectedIds.length} ${t.ticketsSelectedSuffix}`
+              {selected.length > 0
+                ? `${selected.length} ${t.ticketsSelectedSuffix}`
                 : t.selectTicketsPrompt}
             </div>
             <div className="row-wrap">
               <button
                 type="button"
                 className="pill-btn gold sm"
-                disabled={!firstSelectedTicket || busy}
-                onClick={() => firstSelectedTicket && openSellModal(firstSelectedTicket)}
+                disabled={!selected.length || busy}
+                onClick={() => startReview("sell")}
               >
                 {t.sellMarketplaceBtn}
               </button>
               <button
                 type="button"
                 className="pill-btn navy sm"
-                disabled={!firstSelectedTicket || busy}
-                onClick={() => firstSelectedTicket && openTransferModal(firstSelectedTicket)}
+                disabled={!selected.length || busy}
+                onClick={() => startReview("transfer")}
               >
                 {t.transferFriendBtn}
               </button>
@@ -718,24 +600,22 @@ export function TicketsView({
         const ev = eventMap.get(sellModalTicket.eventId);
         if (!ev) return null;
         const scalperMinor = Math.round(sellModalTicket.faceValueCents * 2.5);
-        const breakdown = calculateResaleBreakdown(
-          sellModalTicket.faceValueCents,
+        const price = parseMajorInputToMinorUnits(sellPriceInput, ev.currency);
+        const breakdown = price ? calculateResaleBreakdown(
+          price,
           ev.policyConfig.feeAbsorptionPolicy,
           undefined,
           undefined,
           ev.currency
-        );
+        ) : null;
 
         async function submitListing(overrideMinor?: number) {
           setSellBlockError(null);
-          const minor =
-            overrideMinor ??
-            parseMajorInputToMinorUnits(sellPriceInput, ev!.currency) ??
-            sellModalTicket!.faceValueCents;
+          const minor = overrideMinor ?? price;
+          if (!minor) return;
           const res = await onListTicket(sellModalTicket!.id, minor);
           if (res.ok) {
-            setSellModalTicket(null);
-            setSelectedIds((prev) => prev.filter((id) => id !== sellModalTicket!.id));
+            advance(sellModalTicket!.id, "sell");
           } else if (res.error) {
             setSellBlockError(res.error);
           }
@@ -751,19 +631,21 @@ export function TicketsView({
                 <button
                   type="button"
                   style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                  onClick={() => setSellModalTicket(null)}
+                  disabled={busy}
+                  onClick={() => { setReviewIds([]); setSellModalTicket(null); }}
                 >
                   <CloseIcon size={20} />
                 </button>
               </div>
 
               <div className="modal-body">
+                {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 16, color: "var(--navy-900)" }}>
                     {ev.name}
                   </div>
                   <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
-                    Seat <strong>{sellModalTicket.seatLabel}</strong> · {t.sellModalSubtitle}
+                    {t.metaSeat} <strong>{sellModalTicket.seatLabel}</strong> · {t.sellModalSubtitle}
                   </div>
                 </div>
 
@@ -781,6 +663,8 @@ export function TicketsView({
                   </label>
                   <input
                     className="field-input"
+                    aria-label={t.askingPriceLabel}
+                    inputMode="decimal"
                     value={sellPriceInput}
                     onChange={(e) => {
                       setSellPriceInput(e.target.value);
@@ -808,11 +692,11 @@ export function TicketsView({
                 >
                   <div className="price-box-row">
                     <span>{t.faceValueLabel}</span>
-                    <strong>{formatCents(breakdown.faceValueCents, ev.currency, t.intlLocale)}</strong>
+                    <strong>{formatCents(sellModalTicket.faceValueCents, ev.currency, t.intlLocale)}</strong>
                   </div>
                   <div className="price-box-row">
                     <span>{t.sellerRefundLabel}</span>
-                    <strong>{formatCents(breakdown.sellerReceivesCents, ev.currency, t.intlLocale)}</strong>
+                    <strong>{breakdown ? formatCents(breakdown.sellerReceivesCents, ev.currency, t.intlLocale) : "—"}</strong>
                   </div>
                   <div className="price-box-row" style={{ color: "var(--green-600)", fontWeight: 800 }}>
                     <span>{t.platformProfitLabel}</span>
@@ -824,11 +708,10 @@ export function TicketsView({
                   <button
                     type="button"
                     className="pill-btn green full"
-                    disabled={busy}
+                    disabled={busy || !price}
                     onClick={() => void submitListing()}
                   >
-                    {t.confirmFaceValueListBtn} (
-                    {formatCents(sellModalTicket.faceValueCents, ev.currency, t.intlLocale)})
+                    {price ? t.listPrice + " · " + formatCents(price, ev.currency, t.intlLocale) : t.invalidPrice}
                   </button>
 
                   <button
@@ -870,15 +753,17 @@ export function TicketsView({
                 <button
                   type="button"
                   style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                  onClick={() => setTransferModalTicket(null)}
+                  disabled={busy}
+                  onClick={() => { setReviewIds([]); setTransferModalTicket(null); }}
                 >
                   <CloseIcon size={20} />
                 </button>
               </div>
 
               <div className="modal-body">
+                {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
                 <div style={{ fontWeight: 700, color: "var(--navy-900)" }}>
-                  {ev.name} · Seat {transferModalTicket.seatLabel}
+                  {ev.name} · {t.metaSeat} {transferModalTicket.seatLabel}
                 </div>
 
                 {allowed ? (
@@ -897,6 +782,7 @@ export function TicketsView({
                       </label>
                       <input
                         className="field-input"
+                        aria-label={t.transferRecipientLabel}
                         value={transferEmail}
                         onChange={(e) => setTransferEmail(e.target.value)}
                       />
@@ -907,7 +793,7 @@ export function TicketsView({
                       disabled={busy || !transferEmail.trim()}
                       onClick={async () => {
                         const ok = await onInitiateTransfer(transferModalTicket.id, transferEmail.trim());
-                        if (ok) setTransferModalTicket(null);
+                        if (ok) advance(transferModalTicket.id, "transfer");
                       }}
                     >
                       {t.sendTransferBtn}
@@ -924,6 +810,7 @@ export function TicketsView({
                       onClick={() => {
                         const target = transferModalTicket;
                         setTransferModalTicket(null);
+                        setReviewIds([]);
                         openSellModal(target);
                       }}
                     >

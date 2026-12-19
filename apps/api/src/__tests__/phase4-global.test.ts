@@ -216,8 +216,10 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
     expect(previewOtp.devPreviewCode).toMatch(/^\d{6}$/);
 
     // 2. Enabled sandbox mode: POST /api/demo/reset restores clean 6-country dataset
+    const sandbox = await createDatabase({ sandbox: true });
+    handles.push(sandbox);
     const demoApp = createApp({
-      db: dbHandle.db,
+      db: sandbox.db,
       paymentAdapter: new MockPaymentAdapter(),
       identityAdapter: new DefaultIdentityAdapter("sandbox-boundary-pepper"),
       demoSandboxMode: true

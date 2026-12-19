@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
-import type { UiStrings } from "@/lib/i18n";
+import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
 
 interface AccountViewProps {
@@ -61,11 +61,11 @@ export function AccountView({
             </div>
             <div>
               <div className="display" style={{ fontSize: 20, fontWeight: 800 }}>
-                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? "Guest Fan"}
+                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? t.guest}
               </div>
               <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
                 {t.memberIdPrefix} #{sessionIdentity?.id.slice(-8) ?? "--------"} ·{" "}
-                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity?.role ?? "FAN"}</strong>
+                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity?.role === "ORGANIZER_ADMIN" ? t.admin : sessionIdentity?.role === "GATE_STAFF" ? t.staff : t.fan}</strong>
               </div>
             </div>
           </div>
@@ -91,7 +91,7 @@ export function AccountView({
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
                   {t.phoneLabel}
                 </div>
-                <div style={{ fontWeight: 600, marginTop: 2 }}>Carrier-Verified Mobile</div>
+                <div style={{ fontWeight: 600, marginTop: 2 }}>{sessionIdentity ? t.carrier : "—"}</div>
               </div>
               <span className="verified-check">
                 <CheckCircleIcon size={16} />
@@ -101,13 +101,13 @@ export function AccountView({
 
             <div className="account-row">
               <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
-              <span className="tag-pill navy">{sessionIdentity?.verificationLevel ?? "NONE"}</span>
+              <span className="tag-pill navy">{verificationLabel(sessionIdentity?.verificationLevel, t)}</span>
             </div>
 
             <div className="account-row">
               <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.passkeyLabel}</span>
               <span className={`tag-pill ${sessionIdentity?.passkeyRegistered ? "green" : "gold"}`}>
-                {sessionIdentity?.passkeyRegistered ? "Ed25519 Active" : "OTP Ready"}
+                {sessionIdentity?.passkeyRegistered ? `Ed25519 · ${t.verifiedLabel}` : `OTP · ${t.ready}`}
               </span>
             </div>
 
@@ -166,7 +166,7 @@ export function AccountView({
                   {t.autoBuyMethodVal}
                 </div>
               </div>
-              <span className="tag-pill green">READY</span>
+              <span className="tag-pill green">{t.ready}</span>
             </div>
 
             <div className="account-row">
@@ -210,10 +210,10 @@ export function AccountView({
                   <span>{id.displayName.split("(")[0]?.trim()}</span>
                   <span className="tag-pill gold" style={{ fontSize: 10 }}>
                     {id.role === "ORGANIZER_ADMIN"
-                      ? "ADMIN"
+                      ? t.admin
                       : id.role === "GATE_STAFF"
-                        ? "STAFF"
-                        : "FAN"}
+                        ? t.staff
+                        : t.fan}
                   </span>
                 </button>
               );
@@ -248,7 +248,7 @@ export function AccountView({
               target="_blank"
               rel="noreferrer"
             >
-              GitHub Repository
+              GitHub
             </a>
           </div>
         </div>

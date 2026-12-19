@@ -117,13 +117,19 @@ npm install
 npm run build
 npm run typecheck
 npm test
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Start the API server on `http://localhost:4000` (auto-seeds 3 demo events: Savannah Banana Ball strict closed-loop, Taipei Dome Taiwan real-name concert, and Brooklyn US-NY transfer-compliant showcase):
+Start the interactive demo on `http://localhost:4000` with six sample events.
 
 ```bash
-npm run dev:api
+SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 ```
+
+Reset is disabled by default. The sandbox requires mock payments and dedicated in-memory PGlite storage. Leave `DATABASE_URL` and `PGLITE_DATA_DIR` empty. Seeding by itself does not enable reset. Resale waitlist entries reserve one seat at a time, including waitlist placements after a group lottery entry. Older multi-seat requests keep their position and require the fan to confirm one seat in Marketplace before matching resumes.
+
+The browser suite starts isolated servers on ports 3417 and 4417. Rebuild before running it after source changes. Downloaded FairPass files can be opened offline until the displayed expiry. Reopen Tickets online for a fresh pass.
 
 In a second terminal, start the Web portal on `http://localhost:3000`:
 

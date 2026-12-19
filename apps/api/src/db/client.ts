@@ -7,6 +7,12 @@ import * as schema from "./schema.js";
 
 export type AppDb = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
 
+// Only handles explicitly created for the disposable demo may be reset.
+const sandboxDatabases = new WeakSet<AppDb>();
+export function isSandboxDatabase(db: AppDb) {
+  return sandboxDatabases.has(db);
+}
+
 export interface DatabaseHandle {
   db: AppDb;
   driver: "postgres" | "pglite";
@@ -21,7 +27,11 @@ export interface DatabaseHandle {
 export async function createDatabase(options?: {
   databaseUrl?: string;
   pgliteDataDir?: string;
+  sandbox?: boolean;
 }): Promise<DatabaseHandle> {
+  if (options?.sandbox && (options.databaseUrl || options.pgliteDataDir)) {
+    throw new Error("Demo sandbox requires a dedicated in-memory database. Remove DATABASE_URL and PGLITE_DATA_DIR.");
+  }
   if (options?.databaseUrl) {
     const pool = new Pool({ connectionString: options.databaseUrl });
     await pool.query(SCHEMA_DDL);
@@ -40,6 +50,7 @@ export async function createDatabase(options?: {
     : new PGlite();
   await pglite.exec(SCHEMA_DDL);
   const db = drizzlePglite(pglite, { schema });
+  if (options?.sandbox) sandboxDatabases.add(db);
   return {
     db,
     driver: "pglite",

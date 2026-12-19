@@ -177,4 +177,12 @@ CREATE TABLE IF NOT EXISTS pending_settlements (
   settlement_ref_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Wallet lookups are scoped to one fan across all events.
+CREATE INDEX IF NOT EXISTS tickets_owner_created_idx ON tickets (owner_identity_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS listings_seller_status_idx ON exchange_listings (seller_identity_id, status);
+CREATE INDEX IF NOT EXISTS listings_offer_idx ON exchange_listings (locked_by_waitlist_id);
+CREATE INDEX IF NOT EXISTS transfers_email_status_idx ON ticket_transfers (to_email, status);
+CREATE INDEX IF NOT EXISTS lottery_fan_idx ON lottery_entries (identity_id);
+CREATE INDEX IF NOT EXISTS waitlist_fan_status_idx ON waitlist_entries (identity_id, status);
 `;

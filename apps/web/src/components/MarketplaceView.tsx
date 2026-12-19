@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { calculateResaleBreakdown, createLotteryCommitment } from "@ihatestubhub/core";
 import {
   formatCents,
   type EventRecord,
-  type IdentityRecord,
-  type WaitlistEntryRecord
+  type IdentityRecord
 } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 import {
@@ -23,7 +22,6 @@ interface MarketplaceViewProps {
   events: EventRecord[];
   selectedEventId: string | null;
   sessionIdentity: IdentityRecord | null;
-  waitlist: WaitlistEntryRecord[];
   busy: boolean;
   onSelectEventForFlow: (eventId: string | null) => void;
   onJoinWaitlist: (eventId: string, tierId: string, quantity: number, autoBuy: boolean) => Promise<boolean>;
@@ -56,7 +54,6 @@ export function MarketplaceView({
   events,
   selectedEventId,
   sessionIdentity,
-  waitlist,
   busy,
   onSelectEventForFlow,
   onJoinWaitlist,
@@ -78,6 +75,10 @@ export function MarketplaceView({
     () => events.find((e) => e.id === selectedEventId) ?? null,
     [events, selectedEventId]
   );
+
+  useEffect(() => {
+    if (selectedEventId) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [selectedEventId, step]);
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -107,22 +108,24 @@ export function MarketplaceView({
   if (selectedEvent) {
     const activeTier =
       selectedEvent.tiers.find((tier) => tier.id === chosenTierId) ?? selectedEvent.tiers[0]!;
-    const maxLimit = selectedEvent.policyConfig.maxTicketsPerIdentity;
+    const isDrawn = selectedEvent.lotteryStatus === "DRAWN";
+    const maxLimit = isDrawn ? 1 : selectedEvent.policyConfig.maxTicketsPerIdentity;
+    const count = Math.min(quantity, maxLimit);
     const remainingSeats = Math.max(0, activeTier.totalCapacity - activeTier.allocatedCount);
-    const breakdown = calculateResaleBreakdown(
-      activeTier.faceValueCents * quantity,
+    const primaryTotal = activeTier.faceValueCents * count;
+    const breakdown = isDrawn ? calculateResaleBreakdown(
+      primaryTotal,
       selectedEvent.policyConfig.feeAbsorptionPolicy,
       undefined,
       undefined,
       selectedEvent.currency
-    );
-
-    const isDrawn = selectedEvent.lotteryStatus === "DRAWN";
+    ) : null;
+    const buyerTotal = breakdown?.buyerPaysCents ?? primaryTotal;
 
     async function handleConfirmOrder() {
       const ok = isDrawn
-        ? await onJoinWaitlist(selectedEvent!.id, activeTier.id, quantity, autoBuy)
-        : await onEnterLottery(selectedEvent!.id, activeTier.id, quantity);
+        ? await onJoinWaitlist(selectedEvent!.id, activeTier.id, 1, autoBuy)
+        : await onEnterLottery(selectedEvent!.id, activeTier.id, count);
       if (ok) setStep(4);
     }
 
@@ -155,7 +158,7 @@ export function MarketplaceView({
           </div>
 
           <div className="stepper-progress-band">
-            <div className="stepper-dots" aria-label="Checkout progress">
+            <div className="stepper-dots" aria-label={t.ticketSelectionTitle}>
               <span className="step-node done">1</span>
               <span className="step-line done" />
               <span className={`step-node ${step >= 2 ? "active" : ""}`}>2</span>
@@ -175,8 +178,8 @@ export function MarketplaceView({
           <div className="selection-navy-stage">
             <div className="selection-white-card">
               <div className="floating-count-badge">
-                <span style={{ fontSize: 16 }}>{quantity}</span>
-                <span>{quantity === 1 ? "ticket" : "tickets"}</span>
+                <span style={{ fontSize: 16 }}>{count}</span>
+                <span>{count === 1 ? t.ticket : t.ticketPlural}</span>
               </div>
 
               {step === 2 && (
@@ -185,7 +188,7 @@ export function MarketplaceView({
                     <span className="tag-pill gold">{selectedEvent.policyConfig.jurisdictionCode}</span>
                     <span className="tag-pill navy">{selectedEvent.currency}</span>
                     <span className={`tag-pill ${isDrawn ? "green" : "navy"}`}>
-                      {isDrawn ? "FIFO WAITLIST" : "VERIFIED LOTTERY"}
+                      {isDrawn ? t.waitlist : t.lottery}
                     </span>
                   </div>
 
@@ -255,7 +258,7 @@ export function MarketplaceView({
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                         {t.maxLimitNotePrefix} <strong>{maxLimit}</strong> ·{" "}
-                        {t.availableSeatsPrefix} <strong>{remainingSeats || waitlist.length + 12}</strong>
+                        {t.availableSeatsPrefix} <strong>{remainingSeats}</strong>
                       </div>
                     </div>
 
@@ -269,7 +272,7 @@ export function MarketplaceView({
                         -
                       </button>
                       <strong style={{ minWidth: 22, textAlign: "center", fontSize: 16 }}>
-                        {quantity}
+                        {count}
                       </strong>
                       <button
                         type="button"
@@ -319,10 +322,10 @@ export function MarketplaceView({
                   >
                     <div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                        {quantity} × {formatCents(activeTier.faceValueCents, selectedEvent.currency, t.intlLocale)}
+                        {count} × {formatCents(activeTier.faceValueCents, selectedEvent.currency, t.intlLocale)}
                       </div>
                       <div className="display" style={{ fontSize: 22, fontWeight: 800, color: "var(--navy-900)" }}>
-                        {formatCents(breakdown.buyerPaysCents, selectedEvent.currency, t.intlLocale)}
+                        {formatCents(buyerTotal, selectedEvent.currency, t.intlLocale)}
                       </div>
                     </div>
 
@@ -355,40 +358,44 @@ export function MarketplaceView({
                     <div className="price-box-row">
                       <span>{selectedEvent.name}</span>
                       <strong>
-                        {activeTier.name} × {quantity}
+                        {activeTier.name} × {count}
                       </strong>
                     </div>
                     <div className="price-box-row">
                       <span>{t.buyerPaysLabel}</span>
                       <strong>
-                        {formatCents(breakdown.buyerPaysCents, selectedEvent.currency, t.intlLocale)}
+                        {formatCents(buyerTotal, selectedEvent.currency, t.intlLocale)}
                       </strong>
                     </div>
-                    <div className="price-box-row">
-                      <span>{t.sellerRefundLabel}</span>
-                      <span>
-                        {formatCents(breakdown.sellerReceivesCents, selectedEvent.currency, t.intlLocale)}
-                      </span>
-                    </div>
-                    <div className="price-box-row">
-                      <span>{t.organizerFeeLabel}</span>
-                      <span>
-                        {formatCents(breakdown.organizerNetSubsidyCents, selectedEvent.currency, t.intlLocale)}
-                      </span>
-                    </div>
-                    <div
-                      className="price-box-row"
-                      style={{
-                        borderTop: "1px solid var(--border-light)",
-                        marginTop: 6,
-                        paddingTop: 10,
-                        color: "var(--green-600)",
-                        fontWeight: 800
-                      }}
-                    >
-                      <span>{t.platformProfitLabel}</span>
-                      <span>{formatCents(0, selectedEvent.currency, t.intlLocale)}</span>
-                    </div>
+                    {breakdown && (
+                      <>
+                        <div className="price-box-row">
+                          <span>{t.sellerRefundLabel}</span>
+                          <span>
+                            {formatCents(breakdown.sellerReceivesCents, selectedEvent.currency, t.intlLocale)}
+                          </span>
+                        </div>
+                        <div className="price-box-row">
+                          <span>{t.organizerFeeLabel}</span>
+                          <span>
+                            {formatCents(breakdown.organizerNetSubsidyCents, selectedEvent.currency, t.intlLocale)}
+                          </span>
+                        </div>
+                        <div
+                          className="price-box-row"
+                          style={{
+                            borderTop: "1px solid var(--border-light)",
+                            marginTop: 6,
+                            paddingTop: 10,
+                            color: "var(--green-600)",
+                            fontWeight: 800
+                          }}
+                        >
+                          <span>{t.platformProfitLabel}</span>
+                          <span>{formatCents(0, selectedEvent.currency, t.intlLocale)}</span>
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {isDrawn && (
@@ -482,13 +489,15 @@ export function MarketplaceView({
   // ========================================================
   // MARKETPLACE DISCOVERY (Matches Screenshot #2!)
   // ========================================================
+  const names = new Intl.DisplayNames(t.intlLocale, { type: "region" });
+  const regionLabel = (region: string, currency: string) => `${names.of(region)} (${currency})`;
   const regions: Array<{ key: RegionFilter; label: string }> = [
     { key: "ALL", label: t.filterAll },
-    { key: "US", label: "USA (USD)" },
-    { key: "EU", label: "Europe (EUR)" },
-    { key: "UK", label: "UK (GBP)" },
-    { key: "TW", label: "Taiwan (TWD)" },
-    { key: "JP", label: "Japan (JPY)" }
+    { key: "US", label: regionLabel("US", "USD") },
+    { key: "EU", label: regionLabel("150", "EUR") },
+    { key: "UK", label: regionLabel("GB", "GBP") },
+    { key: "TW", label: regionLabel("TW", "TWD") },
+    { key: "JP", label: regionLabel("JP", "JPY") }
   ];
 
   return (
@@ -513,7 +522,7 @@ export function MarketplaceView({
             </span>
           </div>
 
-          <div className="region-chips" role="group" aria-label="Filter by region">
+          <div className="region-chips" role="group" aria-label={t.regionFilter}>
             {regions.map((r) => (
               <button
                 key={r.key}
@@ -531,7 +540,7 @@ export function MarketplaceView({
       <section className="page-container">
         <div className="section-heading">
           <span>{t.featuredEventsTitle}</span>
-          <span className="tag-pill green">100% Face Value Guaranteed</span>
+          <span className="tag-pill green">{t.trust1Title}</span>
         </div>
 
         <div className="featured-grid">

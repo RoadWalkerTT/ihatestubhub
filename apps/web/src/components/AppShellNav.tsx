@@ -61,7 +61,7 @@ export function AppShellNav({
             </span>
           </button>
 
-          <nav className="nav-links" aria-label="Main navigation">
+          <nav className="nav-links" aria-label={t.navigation}>
             <button
               type="button"
               className={`nav-item ${activeView === "home" ? "active" : ""}`}
@@ -115,7 +115,7 @@ export function AppShellNav({
 
             <select
               className="lang-select"
-              aria-label="Language"
+              aria-label={t.language}
               value={locale}
               onChange={(e) => onChangeLocale(e.target.value as LocaleKey)}
             >
@@ -141,7 +141,7 @@ export function AppShellNav({
       </header>
 
       {/* Mobile 4-Tab Sticky Bottom Bar */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      <nav className="mobile-bottom-nav" aria-label={t.navigation}>
         <button
           type="button"
           className={`mobile-tab-btn ${activeView === "home" ? "active" : ""}`}

@@ -209,6 +209,7 @@ export class ExchangeService {
     }
 
     const qty = input.requestedQuantity ?? 1;
+    if (qty !== 1) throw new Error("Each exchange entry must request exactly one ticket.");
     const heldCount = await this.countHeldTickets(input.eventId, input.identityId);
     if (heldCount + qty > ev.policyConfig.maxTicketsPerIdentity) {
       throw new Error(
@@ -229,24 +230,8 @@ export class ExchangeService {
         )
       );
 
-    if (existingWaiting.length > 0) {
-      const current = existingWaiting[0]!;
-      if (input.autoBuy && !current.autoBuySetupIntentId) {
-        const setup = await this.paymentAdapter.createWaitlistSetupIntent({
-          identityId: input.identityId,
-          eventId: input.eventId
-        });
-        await this.db
-          .update(waitlistEntries)
-          .set({ autoBuySetupIntentId: setup.setupIntentId })
-          .where(eq(waitlistEntries.id, current.id));
-        const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
-        const [upgraded] = await this.db
-          .select()
-          .from(waitlistEntries)
-          .where(eq(waitlistEntries.id, current.id));
-        return { waitlistEntry: upgraded!, matchOutcome };
-      }
+    const current = existingWaiting[0];
+    if (current?.requestedQuantity === 1 && (!input.autoBuy || current.autoBuySetupIntentId)) {
       throw new Error("Identity already holds an active waitlist position for this tier.");
     }
 
@@ -257,6 +242,20 @@ export class ExchangeService {
         eventId: input.eventId
       });
       setupIntentId = setup.setupIntentId;
+    }
+
+    if (current) {
+      // Legacy group requests are skipped by matching until the fan explicitly
+      // confirms a single seat. Keep the original FIFO position on reconfirmation.
+      const [updated] = await this.db.update(waitlistEntries)
+        .set({ requestedQuantity: 1, autoBuySetupIntentId: setupIntentId })
+        .where(and(eq(waitlistEntries.id, current.id), eq(waitlistEntries.status, "WAITING")))
+        .returning();
+      if (!updated) throw new Error("Waitlist position changed. Refresh your wallet.");
+      const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
+      const [refreshed] = await this.db.select().from(waitlistEntries)
+        .where(eq(waitlistEntries.id, current.id));
+      return { waitlistEntry: refreshed!, matchOutcome };
     }
 
     const maxPosRes = await this.db
@@ -344,7 +343,8 @@ export class ExchangeService {
           and(
             eq(waitlistEntries.eventId, eventId),
             eq(waitlistEntries.tierId, tierId),
-            eq(waitlistEntries.status, "WAITING")
+            eq(waitlistEntries.status, "WAITING"),
+            eq(waitlistEntries.requestedQuantity, 1)
           )
         )
         .orderBy(asc(waitlistEntries.fifoPosition))
@@ -414,6 +414,9 @@ export class ExchangeService {
     if (buyerEntry.identityId !== input.buyerIdentityId) {
       throw new Error("Waitlist offer belongs to a different verified identity.");
     }
+    if (buyerEntry.requestedQuantity !== 1 || buyerEntry.autoBuySetupIntentId) {
+      throw new Error("Only single-ticket manual offers can be claimed.");
+    }
     if (buyerEntry.status !== "OFFERED") {
       throw new Error(`Waitlist entry is not in OFFERED status (${buyerEntry.status}).`);
     }
@@ -428,20 +431,25 @@ export class ExchangeService {
         )
       );
     if (!listing) throw new Error("No locked exchange listing found for this offer.");
-    if (listing.lockExpiresAt && listing.lockExpiresAt.getTime() < now.getTime()) {
+    if (listing.lockExpiresAt && listing.lockExpiresAt.getTime() <= now.getTime()) {
       throw new Error("Waitlist offer reservation has expired.");
     }
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, listing.eventId));
     if (!ev) throw new Error("Event not found.");
 
-    return this.settleLockedExchange({
-      ev,
-      listing,
-      buyerEntry,
-      useOffSessionSetupIntent: false,
-      now
+    // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
+    const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING" })
+      .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
+        eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
+    if (!reserved) throw new Error("Offer already claimed or released.");
+    const outcome = await this.settleLockedExchange({
+      ev, listing, buyerEntry, useOffSessionSetupIntent: false, now
     });
+    if (outcome.waitlistEntryId !== buyerEntry.id || !outcome.newTicketId) {
+      throw new Error("Payment failed and the reservation was released.");
+    }
+    return outcome;
   }
 
   private async settleLockedExchange(input: {
@@ -881,11 +889,13 @@ export class ExchangeService {
     let rematchedCount = 0;
 
     for (const listing of expiredListings) {
-      await this.db.transaction(async (tx) => {
-        await tx
+      const released = await this.db.transaction(async (tx) => {
+        const [row] = await tx
           .update(exchangeListings)
           .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
-          .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED")));
+          .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
+            lte(exchangeListings.lockExpiresAt, now))).returning();
+        if (!row) return false;
 
         await tx
           .update(tickets)
@@ -910,7 +920,9 @@ export class ExchangeService {
             expiredWaitlistEntryId: listing.lockedByWaitlistId
           }
         });
+        return true;
       });
+      if (!released) continue;
 
       expiredCount++;
       const rematch = await this.tryMatchPool(listing.eventId, listing.tierId, now);

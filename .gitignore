@@ -10,3 +10,5 @@ coverage/
 *.log
 *.tsbuildinfo
 .pglite/
+test-results/
+playwright-report/

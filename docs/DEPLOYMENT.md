@@ -11,9 +11,11 @@
 ## Option 1: Render Blueprint (1-Click Full Stack)
 
 This repository includes [`render.yaml`](../render.yaml), which provisions:
-- `ihatestubhub-db` (managed PostgreSQL)
+- An isolated, in-memory PGlite database for the interactive demo. All demo state is lost on restart.
 - `ihatestubhub-api` (Hono API with `/health` check and auto-generated secrets)
 - `ihatestubhub-web` (Next.js portal proxying to `ihatestubhub-api`)
+
+The blueprint is for a public demo with mock payments. It enables OTP previews and reset explicitly. For an existing deployment with persistent data, keep the database, disable `DEMO_SANDBOX_MODE` and `SEED_DEMO_DATA`, and use a separate service for demos. Sandbox startup rejects any configured database URL or PGlite data directory.
 
 Steps:
 1. Fork or push this repository to GitHub.
@@ -65,7 +67,7 @@ Services:
 Before accepting live fan payments for a real event:
 
 1. Set `NODE_ENV=production` on `@ihatestubhub/api` (disables `devPreviewCode` in OTP responses and requires an external SMS/Email OTP delivery integration).
-2. Set `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
+2. Set `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
 3. Provision managed PostgreSQL 16+ (`DATABASE_URL`) and Redis 7+ (`REDIS_URL`).
 4. Configure your payment provider:
    - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.

@@ -165,7 +165,7 @@ export function HomeView({
                   </div>
                   <span className="tag-pill green">
                     <CheckCircleIcon size={13} />
-                    <span>100% FAIR</span>
+                    <span>{t.trust1Title}</span>
                   </span>
                 </div>
 
@@ -199,7 +199,7 @@ export function HomeView({
       </section>
 
       {/* Consumer Value Guarantees Strip */}
-      <section className="hero-trust-strip" aria-label="Fair-Value Guarantees">
+      <section className="hero-trust-strip" aria-label={t.homeTitleHighlight}>
         <div className="trust-grid">
           <div className="trust-card">
             <div className="trust-icon">
@@ -280,7 +280,7 @@ export function HomeView({
                     {ev.policyConfig.jurisdictionCode}
                   </div>
                   <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85 }}>
-                    {ev.lotteryStatus === "DRAWN" ? "WAITLIST" : "LOTTERY"}
+                    {ev.lotteryStatus === "DRAWN" ? t.waitlist : t.lottery}
                   </span>
                 </div>
 

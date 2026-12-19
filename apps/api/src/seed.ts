@@ -1,21 +1,30 @@
 import { POLICY_PRESETS } from "@ihatestubhub/core";
-import type { AppDb } from "./db/client.js";
+import { isSandboxDatabase, type AppDb } from "./db/client.js";
 import { events, identities, ticketAuditEvents } from "./db/schema.js";
-import type { ExchangeService } from "./services/exchange.service.js";
-import type { TicketingService } from "./services/ticketing.service.js";
+import { ExchangeService } from "./services/exchange.service.js";
+import { TicketingService } from "./services/ticketing.service.js";
+import type { IdentityVerificationAdapter } from "./adapters/identity.js";
+import { MockPaymentAdapter } from "./adapters/payment.js";
 
-/**
- * Clears all sandbox tables (cascading from events & identities) and re-seeds the 6-country dataset.
- * Only exposed when DEMO_SANDBOX_MODE=true.
- */
+// Keep the deletion and every seed write on the same transaction, including nested
+// exchange reservations. A failed seed must leave the previous demo usable.
 export async function resetDemoSandbox(
   db: AppDb,
-  services: { ticketing: TicketingService; exchange: ExchangeService }
+  payment: MockPaymentAdapter,
+  identity: IdentityVerificationAdapter
 ) {
-  await db.delete(ticketAuditEvents);
-  await db.delete(events);
-  await db.delete(identities);
-  await seedDemoData(services);
+  if (!isSandboxDatabase(db) || !(payment instanceof MockPaymentAdapter)) {
+    throw new Error("Reset requires disposable sandbox storage and mock payments.");
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(ticketAuditEvents);
+    await tx.delete(events);
+    await tx.delete(identities);
+    await seedDemoData({
+      ticketing: new TicketingService(tx, payment, identity),
+      exchange: new ExchangeService(tx, payment)
+    });
+  });
 }
 
 /**

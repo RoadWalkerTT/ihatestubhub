@@ -37,7 +37,9 @@ async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   const pgliteDataDir = process.env.PGLITE_DATA_DIR;
 
+  const demoSandboxMode = process.env.DEMO_SANDBOX_MODE === "true";
   const dbHandle = await createDatabase({
+    sandbox: demoSandboxMode,
     databaseUrl,
     pgliteDataDir: databaseUrl ? undefined : pgliteDataDir
   });
@@ -46,10 +48,6 @@ async function main() {
   const paymentAdapter = createPaymentAdapter();
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
-
-  const demoSandboxMode =
-    process.env.DEMO_SANDBOX_MODE === "true" ||
-    (process.env.NODE_ENV !== "production" && process.env.SEED_DEMO_DATA !== "false");
 
   const { app, services } = createApp({
     db: dbHandle.db,
@@ -63,7 +61,11 @@ async function main() {
     demoSandboxMode
   });
 
-  if (process.env.SEED_DEMO_DATA !== "false") {
+  const localDemo = !databaseUrl && !pgliteDataDir && process.env.NODE_ENV !== "production";
+  const shouldSeed = process.env.SEED_DEMO_DATA === undefined
+    ? demoSandboxMode || localDemo
+    : process.env.SEED_DEMO_DATA === "true";
+  if (shouldSeed) {
     await seedDemoData({
       ticketing: services.ticketing,
       exchange: services.exchange

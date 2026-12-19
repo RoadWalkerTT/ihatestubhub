@@ -297,7 +297,8 @@ export class TicketingService {
           eventId: input.eventId,
           tierId: tier.id,
           identityId: wl.identityId,
-          requestedQuantity: wl.requestedQuantity,
+          // An exchange entry always reserves one seat, even after a group draw.
+          requestedQuantity: 1,
           autoBuySetupIntentId: null,
           status: "WAITING",
           fifoPosition: pos++
@@ -345,30 +346,24 @@ export class TicketingService {
     };
   }
 
-  async claimLotteryWin(input: { lotteryEntryId: string; paidAtOverride?: Date }) {
-    const [entry] = await this.db
-      .select()
-      .from(lotteryEntries)
-      .where(eq(lotteryEntries.id, input.lotteryEntryId));
-    if (!entry) throw new Error("Lottery entry not found.");
-    if (entry.status !== "WON" || entry.allocatedQuantity <= 0) {
-      throw new Error(`Lottery entry is not claimable (status=${entry.status}).`);
-    }
-
-    const ev = await this.getEventOrThrow(entry.eventId);
-    const [tier] = await this.db
-      .select()
-      .from(ticketTiers)
-      .where(eq(ticketTiers.id, entry.tierId));
-    if (!tier) throw new Error("Tier not found.");
-
-    return this.issuePrimaryOrder({
-      eventId: ev.id,
-      tierId: tier.id,
-      identityId: entry.identityId,
-      quantity: entry.allocatedQuantity,
-      lotteryEntryId: entry.id,
-      paidAtOverride: input.paidAtOverride
+  async claimLotteryWin(input: { lotteryEntryId: string; paidAtOverride?: Date; identityId?: string }) {
+    return this.db.transaction(async (tx) => {
+      const [entry] = await tx.select().from(lotteryEntries)
+        .where(eq(lotteryEntries.id, input.lotteryEntryId)).for("update");
+      if (!entry || (input.identityId && input.identityId !== entry.identityId)) {
+        throw new Error("Lottery entry not found for this identity.");
+      }
+      if (entry.status !== "WON" || entry.allocatedQuantity <= 0) {
+        throw new Error(`Lottery entry is not claimable (status=${entry.status}).`);
+      }
+      return new TicketingService(tx, this.paymentAdapter, this.identityAdapter).issuePrimaryOrder({
+        eventId: entry.eventId,
+        tierId: entry.tierId,
+        identityId: entry.identityId,
+        quantity: entry.allocatedQuantity,
+        lotteryEntryId: entry.id,
+        paidAtOverride: input.paidAtOverride
+      });
     });
   }
 
@@ -411,7 +406,7 @@ export class TicketingService {
       currency: ev.currency,
       identityId: input.identityId,
       eventId: ev.id,
-      idempotencyKey: `primary:${orderId}`
+      idempotencyKey: `primary:${input.lotteryEntryId ?? orderId}`
     });
 
     const paidAt = input.paidAtOverride ?? charge.paidAt;

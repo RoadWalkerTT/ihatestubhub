@@ -1,12 +1,7 @@
 # Render Blueprint: One-Click Fair-Value Ticketing Sandbox / Starter Stack
 # Docs: https://render.com/docs/blueprint-spec
 
-databases:
-  - name: ihatestubhub-db
-    plan: free
-    databaseName: fairticket
-    user: fairticket
-
+# The interactive demo runs in disposable PGlite memory.
 services:
   - type: web
     name: ihatestubhub-api
@@ -16,10 +11,6 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: ihatestubhub-db
-          property: connectionString
       - key: NODE_ENV
         value: production
       - key: PAYMENT_PROVIDER

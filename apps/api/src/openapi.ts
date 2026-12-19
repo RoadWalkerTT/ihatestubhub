@@ -30,6 +30,12 @@ export const OPENAPI_SPEC = {
     "/openapi.json": {
       get: { summary: "OpenAPI 3.1 machine-readable specification" }
     },
+    "/api/auth/session": {
+      get: { summary: "Current session identity, or null for a guest" }
+    },
+    "/api/wallet": {
+      get: { summary: "Signed-in fan’s tickets, listings, incoming transfers, draws and manual offers" }
+    },
     "/api/demo/reset": {
       post: {
         summary: "Reset seeded 6-country sandbox state (only enabled when DEMO_SANDBOX_MODE=true; returns 404 otherwise)"
@@ -102,7 +108,7 @@ export const OPENAPI_SPEC = {
     },
     "/api/events/{eventId}/waitlist": {
       post: {
-        summary: "Join or upgrade anonymous FIFO waitlist with zero-escrow SetupIntent Auto-Buy",
+        summary: "Join or upgrade the FIFO waitlist for one seat (requestedQuantity must be 1)",
         security: [{ bearerAuth: [] }]
       }
     },

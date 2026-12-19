@@ -35,3 +35,9 @@ jobs:
 
       - name: Run unit and PostgreSQL (PGlite) integration tests
         run: npm test
+
+      - name: Install Chromium for web regression tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Exercise checkout, wallet and scanner
+        run: npm run test:e2e
