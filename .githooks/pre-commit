@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[pre-commit] Running secret and credential leak scan on staged files..."
+node scripts/check-secrets.mjs --staged

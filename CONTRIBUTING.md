@@ -17,8 +17,13 @@ Before proposing features or submitting pull requests, ensure your changes uphol
 
 Prerequisites: Node.js 22+ and npm 10+. No Docker daemon is required for local development or integration testing (embedded PGlite PostgreSQL is used automatically when `DATABASE_URL` is unset).
 
+Running `npm install` automatically activates the repository's `.githooks/` via `git config core.hooksPath .githooks`:
+- **`pre-commit`:** Scans all staged files for secrets, tokens, forbidden `.env`/key files, and CWE-798 hardcoded secret fallbacks.
+- **`pre-push`:** Scans all tracked files and every unpushed commit diff (`@{u}..HEAD`) for secrets, then runs `npm run typecheck` and `npm test` before any push leaves your machine.
+
 ```bash
 npm install
+npm run security:scan
 npm run build
 npm run typecheck
 npm test
