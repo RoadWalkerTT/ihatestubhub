@@ -1,0 +1,162 @@
+/**
+ * Machine-readable OpenAPI 3.1 specification for the ihatestubhub API.
+ * Served live at GET /openapi.json for mobile SDK & external ticketer client generation.
+ */
+export const OPENAPI_SPEC = {
+  openapi: "3.1.0",
+  info: {
+    title: "ihatestubhub Fair-Value Ticketing & Anti-Scalping Engine API",
+    version: "0.3.0",
+    license: {
+      name: "Apache-2.0",
+      url: "https://www.apache.org/licenses/LICENSE-2.0"
+    },
+    description:
+      "Closed-loop verified lottery, zero-escrow atomic Refund-and-Reissue face-value exchange, jurisdiction-aware policy enforcement, and Open FairPass Ed25519 offline gate verification."
+  },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        description: "Opaque session token minted via /api/auth/otp/verify or /api/auth/passkey/verify"
+      }
+    }
+  },
+  paths: {
+    "/health": {
+      get: { summary: "Service health, coordinator mode, and payment provider metadata" }
+    },
+    "/openapi.json": {
+      get: { summary: "OpenAPI 3.1 machine-readable specification" }
+    },
+    "/api/auth/otp/request": {
+      post: { summary: "Request time-limited 6-digit OTP verification challenge" }
+    },
+    "/api/auth/otp/verify": {
+      post: { summary: "Verify OTP and mint HttpOnly cookie + Bearer session token" }
+    },
+    "/api/auth/passkey/register": {
+      post: {
+        summary: "Bind an Ed25519 Passkey public key to the authenticated identity",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/auth/passkey/challenge": {
+      post: { summary: "Request random challenge nonce for Passkey authentication" }
+    },
+    "/api/auth/passkey/verify": {
+      post: { summary: "Verify Ed25519 Passkey signature and mint session token" }
+    },
+    "/api/auth/me": {
+      get: {
+        summary: "Return authenticated verified identity and RBAC role",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/identities": {
+      get: { summary: "List non-PII verified identities" },
+      post: { summary: "Register verified fan identity (VoIP blocked, salted hash dedup)" }
+    },
+    "/api/events": {
+      get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
+      post: {
+        summary: "Create event with jurisdiction-validated policy config (ORGANIZER_ADMIN)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/events/{eventId}/lottery/entries": {
+      post: {
+        summary: "Submit verified fan entry into Commit-Reveal lottery",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/events/{eventId}/lottery/draw": {
+      post: {
+        summary: "Execute deterministic verifiable lottery draw and reveal seed (ORGANIZER_ADMIN)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/lottery/{entryId}/claim": {
+      post: {
+        summary: "Pay face value and mint primary tickets for a winning lottery allocation",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/exchange/listings": {
+      post: {
+        summary: "Return ACTIVE ticket to Face-Value Exchange Pool (rejects markup > 100%)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/exchange/listings/{listingId}/withdraw": {
+      post: {
+        summary: "Withdraw unsold ticket from pool and increment credential version",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/events/{eventId}/waitlist": {
+      post: {
+        summary: "Join or upgrade anonymous FIFO waitlist with zero-escrow SetupIntent Auto-Buy",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/waitlist/{entryId}/claim": {
+      post: {
+        summary: "Complete manual checkout for a 15-minute locked FIFO waitlist offer",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/transfers": {
+      post: {
+        summary: "Initiate US-compliant controlled direct transfer (48h exact-email claim)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/transfers/{transferId}/accept": {
+      post: {
+        summary: "Accept controlled transfer with matching verified email",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/tickets/{ticketId}/fairpass": {
+      post: {
+        summary: "Issue short-TTL Ed25519 Open FairPass credential (enforces delayed reveal)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/events/{eventId}/gate/bundle": {
+      get: { summary: "Download event Ed25519 public key and Certificate Revocation List (CRL)" }
+    },
+    "/api/events/{eventId}/gate/checkin": {
+      post: {
+        summary: "Verify FairPass and commit gate check-in with signed receipt (GATE_STAFF)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/events/{eventId}/gate/sync-batch": {
+      post: {
+        summary: "Reconcile batched offline gate scans and audit cross-gate collisions (GATE_STAFF)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/admin/jobs/expire-offers": {
+      post: {
+        summary: "Recycle stale 15-minute manual waitlist holds (ORGANIZER_ADMIN)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/api/admin/jobs/release-settlements": {
+      post: {
+        summary: "Release undisputed post-event deferred seller settlements (ORGANIZER_ADMIN)",
+        security: [{ bearerAuth: [] }]
+      }
+    },
+    "/webhooks/stripe": {
+      post: { summary: "HMAC-SHA256 verified Stripe webhook receiver for chargeback dispute freeze" }
+    },
+    "/api/events/{eventId}/telemetry": {
+      get: { summary: "Organizer anti-scalping telemetry and append-only audit ledger" }
+    }
+  }
+} as const;

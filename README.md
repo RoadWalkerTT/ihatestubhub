@@ -69,8 +69,9 @@ flowchart LR
 ## Monorepo Layout
 
 - `packages/core` (`@ihatestubhub/core`): Jurisdiction Policy Engine, Ticket State Machine, Commit-Reveal Verifiable Lottery, and Open FairPass Ed25519 Crypto SDK (Node and Browser).
-- `apps/api` (`@ihatestubhub/api`): Hono HTTP API, Drizzle PostgreSQL ledger, Stripe/Mock payment adapters, VoIP-blocking privacy-preserving identity adapter, and external-issuer webhook bridge.
-- `apps/web` (`@ihatestubhub/web`): Next.js App Router portal featuring the Face-Value Exchange Pool, Verified Lottery, Live QR FairPass Wallet, Browser Offline Ed25519 Gate Scanner, and Organizer Anti-Scalping Telemetry Dashboard.
+- `packages/bridge-pretix` (`@ihatestubhub/bridge-pretix`): Reference External-Issuer bridge SDK verifying HMAC-SHA256 webhooks and syncing revocations/reissues with pretix primary box offices.
+- `apps/api` (`@ihatestubhub/api`): Hono HTTP API (`GET /openapi.json`), Drizzle PostgreSQL ledger (`node-postgres` / embedded `PGlite`), Redis/in-memory cluster coordinator, Stripe / Taiwan TapPay / Mock payment adapters, and OTP/Passkey RBAC auth.
+- `apps/web` (`@ihatestubhub/web`): Next.js App Router portal featuring the Face-Value Exchange Pool, Verified Lottery with client-side Commit-Reveal auditor, Live QR FairPass Wallet, Browser Offline Ed25519 Gate Scanner, and Organizer Anti-Scalping Telemetry Dashboard.
 - `docs/research.md`: Industry teardown, scalper bypass threat model, and legal/payment analysis.
 - `docs/plans/2026-12-20-fair-ticketing-mvp.md`: MVP technical implementation plan.
 
@@ -110,9 +111,10 @@ docker compose up --build
 
 ## Roadmap
 
-- **Phase 1 (Implemented, v0.1.0):** Core Policy Engine, State Machine, Commit-Reveal Lottery, Atomic Refund-and-Reissue Exchange, 170-day Settlement Router, Open FairPass Ed25519 Offline Protocol, Next.js Console + Offline Browser Verifier, PostgreSQL/PGlite integration test suite.
-- **Phase 2 (Next):** Real WebAuthn Passkey + Email/SMS OTP session auth, Stripe Webhook signature reconciliation & delayed-refund chargeback protection, Redis rate limiting & 15-minute manual offer expiry worker, camera QR gate scanner UI, and US-NY controlled transfer UI.
-- **Phase 3 (Ecosystem):** Reference bridge plugins for `pretix` / `Hi.Events`, regional payment adapters (Taiwan TapPay/NewebPay, EU Adyen/SEPA), and hardware-backed native mobile wallet passes.
+- **Phase 1 (Completed, v0.1.0):** Core Policy Engine, State Machine, Commit-Reveal Lottery, Atomic Refund-and-Reissue Exchange, 170-day Settlement Router, Open FairPass Ed25519 Offline Protocol, Next.js Console + Offline Browser Verifier, PostgreSQL/PGlite integration test suite.
+- **Phase 2 (Completed, v0.2.0):** OTP & Ed25519 Passkey DB-backed sessions, strict RBAC (`FAN`, `GATE_STAFF`, `ORGANIZER_ADMIN`), HMAC-verified Stripe Webhook dispute freeze + post-event deferred refunds, 15-minute stale waitlist hold recycling worker, offline multi-gate batch reconciliation, US-NY controlled transfer UI, and browser camera QR scanner.
+- **Phase 3 (Completed, v0.3.0):** `@ihatestubhub/bridge-pretix` HMAC external-issuer SDK, Taiwan TapPay regional payment adapter, Redis `ioredis` distributed lock & sliding-window rate limiter, OpenAPI 3.1 specification (`GET /openapi.json`), and client-side Commit-Reveal lottery auditor.
+- **Phase 4 (Community & Native Mobile):** React Native / Swift / Kotlin hardware-backed FairPass wallet (Secure Enclave / StrongBox), Apple/Google Wallet NFC Pass integration, and Helm charts for high-scale stadium clusters.
 
 ---
 

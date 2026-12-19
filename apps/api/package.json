@@ -15,6 +15,7 @@
     "@ihatestubhub/core": "*",
     "drizzle-orm": "^0.39.3",
     "hono": "^4.7.2",
+    "ioredis": "^5.6.0",
     "pg": "^8.13.3",
     "stripe": "^17.7.0",
     "zod": "^3.24.2"

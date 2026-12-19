@@ -185,11 +185,12 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     expect(paymentAdapter.refunds).toHaveLength(1);
     expect(paymentAdapter.refunds[0]!.amountCents).toBe(5000);
 
-    // Verify External Issuer Bridge hooks fired for both revocation and reissuance
-    expect(externalIssuerAdapter.dispatchedEvents.map((e) => e.type)).toEqual([
+    // Verify External Issuer Bridge HMAC-signed hooks fired for both revocation and reissuance
+    expect(externalIssuerAdapter.dispatchedEvents.map((e) => e.payload.type)).toEqual([
       "ticket.revoked",
       "ticket.reissued"
     ]);
+    expect(externalIssuerAdapter.dispatchedEvents[0]?.signatureHeader).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
 
     // Seller's old FairPass MUST be rejected at venue gate!
     const oldGateAttempt = await services.gate.checkInAtGate({

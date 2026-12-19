@@ -4,6 +4,20 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **Reference External Primary Ticketer Bridge (`@ihatestubhub/bridge-pretix`):**
+  - HMAC-SHA256 signed outbound webhooks (`X-FairTicket-Signature`) from `WebhookExternalIssuerAdapter`.
+  - `PretixBridgeHandler` translating `ticket.revoked` and `ticket.reissued` into pretix REST API barcode secret regeneration and single-use replacement voucher creation.
+- **Taiwan Regional Payment Adapter (`apps/api/src/adapters/tappay.ts`):**
+  - `TapPayPaymentAdapter` implementing `Pay by Prime` (3DS enabled), zero-escrow `Pay by Token` off-session Waitlist Auto-Buy, and native `Refund` API for Taiwan venues complying with Cultural Creative Act §10-1.
+- **Horizontal Redis Cluster Coordinator (`apps/api/src/adapters/cache.ts`):**
+  - Dual-mode `DistributedLock` (`SET NX PX` + atomic Lua release) and sliding-window `RateLimiter` backed by `ioredis` when `REDIS_URL` is configured, falling back automatically to in-memory mutexes locally.
+- **OpenAPI 3.1 Specification & Public Browser Lottery Auditor:**
+  - Live OpenAPI 3.1 machine-readable contract served at `GET /openapi.json`.
+  - 1-click client-side SHA-256 Commit-Reveal fairness verifier inside the Next.js Lottery tab.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
