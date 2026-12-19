@@ -75,10 +75,23 @@ export function verifyStripeWebhookSignature(
 }
 
 export class WebhookService {
+  private readonly webhookSecret: string;
+
   constructor(
     private readonly db: AppDb,
-    private readonly webhookSecret = readConfiguredSecret()
-  ) {}
+    webhookSecret?: string
+  ) {
+    const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    if (!resolved) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("STRIPE_WEBHOOK_SECRET environment variable is required in production.");
+      }
+      // Ephemeral random secret in local dev so forged static defaults can never validate
+      this.webhookSecret = crypto.randomBytes(32).toString("hex");
+    } else {
+      this.webhookSecret = resolved;
+    }
+  }
 
   async handleStripeWebhook(rawBody: string, signatureHeader: string | undefined) {
     if (!verifyStripeWebhookSignature(rawBody, signatureHeader, this.webhookSecret)) {
@@ -158,14 +171,4 @@ export class WebhookService {
 
     return { processed: true, action: event.type };
   }
-}
-
-let ephemeralSecret: string | undefined;
-function readConfiguredSecret(): string {
-  const configured = process.env.STRIPE_WEBHOOK_SECRET?.trim();
-  if (configured) return configured;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("STRIPE_WEBHOOK_SECRET is required in production.");
-  }
-  return (ephemeralSecret ??= crypto.randomBytes(32).toString("hex"));
 }

@@ -123,6 +123,38 @@ export function createApp(deps: AppDependencies) {
 
   app.get("/openapi.json", (c) => c.json(OPENAPI_SPEC));
 
+  function sanitizeIdentity(i: {
+    id: string;
+    email: string;
+    displayName: string;
+    role: string;
+    verificationLevel: string;
+    passkeyRegistered: boolean;
+    storeCreditCents: number;
+    riskScore: number;
+  }) {
+    return {
+      id: i.id,
+      email: i.email,
+      displayName: i.displayName,
+      role: i.role,
+      verificationLevel: i.verificationLevel,
+      passkeyRegistered: i.passkeyRegistered,
+      storeCreditCents: i.storeCreditCents,
+      riskScore: i.riskScore
+    };
+  }
+
+  function setSessionCookie(c: Context, sessionToken: string) {
+    setCookie(c, "fth_session", sessionToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60
+    });
+  }
+
   // --- Authentication (OTP & Passkey Sessions) ---
   app.post("/api/auth/otp/request", async (c) => {
     const body = z.object({ email: z.string().email() }).parse(await c.req.json());
@@ -135,16 +167,11 @@ export function createApp(deps: AppDependencies) {
       .object({ challengeId: z.string(), code: z.string().min(6) })
       .parse(await c.req.json());
     const session = await auth.verifyOtp(body);
-    setCookie(c, "fth_session", session.sessionToken, {
-      httpOnly: true,
-      sameSite: "Lax",
-      path: "/",
-      maxAge: 7 * 24 * 60 * 60
-    });
+    setSessionCookie(c, session.sessionToken);
     return c.json({
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
-      identity: session.identity
+      identity: sanitizeIdentity(session.identity)
     });
   });
 
@@ -155,7 +182,7 @@ export function createApp(deps: AppDependencies) {
       identityId: identity.id,
       publicKeyHex: body.publicKeyHex
     });
-    return c.json({ identity: updated });
+    return c.json({ identity: sanitizeIdentity(updated) });
   });
 
   app.post("/api/auth/passkey/challenge", async (c) => {
@@ -169,22 +196,17 @@ export function createApp(deps: AppDependencies) {
       .object({ challengeId: z.string(), signatureHex: z.string().length(128) })
       .parse(await c.req.json());
     const session = await auth.verifyPasskeyLogin(body);
-    setCookie(c, "fth_session", session.sessionToken, {
-      httpOnly: true,
-      sameSite: "Lax",
-      path: "/",
-      maxAge: 7 * 24 * 60 * 60
-    });
+    setSessionCookie(c, session.sessionToken);
     return c.json({
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
-      identity: session.identity
+      identity: sanitizeIdentity(session.identity)
     });
   });
 
   app.get("/api/auth/me", async (c) => {
     const identity = await requireAuth(c);
-    return c.json({ identity });
+    return c.json({ identity: sanitizeIdentity(identity) });
   });
 
   app.post("/api/auth/logout", async (c) => {
@@ -198,16 +220,7 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/identities", async (c) => {
     const list = await ticketing.listIdentities();
     return c.json({
-      identities: list.map((i) => ({
-        id: i.id,
-        email: i.email,
-        displayName: i.displayName,
-        role: i.role,
-        verificationLevel: i.verificationLevel,
-        passkeyRegistered: i.passkeyRegistered,
-        storeCreditCents: i.storeCreditCents,
-        riskScore: i.riskScore
-      }))
+      identities: list.map(sanitizeIdentity)
     });
   });
 
@@ -224,7 +237,7 @@ export function createApp(deps: AppDependencies) {
 
     // Public self-registration ALWAYS creates role="FAN" (prevents privilege escalation)
     const identity = await ticketing.registerIdentity({ ...body, role: "FAN" });
-    return c.json({ identity }, 201);
+    return c.json({ identity: sanitizeIdentity(identity) }, 201);
   });
 
   // --- Events & Lottery ---

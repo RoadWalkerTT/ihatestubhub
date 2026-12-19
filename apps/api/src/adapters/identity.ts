@@ -29,8 +29,17 @@ const VOIP_BLOCKLIST_PREFIXES = ["+1555", "+1999", "+886900000"];
 export class DefaultIdentityAdapter implements IdentityVerificationAdapter {
   private readonly pepper: string;
 
-  constructor(pepper = readConfiguredSecret()) {
-    this.pepper = pepper;
+  constructor(pepper?: string) {
+    const resolved = pepper ?? process.env.IDENTITY_PEPPER?.trim();
+    if (!resolved) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("IDENTITY_PEPPER environment variable is required in production.");
+      }
+      // Ephemeral per-process random pepper for local dev (no hardcoded literal in source)
+      this.pepper = crypto.randomBytes(32).toString("hex");
+    } else {
+      this.pepper = resolved;
+    }
   }
 
   async verifyAndHash(input: VerifiedIdentityInput): Promise<VerifiedIdentityOutput> {
@@ -78,14 +87,4 @@ export function meetsVerificationLevel(
   required: IdentityVerificationLevel
 ): boolean {
   return LEVEL_RANK[actual] >= LEVEL_RANK[required];
-}
-
-let ephemeralSecret: string | undefined;
-function readConfiguredSecret(): string {
-  const configured = process.env.IDENTITY_PEPPER?.trim();
-  if (configured) return configured;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("IDENTITY_PEPPER is required in production.");
-  }
-  return (ephemeralSecret ??= crypto.randomBytes(32).toString("hex"));
 }

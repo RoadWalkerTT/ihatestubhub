@@ -3,11 +3,12 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
+import { WebhookExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter } from "../adapters/payment.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import { seedDemoData } from "../seed.js";
-import { signStripeWebhookPayload } from "../services/webhook.service.js";
+import { signStripeWebhookPayload, WebhookService } from "../services/webhook.service.js";
 
 describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks, Offline Gate Sync)", () => {
   const handles: DatabaseHandle[] = [];
@@ -379,5 +380,55 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     expect(syncRes.syncedCount).toBe(1);
     expect(syncRes.conflictCount).toBe(1);
     expect(syncRes.rejectedCount).toBe(0);
+  });
+
+  it("enforces production fail-fast for missing secrets and never leaks identity hashes over HTTP", async () => {
+    const { app } = await setup();
+
+    // Verify HTTP registration & /api/auth/me never leak internal phoneHash or identityDedupHash
+    const regRes = await app.request("/api/identities", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "privacy-check@fans.test",
+        displayName: "Privacy Fan",
+        phoneNumber: "+14158891234"
+      })
+    });
+    expect(regRes.status).toBe(201);
+    const regJson = (await regRes.json()) as { identity: Record<string, unknown> };
+    expect(regJson.identity.phoneHash).toBeUndefined();
+    expect(regJson.identity.identityDedupHash).toBeUndefined();
+
+    const token = await loginViaOtp(app, "privacy-check@fans.test");
+    const meRes = await app.request("/api/auth/me", {
+      headers: { authorization: `Bearer ${token}` }
+    });
+    const meJson = (await meRes.json()) as { identity: Record<string, unknown> };
+    expect(meJson.identity.phoneHash).toBeUndefined();
+    expect(meJson.identity.identityDedupHash).toBeUndefined();
+
+    // Verify fail-fast in NODE_ENV=production when secret env vars are absent
+    const prevEnv = process.env.NODE_ENV;
+    const prevPepper = process.env.IDENTITY_PEPPER;
+    const prevWh = process.env.STRIPE_WEBHOOK_SECRET;
+    const prevExt = process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET;
+    try {
+      process.env.NODE_ENV = "production";
+      delete process.env.IDENTITY_PEPPER;
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+      delete process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET;
+
+      expect(() => new DefaultIdentityAdapter()).toThrow(/IDENTITY_PEPPER/);
+      expect(() => new WebhookExternalIssuerAdapter()).toThrow(/EXTERNAL_ISSUER_WEBHOOK_SECRET/);
+      const dbHandle = await createDatabase();
+      handles.push(dbHandle);
+      expect(() => new WebhookService(dbHandle.db)).toThrow(/STRIPE_WEBHOOK_SECRET/);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      if (prevPepper !== undefined) process.env.IDENTITY_PEPPER = prevPepper;
+      if (prevWh !== undefined) process.env.STRIPE_WEBHOOK_SECRET = prevWh;
+      if (prevExt !== undefined) process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET = prevExt;
+    }
   });
 });

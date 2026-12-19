@@ -40,9 +40,21 @@ export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
     webhookUrl: string;
   }> = [];
 
-  constructor(
-    private readonly signingSecret = readConfiguredSecret()
-  ) {}
+  private readonly signingSecret: string;
+
+  constructor(signingSecret?: string) {
+    const resolved = signingSecret ?? process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET?.trim();
+    if (!resolved) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(
+          "EXTERNAL_ISSUER_WEBHOOK_SECRET environment variable is required in production."
+        );
+      }
+      this.signingSecret = crypto.randomBytes(32).toString("hex");
+    } else {
+      this.signingSecret = resolved;
+    }
+  }
 
   private async dispatch(webhookUrl: string, payload: Record<string, unknown>): Promise<void> {
     const rawBody = JSON.stringify(payload);
@@ -89,14 +101,4 @@ export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
       newOwnerIdentityId: input.newOwnerIdentityId
     });
   }
-}
-
-let ephemeralSecret: string | undefined;
-function readConfiguredSecret(): string {
-  const configured = process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET?.trim();
-  if (configured) return configured;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("EXTERNAL_ISSUER_WEBHOOK_SECRET is required in production.");
-  }
-  return (ephemeralSecret ??= crypto.randomBytes(32).toString("hex"));
 }

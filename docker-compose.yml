@@ -3,9 +3,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: fairticket
+      POSTGRES_USER: ${POSTGRES_USER:-fairticket}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local .env file}
-      POSTGRES_DB: fairticket
+      POSTGRES_DB: ${POSTGRES_DB:-fairticket}
     ports:
       - "5432:5432"
     volumes:
@@ -39,7 +39,7 @@ services:
         condition: service_healthy
     environment:
       PORT: "4000"
-      DATABASE_URL: postgres://fairticket:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local .env file}@postgres:5432/fairticket
+      DATABASE_URL: postgres://${POSTGRES_USER:-fairticket}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local .env file}@postgres:5432/${POSTGRES_DB:-fairticket}
       REDIS_URL: redis://redis:6379
       PAYMENT_PROVIDER: mock
       SEED_DEMO_DATA: "true"
