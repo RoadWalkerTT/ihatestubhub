@@ -1,0 +1,128 @@
+# ihatestubhub
+
+**An Apache-2.0 open-source closed-loop fair-value ticketing and anti-scalping exchange engine.**
+
+Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
+
+---
+
+## Why This Project Exists
+
+Secondary ticketing platforms such as StubHub, Viagogo, and Vivid Seats profit directly from artificial scarcity. Every time automated bots sweep primary box-office drops and resell a USD 45 ticket for USD 500, secondary intermediaries extract percentage commissions from both buyer and seller while fans absorb inflated prices, counterfeit risk, and lost trust.
+
+In 2025, the Savannah Bananas (an independent baseball organization operating outside MLB) proved that scalping is not an unsolvable technical inevitability. By building an official closed-loop resale exchange with four strict rules (verified identity, 5-ticket limit, zero buyer/seller fees, and mandatory original face-value resale), they moved **89,000 resale tickets in five months**: fans paid **USD 3.93M** instead of an estimated **USD 17.63M** on traditional resale markets, saving fans **USD 13.69M** while lifting real gate attendance to **91%** and keeping 100% of first-party fan data in-house.
+
+The barrier for independent sports teams, livehouses, indie concert promoters, and community venues is not ideology. It is engineering cost and institutional inertia: building a compliant, scam-proof, race-condition-free primary lottery and face-value exchange from scratch costs hundreds of thousands of dollars.
+
+**`ihatestubhub` exists to make fair-value closed-loop ticketing a free, auditable, Apache-2.0 public infrastructure that any organizer can self-host or embed without surrendering fan relationships or paying rent to scalper marketplaces.**
+
+### Non-Negotiable Principles
+
+1. **Zero Scalper Markup:** Resale prices are enforced at the database and domain-policy layer to never exceed 100% of original paid face value (`resalePriceCapBps <= 10000`).
+2. **Zero Platform Profit Fee:** The engine enforces `platformProfitCents = 0`. Organizers choose transparently between absorbing payment gateway costs (`ORGANIZER_ABSORBS`), passing exact gateway cost to the buyer (`AT_COST_PASSTHROUGH`), or splitting gateway cost (`SPLIT_AT_COST`).
+3. **Zero Escrow Liability:** Inspired by the lesson of Lyte's September 2024 insolvency, the engine never holds customer deposit pools. Waitlist matching relies on pre-authorized off-session payment methods (`SetupIntent`) paired with atomic **Refund-and-Reissue**.
+4. **Honest Security Boundaries:** No single barcode trick stops determined scalpers (as proven by reverse-engineered TOTP key extractors like SecureMyPass). This system layers economics, verified lotteries, anonymous waitlist matching, delayed credential reveal, and revocable Ed25519 cryptography.
+5. **Jurisdiction Honesty:** Hardcoding blanket non-transferability violates state statutes in NY, CO, IL, VA, CT, and UT. Transfer rules are modeled as a jurisdiction-aware policy engine rather than illegal hardcoded locks.
+
+---
+
+## How It Compares to Existing Systems
+
+| Dimension | Traditional Secondary (StubHub) | Existing FOSS (`pretix`, `Hi.Events`, `alf.io`) | `ihatestubhub` |
+| :--- | :--- | :--- | :--- |
+| Primary allocation | Separate monopoly / FCFS bot race | FCFS checkout + waiting lists for expired orders | Commit-Reveal verifiable fair lottery + identity dedup |
+| Secondary price cap | Uncapped speculative markup | Plugin / manual workflows | Ledger-locked face value (`<= 100%` original paid price) |
+| Settlement model | P2P payout (KYC + 1099-K + high fees) | Manual cancel/refund | Atomic Refund-and-Reissue (< 170d native refund, >= 170d credit/payout fallback) |
+| Anti-bot resale sniping | Open FCFS listing boards | N/A | Anonymous FIFO Waitlist Auto-Buy (`SetupIntent`) |
+| Credential security | Static or client-TOTP (extractable) | Static QR / PDF | Open FairPass: Delayed Reveal + short-TTL Ed25519 + Offline CRL |
+| License | Proprietary | AGPLv3 / GPLv3 | **Apache-2.0** (permissive commercial embedding) |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    Fan["Verified Fan (Web / PWA)"] --> API["Modular Monolith API (Hono)"]
+    Admin["Organizer Telemetry"] --> API
+    Gate["Offline Gate Scanner (Ed25519 + CRL)"] --> API
+
+    API --> Lottery["Commit-Reveal Lottery"]
+    API --> Exchange["FIFO Waitlist + Atomic Refund-and-Reissue"]
+    API --> Policy["Jurisdiction Policy Engine"]
+    API --> FairPass["Open FairPass Signer (Ed25519)"]
+
+    Exchange --> DB[("PostgreSQL / PGlite ACID Ledger")]
+    Exchange --> PSP["Payment Adapter (Stripe / Mock)"]
+    Exchange -.-> Bridge["External Issuer Webhook Bridge"]
+```
+
+### Key Technical Mechanisms
+
+- **Atomic Refund-and-Reissue (`apps/api/src/services/exchange.service.ts`):** When a verified fan returns a ticket to the exchange pool, PostgreSQL `FOR UPDATE SKIP LOCKED` atomically pairs it with the earliest eligible FIFO waitlist fan, charges the buyer via the organizer's own merchant account, permanently revokes the seller's ticket credential, mints a fresh ticket linked via `parent_ticket_id`, and refunds the seller's original payment method (zero seller KYC onboarding and zero 1099-K reporting on zero-profit resales).
+- **180-Day Refund Cliff Protection (`packages/core/src/policy.ts`):** Original charges older than 170 days automatically route to organizer store credit or a pluggable payout adapter instead of failing against card-network 180-day refund limits.
+- **Open FairPass Offline Verification (`packages/core/src/fairpass.ts`):** Web clients never receive long-lived TOTP secrets. Credentials stay locked until `N` hours before event start, then issue short-TTL Ed25519-signed `FP1.*` tokens verifiable 100% offline against the event public key and Certificate Revocation List (CRL), generating signed attendance receipts for chargeback defense.
+- **Zero-Dependency Local Execution:** Uses Drizzle ORM with dual-mode PostgreSQL (`node-postgres` when `DATABASE_URL` is configured, embedded `PGlite` WASM PostgreSQL otherwise) so contributors can build, test, and run the entire stack locally without Docker or external API keys.
+
+---
+
+## Monorepo Layout
+
+- `packages/core` (`@ihatestubhub/core`): Jurisdiction Policy Engine, Ticket State Machine, Commit-Reveal Verifiable Lottery, and Open FairPass Ed25519 Crypto SDK (Node and Browser).
+- `apps/api` (`@ihatestubhub/api`): Hono HTTP API, Drizzle PostgreSQL ledger, Stripe/Mock payment adapters, VoIP-blocking privacy-preserving identity adapter, and external-issuer webhook bridge.
+- `apps/web` (`@ihatestubhub/web`): Next.js App Router portal featuring the Face-Value Exchange Pool, Verified Lottery, Live QR FairPass Wallet, Browser Offline Ed25519 Gate Scanner, and Organizer Anti-Scalping Telemetry Dashboard.
+- `docs/research.md`: Industry teardown, scalper bypass threat model, and legal/payment analysis.
+- `docs/plans/2026-12-20-fair-ticketing-mvp.md`: MVP technical implementation plan.
+
+---
+
+## Quickstart (Zero-Docker Local Development)
+
+Prerequisites: Node.js 22+ and npm 10+.
+
+```bash
+cp .env.example .env
+npm install
+npm run build
+npm run typecheck
+npm test
+```
+
+Start the API server on `http://localhost:4000` (auto-seeds 3 demo events: Savannah Banana Ball strict closed-loop, Taipei Dome Taiwan real-name concert, and Brooklyn US-NY transfer-compliant showcase):
+
+```bash
+npm run dev:api
+```
+
+In a second terminal, start the Web portal on `http://localhost:3000`:
+
+```bash
+npm run dev:web
+```
+
+### Docker Compose (PostgreSQL 16 + Redis 7)
+
+```bash
+docker compose up --build
+```
+
+---
+
+## Roadmap
+
+- **Phase 1 (Implemented, v0.1.0):** Core Policy Engine, State Machine, Commit-Reveal Lottery, Atomic Refund-and-Reissue Exchange, 170-day Settlement Router, Open FairPass Ed25519 Offline Protocol, Next.js Console + Offline Browser Verifier, PostgreSQL/PGlite integration test suite.
+- **Phase 2 (Next):** Real WebAuthn Passkey + Email/SMS OTP session auth, Stripe Webhook signature reconciliation & delayed-refund chargeback protection, Redis rate limiting & 15-minute manual offer expiry worker, camera QR gate scanner UI, and US-NY controlled transfer UI.
+- **Phase 3 (Ecosystem):** Reference bridge plugins for `pretix` / `Hi.Events`, regional payment adapters (Taiwan TapPay/NewebPay, EU Adyen/SEPA), and hardware-backed native mobile wallet passes.
+
+---
+
+## Contributing & Governance
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
+- Report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
+- Community standards are governed by [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+- Release history is tracked in [CHANGELOG.md](./CHANGELOG.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution details.

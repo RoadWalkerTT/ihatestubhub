@@ -1,0 +1,199 @@
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex
+} from "drizzle-orm/pg-core";
+import type { PolicyConfig } from "@ihatestubhub/core";
+
+export const identities = pgTable("identities", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  phoneHash: text("phone_hash").notNull().unique(),
+  identityDedupHash: text("identity_dedup_hash").notNull().unique(),
+  verificationLevel: text("verification_level").notNull(),
+  passkeyRegistered: boolean("passkey_registered").notNull().default(false),
+  storeCreditCents: integer("store_credit_cents").notNull().default(0),
+  riskScore: integer("risk_score").notNull().default(0),
+  isBanned: boolean("is_banned").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const events = pgTable("events", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  venueName: text("venue_name").notNull(),
+  city: text("city").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  currency: text("currency").notNull().default("USD"),
+  policyConfig: jsonb("policy_config").$type<PolicyConfig>().notNull(),
+  ed25519PublicKeyHex: text("ed25519_public_key_hex").notNull(),
+  ed25519PrivateKeyHex: text("ed25519_private_key_hex").notNull(),
+  lotteryCommitmentHash: text("lottery_commitment_hash").notNull(),
+  lotterySecretSeedHex: text("lottery_secret_seed_hex").notNull(),
+  lotteryStatus: text("lottery_status").notNull().default("OPEN"),
+  lotteryBeacon: text("lottery_beacon"),
+  externalIssuerWebhookUrl: text("external_issuer_webhook_url"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const ticketTiers = pgTable("ticket_tiers", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  faceValueCents: integer("face_value_cents").notNull(),
+  totalCapacity: integer("total_capacity").notNull(),
+  allocatedCount: integer("allocated_count").notNull().default(0)
+});
+
+export const lotteryEntries = pgTable(
+  "lottery_entries",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    tierId: text("tier_id")
+      .notNull()
+      .references(() => ticketTiers.id, { onDelete: "cascade" }),
+    identityId: text("identity_id")
+      .notNull()
+      .references(() => identities.id, { onDelete: "cascade" }),
+    requestedQuantity: integer("requested_quantity").notNull(),
+    allocatedQuantity: integer("allocated_quantity").notNull().default(0),
+    status: text("status").notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [uniqueIndex("lottery_entries_event_identity_uidx").on(t.eventId, t.identityId)]
+);
+
+export const orders = pgTable("orders", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  identityId: text("identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  orderType: text("order_type").notNull(),
+  subtotalCents: integer("subtotal_cents").notNull(),
+  serviceFeeCents: integer("service_fee_cents").notNull().default(0),
+  totalChargedCents: integer("total_charged_cents").notNull(),
+  organizerSubsidyCents: integer("organizer_subsidy_cents").notNull().default(0),
+  paymentProvider: text("payment_provider").notNull(),
+  paymentIntentId: text("payment_intent_id").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+  status: text("status").notNull().default("PAID")
+});
+
+export const tickets = pgTable("tickets", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  tierId: text("tier_id")
+    .notNull()
+    .references(() => ticketTiers.id, { onDelete: "cascade" }),
+  orderId: text("order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  ownerIdentityId: text("owner_identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  seatLabel: text("seat_label").notNull(),
+  faceValueCents: integer("face_value_cents").notNull(),
+  status: text("status").notNull().default("ACTIVE"),
+  credentialVersion: integer("credential_version").notNull().default(1),
+  transferCount: integer("transfer_count").notNull().default(0),
+  parentTicketId: text("parent_ticket_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const exchangeListings = pgTable("exchange_listings", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id")
+    .notNull()
+    .unique()
+    .references(() => tickets.id, { onDelete: "cascade" }),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  tierId: text("tier_id")
+    .notNull()
+    .references(() => ticketTiers.id, { onDelete: "cascade" }),
+  sellerIdentityId: text("seller_identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  listedPriceCents: integer("listed_price_cents").notNull(),
+  status: text("status").notNull().default("OPEN"),
+  lockedByWaitlistId: text("locked_by_waitlist_id"),
+  lockExpiresAt: timestamp("lock_expires_at", { withTimezone: true }),
+  settlementRoute: text("settlement_route"),
+  settlementRefId: text("settlement_ref_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const waitlistEntries = pgTable("waitlist_entries", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  tierId: text("tier_id")
+    .notNull()
+    .references(() => ticketTiers.id, { onDelete: "cascade" }),
+  identityId: text("identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  requestedQuantity: integer("requested_quantity").notNull().default(1),
+  autoBuySetupIntentId: text("auto_buy_setup_intent_id"),
+  status: text("status").notNull().default("WAITING"),
+  fifoPosition: integer("fifo_position").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const ticketTransfers = pgTable("ticket_transfers", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id")
+    .notNull()
+    .references(() => tickets.id, { onDelete: "cascade" }),
+  fromIdentityId: text("from_identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  toEmail: text("to_email").notNull(),
+  status: text("status").notNull().default("PENDING"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const gateCheckins = pgTable("gate_checkins", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id")
+    .notNull()
+    .unique()
+    .references(() => tickets.id, { onDelete: "cascade" }),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  gateId: text("gate_id").notNull(),
+  ownerHash: text("owner_hash").notNull(),
+  receiptSignatureHex: text("receipt_signature_hex").notNull(),
+  checkedInAt: timestamp("checked_in_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const ticketAuditEvents = pgTable("ticket_audit_events", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id"),
+  eventId: text("event_id").notNull(),
+  actorIdentityId: text("actor_identity_id"),
+  action: text("action").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
