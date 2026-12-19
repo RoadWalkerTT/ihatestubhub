@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
+    ignore:
+      # Match the minimum Node.js version supported and tested in CI.
+      - dependency-name: "@types/node"
+        versions: [">=23.0.0"]
     groups:
       production-dependencies:
         dependency-type: "production"
