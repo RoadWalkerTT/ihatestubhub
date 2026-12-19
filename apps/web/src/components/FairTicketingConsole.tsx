@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   calculateResaleBreakdown,
@@ -10,6 +10,7 @@ import {
 import {
   api,
   formatCents,
+  setSessionToken,
   type EventRecord,
   type ExchangeListingRecord,
   type IdentityRecord,
@@ -17,14 +18,23 @@ import {
   type OfflineGateBundle,
   type TelemetryResponse,
   type TicketRecord,
+  type TransferRecord,
   type WaitlistEntryRecord
 } from "@/lib/api";
 
-type TabKey = "lottery" | "exchange" | "gate" | "telemetry";
+type TabKey = "exchange" | "lottery" | "gate" | "telemetry";
+
+interface QueuedOfflineScan {
+  token: string;
+  gateId: string;
+  scannedAtUnixSec: number;
+  ticketId: string;
+}
 
 export function FairTicketingConsole() {
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
-  const [activeIdentityId, setActiveIdentityId] = useState<string>("");
+  const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
+  const [selectedEmailToAuth, setSelectedEmailToAuth] = useState<string>("");
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<TabKey>("exchange");
@@ -33,43 +43,46 @@ export function FairTicketingConsole() {
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [listings, setListings] = useState<ExchangeListingRecord[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistEntryRecord[]>([]);
+  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
   const [gateBundle, setGateBundle] = useState<OfflineGateBundle | null>(null);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Forms state
+  // Registration form
   const [newFanName, setNewFanName] = useState("");
   const [newFanEmail, setNewFanEmail] = useState("");
   const [newFanPhone, setNewFanPhone] = useState("+14158829901");
   const [newFanGovId, setNewFanGovId] = useState("");
   const [showRegisterFan, setShowRegisterFan] = useState(false);
 
+  // Lottery form
   const [lotteryTierId, setLotteryTierId] = useState("");
   const [lotteryQty, setLotteryQty] = useState(2);
   const [drawBeacon, setDrawBeacon] = useState("drand-public-beacon-20261220");
 
+  // Exchange & Transfer forms
   const [waitlistTierId, setWaitlistTierId] = useState("");
   const [waitlistAutoBuy, setWaitlistAutoBuy] = useState(true);
   const [customMarkupInput, setCustomMarkupInput] = useState<Record<string, string>>({});
+  const [transferEmailInput, setTransferEmailInput] = useState<Record<string, string>>({});
 
-  // FairPass Wallet & Offline Scanner
+  // FairPass Wallet & Offline Gate Scanner
   const [bypassDelayDemo, setBypassDelayDemo] = useState(true);
   const [issuedToken, setIssuedToken] = useState("");
   const [issuedQrUrl, setIssuedQrUrl] = useState("");
   const [scannerInputToken, setScannerInputToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineGateReceipt, setOnlineGateReceipt] = useState<string | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineScan[]>([]);
+  const [cameraActive, setCameraActive] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
     [events, selectedEventId]
-  );
-
-  const activeIdentity = useMemo(
-    () => identities.find((i) => i.id === activeIdentityId) ?? null,
-    [identities, activeIdentityId]
   );
 
   const identityMap = useMemo(() => {
@@ -78,28 +91,47 @@ export function FairTicketingConsole() {
     return map;
   }, [identities]);
 
+  const authenticateWithOtp = useCallback(async (email: string, silent = false) => {
+    const challenge = await api.requestOtp(email);
+    if (!challenge.devPreviewCode) {
+      throw new Error("Production mode requires entering the OTP delivered to your inbox/SMS.");
+    }
+    const verified = await api.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
+    setSessionToken(verified.sessionToken);
+    setSessionIdentity(verified.identity);
+    setSelectedEmailToAuth(verified.identity.email);
+    if (!silent) {
+      setNotice({
+        type: "ok",
+        text: `已透過 OTP 簽發真實 Session：${verified.identity.displayName} [${verified.identity.role}]`
+      });
+    }
+  }, []);
+
   const loadBootstrap = useCallback(async () => {
     try {
       const [idRes, evRes] = await Promise.all([api.listIdentities(), api.listEvents()]);
       setIdentities(idRes.identities);
       setEvents(evRes.events);
-      setActiveIdentityId((prev) => prev || idRes.identities[0]?.id || "");
       setSelectedEventId((prev) => prev || evRes.events[0]?.id || "");
+      return idRes.identities;
     } catch (err) {
       setNotice({
         type: "err",
         text: `無法連線至 API 伺服器 (${err instanceof Error ? err.message : "Unknown"})，請先啟動 npm run dev:api`
       });
+      return [];
     }
   }, []);
 
   const loadEventDetails = useCallback(async (eventId: string) => {
     if (!eventId) return;
     try {
-      const [lotRes, tktRes, exRes, telRes, bundleRes] = await Promise.all([
+      const [lotRes, tktRes, exRes, xfrRes, telRes, bundleRes] = await Promise.all([
         api.listLotteryEntries(eventId),
         api.listTickets(eventId),
         api.getExchangeState(eventId),
+        api.listTransfers(eventId),
         api.getTelemetry(eventId),
         api.getGateBundle(eventId)
       ]);
@@ -107,6 +139,7 @@ export function FairTicketingConsole() {
       setTickets(tktRes.tickets);
       setListings(exRes.listings);
       setWaitlist(exRes.waitlist);
+      setTransfers(xfrRes.transfers);
       setTelemetry(telRes);
       setGateBundle(bundleRes);
     } catch (err) {
@@ -118,8 +151,19 @@ export function FairTicketingConsole() {
   }, []);
 
   useEffect(() => {
-    void loadBootstrap();
-  }, [loadBootstrap]);
+    void (async () => {
+      const idList = await loadBootstrap();
+      const defaultFan =
+        idList.find((i) => i.email === "alice.chen@fans.example") ?? idList[0];
+      if (defaultFan) {
+        try {
+          await authenticateWithOtp(defaultFan.email, true);
+        } catch {
+          // Stay unauthenticated if production OTP delivery is enforced
+        }
+      }
+    })();
+  }, [loadBootstrap, authenticateWithOtp]);
 
   useEffect(() => {
     if (!selectedEventId) return;
@@ -130,6 +174,14 @@ export function FairTicketingConsole() {
       setWaitlistTierId(ev.tiers[0].id);
     }
   }, [selectedEventId, events, loadEventDetails]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        for (const track of streamRef.current.getTracks()) track.stop();
+      }
+    };
+  }, []);
 
   async function runAction(fn: () => Promise<string>) {
     setBusy(true);
@@ -149,6 +201,15 @@ export function FairTicketingConsole() {
     }
   }
 
+  async function handleSwitchIdentity(email: string) {
+    setSelectedEmailToAuth(email);
+    await runAction(async () => {
+      await authenticateWithOtp(email, true);
+      const target = identities.find((i) => i.email === email);
+      return `已透過 OTP 驗證並切換真實 Session：${target?.displayName ?? email} [${target?.role ?? "FAN"}]`;
+    });
+  }
+
   async function handleRegisterFan() {
     await runAction(async () => {
       const res = await api.registerIdentity({
@@ -158,18 +219,17 @@ export function FairTicketingConsole() {
         govIdToken: newFanGovId || undefined,
         passkeyRegistered: true
       });
-      setActiveIdentityId(res.identity.id);
+      await authenticateWithOtp(res.identity.email, true);
       setShowRegisterFan(false);
       setNewFanName("");
       setNewFanEmail("");
-      return `已建立實名身分 ${res.identity.displayName} (${res.identity.verificationLevel})`;
+      return `已建立實名身分並自動登入：${res.identity.displayName} (${res.identity.verificationLevel})`;
     });
   }
 
   async function handleIssuePass(ticketId: string) {
-    if (!activeIdentityId) return;
     await runAction(async () => {
-      const res = await api.issueFairPass(ticketId, activeIdentityId, bypassDelayDemo);
+      const res = await api.issueFairPass(ticketId, bypassDelayDemo);
       setIssuedToken(res.token);
       setScannerInputToken(res.token);
       const dataUrl = await QRCode.toDataURL(res.token, {
@@ -186,14 +246,120 @@ export function FairTicketingConsole() {
 
   function handleOfflineVerify() {
     if (!gateBundle || !scannerInputToken.trim()) return;
+    const localScannedSet = new Set([
+      ...gateBundle.checkedInTicketIds,
+      ...offlineQueue.map((q) => q.ticketId)
+    ]);
     const result = verifyFairPassOffline(scannerInputToken.trim(), {
       eventPublicKeyHex: gateBundle.eventPublicKeyHex,
       expectedEventId: gateBundle.eventId,
       revocationList: gateBundle.revocationList,
-      scannedTicketIds: new Set(gateBundle.checkedInTicketIds),
+      scannedTicketIds: localScannedSet,
       nowUnixSec: Math.floor(Date.now() / 1000)
     });
     setOfflineResult(result);
+  }
+
+  function handleQueueOfflineScan() {
+    if (!offlineResult?.valid || !offlineResult.payload) return;
+    setOfflineQueue((prev) => [
+      ...prev,
+      {
+        token: scannerInputToken.trim(),
+        gateId: "GATE-OFFLINE-B2",
+        scannedAtUnixSec: Math.floor(Date.now() / 1000),
+        ticketId: offlineResult.payload!.tid
+      }
+    ]);
+    setNotice({
+      type: "ok",
+      text: `已暫存離線驗票紀錄 (${offlineResult.payload.tid})，待網路恢復後批次上傳對帳`
+    });
+  }
+
+  async function handleSyncOfflineQueue() {
+    if (!selectedEventId || offlineQueue.length === 0) return;
+    await runAction(async () => {
+      const res = await api.syncOfflineGateBatch(
+        selectedEventId,
+        offlineQueue.map(({ token, gateId, scannedAtUnixSec }) => ({
+          token,
+          gateId,
+          scannedAtUnixSec
+        }))
+      );
+      setOfflineQueue([]);
+      return `離線批次同步完成：成功 ${res.syncedCount} 筆、跨閘口重複衝突 ${res.conflictCount} 筆、拒絕 ${res.rejectedCount} 筆`;
+    });
+  }
+
+  async function handleToggleCameraScanner() {
+    if (cameraActive) {
+      if (streamRef.current) {
+        for (const track of streamRef.current.getTracks()) track.stop();
+        streamRef.current = null;
+      }
+      setCameraActive(false);
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setNotice({ type: "err", text: "此瀏覽器環境不支援相機擷取 API，請改用貼上憑證驗證。" });
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+
+      const BarcodeDetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => {
+            detect: (el: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+          };
+        }
+      ).BarcodeDetector;
+
+      if (!BarcodeDetectorCtor) {
+        setNotice({
+          type: "ok",
+          text: "相機預覽已啟動；此瀏覽器尚未內建 BarcodeDetector，請手動貼上 FP1 Token 進行離線驗證。"
+        });
+        return;
+      }
+
+      const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+      const scanLoop = async () => {
+        if (!streamRef.current || !videoRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes[0]?.rawValue) {
+            setScannerInputToken(codes[0].rawValue);
+            setNotice({ type: "ok", text: "鏡頭已掃描到 FairPass QR 憑證，請執行離線驗票或正式核銷。" });
+            for (const track of streamRef.current.getTracks()) track.stop();
+            streamRef.current = null;
+            setCameraActive(false);
+            return;
+          }
+        } catch {
+          // Ignore single-frame decode errors
+        }
+        requestAnimationFrame(() => void scanLoop());
+      };
+      requestAnimationFrame(() => void scanLoop());
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: `無法啟動相機 (${err instanceof Error ? err.message : "Permission denied"})`
+      });
+    }
   }
 
   async function handleCommitGateCheckIn() {
@@ -219,7 +385,11 @@ export function FairTicketingConsole() {
     }
   }
 
+  const activeIdentityId = sessionIdentity?.id ?? "";
   const myTickets = tickets.filter((t) => t.ownerIdentityId === activeIdentityId);
+  const incomingTransfers = transfers.filter(
+    (x) => x.status === "PENDING" && x.toEmail.toLowerCase() === sessionIdentity?.email.toLowerCase()
+  );
   const sampleTier = selectedEvent?.tiers[0];
   const sampleBreakdown =
     selectedEvent && sampleTier
@@ -234,26 +404,44 @@ export function FairTicketingConsole() {
       {/* Masthead */}
       <header className="masthead">
         <div>
-          <span className="brand-kicker">APACHE-2.0 OPEN SOURCE // ZERO SCALPER MARKUP</span>
+          <span className="brand-kicker">APACHE-2.0 OPEN SOURCE // v0.2 HARDENED AUTH &amp; RBAC</span>
           <h1 className="display brand-title">IHATESTUBHUB</h1>
           <p className="brand-sub">
-            閉環式開源反黃牛原價票務引擎：實名抽籤、零託管 Refund-and-Reissue 原價交換池、跨區法規策略引擎與
-            Open FairPass Ed25519 離線驗票。
+            閉環式開源反黃牛原價票務引擎：OTP/Passkey 權限隔離、實名抽籤、零託管 Refund-and-Reissue
+            原價交換池、跨區法規策略引擎與 Open FairPass Ed25519 離線驗票。
           </p>
         </div>
 
         <div className="identity-box">
-          <span className="label-xs">作用中實名身分 (Acting Verified Identity)</span>
+          <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+            <span className="label-xs" style={{ marginBottom: 0 }}>
+              已驗證 Session 身分 (OTP Authenticated)
+            </span>
+            {sessionIdentity && (
+              <span
+                className={`badge ${
+                  sessionIdentity.role === "ORGANIZER_ADMIN"
+                    ? "marigold"
+                    : sessionIdentity.role === "GATE_STAFF"
+                      ? "emerald"
+                      : ""
+                }`}
+              >
+                ROLE: {sessionIdentity.role}
+              </span>
+            )}
+          </div>
           <div className="row-gap">
             <select
               className="select"
               style={{ flex: 1 }}
-              value={activeIdentityId}
-              onChange={(e) => setActiveIdentityId(e.target.value)}
+              value={selectedEmailToAuth}
+              disabled={busy}
+              onChange={(e) => void handleSwitchIdentity(e.target.value)}
             >
               {identities.map((id) => (
-                <option key={id.id} value={id.id}>
-                  {id.displayName} [{id.verificationLevel}]
+                <option key={id.id} value={id.email}>
+                  [{id.role}] {id.displayName}
                 </option>
               ))}
             </select>
@@ -265,15 +453,18 @@ export function FairTicketingConsole() {
               {showRegisterFan ? "關閉" : "+ 註冊實名"}
             </button>
           </div>
-          {activeIdentity && (
+          {sessionIdentity && (
             <div className="mono" style={{ fontSize: 11, marginTop: 8, color: "var(--ink-muted)" }}>
-              EMAIL: {activeIdentity.email} | STORE CREDIT:{" "}
-              {formatCents(activeIdentity.storeCreditCents)}
+              EMAIL: {sessionIdentity.email} | KYC: {sessionIdentity.verificationLevel} | CREDIT:{" "}
+              {formatCents(sessionIdentity.storeCreditCents)}
             </div>
           )}
 
           {showRegisterFan && (
-            <div className="stack-sm" style={{ marginTop: 12, paddingTop: 12, borderTop: "1.5px dashed var(--ink)" }}>
+            <div
+              className="stack-sm"
+              style={{ marginTop: 12, paddingTop: 12, borderTop: "1.5px dashed var(--ink)" }}
+            >
               <input
                 className="input"
                 placeholder="顯示名稱 (e.g. Eddy Lam)"
@@ -298,13 +489,8 @@ export function FairTicketingConsole() {
                 value={newFanGovId}
                 onChange={(e) => setNewFanGovId(e.target.value)}
               />
-              <button
-                className="btn"
-                type="button"
-                disabled={busy}
-                onClick={handleRegisterFan}
-              >
-                驗證門號並寫入雜湊帳本
+              <button className="btn" type="button" disabled={busy} onClick={handleRegisterFan}>
+                驗證門號並建立 OTP Session
               </button>
             </div>
           )}
@@ -371,7 +557,7 @@ export function FairTicketingConsole() {
           className={`tab-btn ${activeTab === "exchange" ? "active" : ""}`}
           onClick={() => setActiveTab("exchange")}
         >
-          01 / 原價交換池與候補 (Exchange)
+          01 / 原價交換池與轉讓 (Exchange)
         </button>
         <button
           type="button"
@@ -392,28 +578,62 @@ export function FairTicketingConsole() {
           className={`tab-btn ${activeTab === "telemetry" ? "active" : ""}`}
           onClick={() => setActiveTab("telemetry")}
         >
-          04 / 反黃牛數據與稽核帳本 (Telemetry)
+          04 / 反黃牛數據與運維 (Telemetry)
         </button>
       </nav>
 
-      {/* TAB 1: FACE-VALUE EXCHANGE & WAITLIST */}
+      {/* TAB 1: FACE-VALUE EXCHANGE, WAITLIST & US-NY CONTROLLED TRANSFERS */}
       {activeTab === "exchange" && selectedEvent && (
         <div className="grid-2">
           <div className="panel">
             <h2 className="panel-title">我的票券與原價退回交換池</h2>
             <p className="panel-desc">
-              系統強制鎖定轉售上限為原始實付票面價。嘗試輸入高於原價的金額將會立即被反黃牛策略引擎阻擋。
+              後端強制以 Session 驗證所有權，且鎖定轉售價格不得高於原始實付票面價。
             </p>
+
+            {/* Incoming Pending Controlled Transfers */}
+            {incomingTransfers.length > 0 && (
+              <div className="receipt-box" style={{ marginBottom: 16, borderColor: "var(--emerald)" }}>
+                <strong>待領取之受控轉贈票券 (精準 Email 驗證)</strong>
+                {incomingTransfers.map((xfr) => (
+                  <div
+                    key={xfr.id}
+                    className="row-gap"
+                    style={{ justifyContent: "space-between", marginTop: 8 }}
+                  >
+                    <span>
+                      {xfr.seatLabel} // 來自{" "}
+                      {identityMap.get(xfr.fromIdentityId)?.displayName ?? xfr.fromIdentityId}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn emerald"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(async () => {
+                          const res = await api.acceptTransfer(xfr.id);
+                          return `已接受受控轉贈！舊票 ${res.revokedTicketId} 作廢，新票 ${res.newTicket.id} 已簽發至您名下`;
+                        })
+                      }
+                    >
+                      驗證並領取轉贈
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {myTickets.length === 0 ? (
               <div className="receipt-box">
-                目前身分 ({activeIdentity?.displayName}) 在此活動尚無票券。請切換上方身分、前往抽籤頁領票，或於右側加入自動候補名單。
+                目前登入身分 ({sessionIdentity?.displayName ?? "未登入"}) 在此活動尚無票券。請切換上方身分、前往抽籤頁領票，或於右側加入原價候補名單。
               </div>
             ) : (
               myTickets.map((tkt) => {
                 const openListing = listings.find(
                   (l) => l.ticketId === tkt.id && l.status === "OPEN"
                 );
+                const directTransferAllowed =
+                  selectedEvent.policyConfig.transferMode === "DIRECT_TRANSFER_ALLOWED";
                 return (
                   <div
                     key={tkt.id}
@@ -439,7 +659,8 @@ export function FairTicketingConsole() {
                         {tkt.seatLabel} // {tkt.id}
                       </div>
                       <div className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                        原價鎖定：{formatCents(tkt.faceValueCents, selectedEvent.currency)}
+                        原價鎖定：{formatCents(tkt.faceValueCents, selectedEvent.currency)} | 已轉手{" "}
+                        {tkt.transferCount} 次
                       </div>
                     </div>
 
@@ -469,22 +690,50 @@ export function FairTicketingConsole() {
                                   const requestedPriceCents = raw ? Number(raw) : undefined;
                                   const res = await api.listTicketInPool({
                                     ticketId: tkt.id,
-                                    sellerIdentityId: activeIdentityId,
                                     requestedPriceCents
                                   });
                                   const m = res.matchOutcome;
                                   return m.matched
-                                    ? `已成交原子退款重發！模式=${String(m.mode)}，退款路徑=${String(m.settlementRoute)}`
-                                    : `票券已原價上架交換池 (${res.listing.id})，舊入場憑證已即時作廢`;
+                                    ? `已成交原子退款重發！模式=${String(m.mode)}，結算路徑=${String(m.settlementRoute)}`
+                                    : `票券已原價上架交換池 (${res.listing.id})，舊憑證已即時作廢`;
                                 })
                               }
                             >
                               交回原價池
                             </button>
                           </div>
-                          <span className="mono" style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                            留空=原價；輸入 50000 測試攔截黃牛加價
-                          </span>
+
+                          {directTransferAllowed && (
+                            <div className="row-gap" style={{ marginTop: 4 }}>
+                              <input
+                                className="input"
+                                style={{ width: 170 }}
+                                placeholder="受讓人 Email (48h 領取)"
+                                value={transferEmailInput[tkt.id] ?? "bob.lin@fans.example"}
+                                onChange={(e) =>
+                                  setTransferEmailInput((prev) => ({
+                                    ...prev,
+                                    [tkt.id]: e.target.value
+                                  }))
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                disabled={busy}
+                                onClick={() =>
+                                  runAction(async () => {
+                                    const toEmail =
+                                      transferEmailInput[tkt.id] ?? "bob.lin@fans.example";
+                                    const res = await api.initiateTransfer(tkt.id, toEmail);
+                                    return `已發起 US-NY 合規受控轉贈 (${res.transfer.id})，請切換至 ${toEmail} 領取`;
+                                  })
+                                }
+                              >
+                                受控轉贈
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                       {openListing && (
@@ -494,8 +743,8 @@ export function FairTicketingConsole() {
                           disabled={busy}
                           onClick={() =>
                             runAction(async () => {
-                              await api.withdrawListing(openListing.id, activeIdentityId);
-                              return `已撤回上架並重發新憑證版本`;
+                              await api.withdrawListing(openListing.id);
+                              return "已撤回上架並遞增憑證版本";
                             })
                           }
                         >
@@ -508,6 +757,14 @@ export function FairTicketingConsole() {
               })
             )}
 
+            {selectedEvent.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" && (
+              <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 8 }}>
+                法規策略提示：本場次 ({selectedEvent.policyConfig.jurisdictionCode}) 為{" "}
+                {selectedEvent.policyConfig.transferMode}，已關閉場外點對點轉贈以阻斷黃牛私下收款。切換至
+                Brooklyn (US-NY) 場次可實測州法合規受控轉贈。
+              </div>
+            )}
+
             <h3 className="panel-title" style={{ marginTop: 22, fontSize: 16 }}>
               本場次交換池流水紀錄 ({listings.length})
             </h3>
@@ -516,8 +773,8 @@ export function FairTicketingConsole() {
                 <span className={`badge ${l.status === "SOLD" ? "emerald" : "marigold"}`}>
                   {l.status}
                 </span>{" "}
-                {l.ticketId} | {formatCents(l.listedPriceCents, selectedEvent.currency)} |
-                Seller: {identityMap.get(l.sellerIdentityId)?.displayName ?? l.sellerIdentityId}
+                {l.ticketId} | {formatCents(l.listedPriceCents, selectedEvent.currency)} | Seller:{" "}
+                {identityMap.get(l.sellerIdentityId)?.displayName ?? l.sellerIdentityId}
                 {l.settlementRoute ? ` | Settlement: ${l.settlementRoute}` : ""}
               </div>
             ))}
@@ -527,8 +784,7 @@ export function FairTicketingConsole() {
             <div className="panel">
               <h2 className="panel-title">匿名 FIFO 候補與自動扣款 (Zero-Escrow)</h2>
               <p className="panel-desc">
-                退回的票券不進入公開搶購頁，杜絕機器人秒搶。啟用 Auto-Buy 預授權 (`SetupIntent`)
-                不託管任何預付款項，有票釋出即毫秒級原價成交。
+                退回的票券不進入公開搶購頁，杜絕機器人秒搶。啟用 Auto-Buy 預授權（<code>SetupIntent</code>）不託管任何預付款項，有票釋出即毫秒級原價成交。
               </p>
 
               <div className="stack-sm">
@@ -539,7 +795,7 @@ export function FairTicketingConsole() {
                 >
                   {selectedEvent.tiers.map((tier) => (
                     <option key={tier.id} value={tier.id}>
-                      {tier.name} — {formatCents(tier.faceValueCents, selectedEvent.currency)}
+                      {tier.name} ({formatCents(tier.faceValueCents, selectedEvent.currency)})
                     </option>
                   ))}
                 </select>
@@ -556,12 +812,11 @@ export function FairTicketingConsole() {
                 <button
                   type="button"
                   className="btn emerald"
-                  disabled={busy || !activeIdentityId}
+                  disabled={busy || !sessionIdentity}
                   onClick={() =>
                     runAction(async () => {
                       const res = await api.joinWaitlist(selectedEvent.id, {
                         tierId: waitlistTierId,
-                        identityId: activeIdentityId,
                         requestedQuantity: 1,
                         autoBuy: waitlistAutoBuy
                       });
@@ -618,7 +873,11 @@ export function FairTicketingConsole() {
                 </div>
               ) : (
                 waitlist.map((w) => (
-                  <div key={w.id} className="audit-row mono row-gap" style={{ justifyContent: "space-between" }}>
+                  <div
+                    key={w.id}
+                    className="audit-row mono row-gap"
+                    style={{ justifyContent: "space-between" }}
+                  >
                     <div>
                       <strong>#{w.fifoPosition}</strong>{" "}
                       {identityMap.get(w.identityId)?.displayName ?? w.identityId}{" "}
@@ -638,7 +897,7 @@ export function FairTicketingConsole() {
                         disabled={busy}
                         onClick={() =>
                           runAction(async () => {
-                            await api.claimWaitlistOffer(w.id, activeIdentityId);
+                            await api.claimWaitlistOffer(w.id);
                             return "已完成手動候補結帳與票券重發";
                           })
                         }
@@ -660,8 +919,7 @@ export function FairTicketingConsole() {
           <div className="panel">
             <h2 className="panel-title">一級實名抽籤 (Commit-Reveal Verifiable Draw)</h2>
             <p className="panel-desc">
-              以實名登記窗口取代毫秒搶票，徹底消除搶票機器人速度優勢；開獎前公布 SHA-256
-              承諾雜湊，開獎後公開隨機種子供所有粉絲獨立驗證公平性。
+              開獎動作受 RBAC 保護，僅 <code>ORGANIZER_ADMIN</code> 角色可執行（以 <code>FAN</code> 角色點選將被後端以 403 拒絕）。
             </p>
 
             <div className="receipt-box" style={{ marginBottom: 16 }}>
@@ -713,10 +971,9 @@ export function FairTicketingConsole() {
                       runAction(async () => {
                         await api.enterLottery(selectedEvent.id, {
                           tierId: lotteryTierId,
-                          identityId: activeIdentityId,
                           requestedQuantity: lotteryQty
                         });
-                        return `已為 ${activeIdentity?.displayName} 完成實名抽籤登記`;
+                        return `已為 ${sessionIdentity?.displayName} 完成實名抽籤登記`;
                       })
                     }
                   >
@@ -746,7 +1003,7 @@ export function FairTicketingConsole() {
                       })
                     }
                   >
-                    執行 Commit-Reveal 開獎
+                    執行 Commit-Reveal 開獎 (Admin)
                   </button>
                 </div>
               </div>
@@ -761,7 +1018,7 @@ export function FairTicketingConsole() {
             <h3 className="panel-title">登記與中籤名單 ({lotteryEntries.length})</h3>
             {lotteryEntries.length === 0 ? (
               <div className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                尚無登記紀錄，請切換不同實名身分提交登記後執行開獎。
+                尚無登記紀錄，請切換不同實名身分提交登記後以 ORGANIZER_ADMIN 執行開獎。
               </div>
             ) : (
               lotteryEntries.map((ent) => (
@@ -781,7 +1038,7 @@ export function FairTicketingConsole() {
                     </span>{" "}
                     (申請 {ent.requestedQuantity} / 獲配 {ent.allocatedQuantity})
                   </div>
-                  {ent.status === "WON" && (
+                  {ent.status === "WON" && ent.identityId === activeIdentityId && (
                     <button
                       type="button"
                       className="btn"
@@ -809,8 +1066,7 @@ export function FairTicketingConsole() {
           <div className="panel">
             <h2 className="panel-title">Open FairPass 動態憑證錢包</h2>
             <p className="panel-desc">
-              前端絕不持有永久 TOTP 靜態密鑰（防範 SecureMyPass 擷取）；開演前{" "}
-              {selectedEvent.policyConfig.credentialRevealHoursBeforeStart} 小時解鎖，每次簽發短效{" "}
+              開演前 {selectedEvent.policyConfig.credentialRevealHoursBeforeStart} 小時解鎖，每次簽發短效{" "}
               {selectedEvent.policyConfig.credentialTokenTtlSeconds} 秒 Ed25519 簽章 Token。
             </p>
 
@@ -855,22 +1111,16 @@ export function FairTicketingConsole() {
                 )}
                 <div style={{ flex: 1, minWidth: 220 }}>
                   <span className="label-xs">簽章憑證載荷 (Compact FP1 Token)</span>
-                  <textarea
-                    className="textarea"
-                    rows={6}
-                    readOnly
-                    value={issuedToken}
-                  />
+                  <textarea className="textarea" rows={6} readOnly value={issuedToken} />
                 </div>
               </div>
             )}
           </div>
 
           <div className="panel">
-            <h2 className="panel-title">場館離線驗票閘口 (Browser Ed25519 Verifier)</h2>
+            <h2 className="panel-title">場館離線驗票閘口 (Ed25519 + 相機掃碼 + 批次對帳)</h2>
             <p className="panel-desc">
-              先下載活動公鑰與撤銷清單 (CRL)，即可在<strong>零網路連線</strong>狀態下於瀏覽器端完成
-              Ed25519 簽章校驗、過期攔截、已轉售撤銷攔截與重複入場攔截。
+              正式核銷與批次對帳需切換至 <code>GATE_STAFF</code> 或 <code>ORGANIZER_ADMIN</code> 角色；瀏覽器純離線驗票則可零網路執行。
             </p>
 
             {gateBundle && (
@@ -879,24 +1129,43 @@ export function FairTicketingConsole() {
                   <strong>EVENT ED25519 PUBKEY:</strong> {gateBundle.eventPublicKeyHex}
                 </div>
                 <div style={{ marginTop: 4 }}>
-                  <strong>CRL REVOKED TICKETS:</strong>{" "}
-                  {gateBundle.revocationList.revokedTicketIds.length} |{" "}
-                  <strong>CHECKED-IN:</strong> {gateBundle.checkedInTicketIds.length}
+                  <strong>CRL REVOKED:</strong> {gateBundle.revocationList.revokedTicketIds.length}{" "}
+                  | <strong>CHECKED-IN:</strong> {gateBundle.checkedInTicketIds.length} |{" "}
+                  <strong>LOCAL OFFLINE QUEUE:</strong> {offlineQueue.length}
                 </div>
               </div>
             )}
 
             <div className="stack-sm">
+              {cameraActive && (
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  style={{ width: "100%", maxHeight: 220, border: "2px solid var(--ink)" }}
+                />
+              )}
               <textarea
                 className="textarea"
                 rows={4}
-                placeholder="貼上 FP1.<payload>.<signature> 憑證（可嘗試修改任意字元測試防篡改）"
+                placeholder="貼上 FP1.<payload>.<signature> 憑證，或點選下方啟動相機掃碼"
                 value={scannerInputToken}
                 onChange={(e) => setScannerInputToken(e.target.value)}
               />
               <div className="row-gap">
+                <button type="button" className="btn secondary" onClick={handleToggleCameraScanner}>
+                  {cameraActive ? "關閉相機" : "啟動鏡頭掃碼"}
+                </button>
                 <button type="button" className="btn secondary" onClick={handleOfflineVerify}>
-                  1. 瀏覽器純離線 Ed25519 驗票
+                  1. 瀏覽器離線驗票
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!offlineResult?.valid}
+                  onClick={handleQueueOfflineScan}
+                >
+                  暫存離線佇列
                 </button>
                 <button
                   type="button"
@@ -904,9 +1173,20 @@ export function FairTicketingConsole() {
                   disabled={busy}
                   onClick={handleCommitGateCheckIn}
                 >
-                  2. 正式核銷入場並產出存證
+                  2. 線上正式核銷 (Gate Staff)
                 </button>
               </div>
+
+              {offlineQueue.length > 0 && (
+                <button
+                  type="button"
+                  className="btn emerald"
+                  disabled={busy}
+                  onClick={handleSyncOfflineQueue}
+                >
+                  上傳離線驗票佇列 ({offlineQueue.length} 筆) 進行跨閘口對帳
+                </button>
+              )}
             </div>
 
             {offlineResult && (
@@ -937,7 +1217,7 @@ export function FairTicketingConsole() {
         </div>
       )}
 
-      {/* TAB 4: ORGANIZER TELEMETRY & IMMUTABLE AUDIT LEDGER */}
+      {/* TAB 4: ORGANIZER TELEMETRY, ADMIN WORKERS & IMMUTABLE AUDIT LEDGER */}
       {activeTab === "telemetry" && telemetry && (
         <div>
           <div className="stat-grid">
@@ -965,11 +1245,50 @@ export function FairTicketingConsole() {
             </div>
           </div>
 
+          <div className="panel" style={{ marginBottom: 20 }}>
+            <div className="row-gap" style={{ justifyContent: "space-between" }}>
+              <div>
+                <h2 className="panel-title">背景運維排程手動觸發 (Organizer Admin RBAC)</h2>
+                <p className="panel-desc" style={{ marginBottom: 0 }}>
+                  API 內建 30 秒自動背景排程，亦可由 <code>ORGANIZER_ADMIN</code> 手動觸發回收 15 分鐘逾期保留票券與釋放賽後延遲退款。
+                </p>
+              </div>
+              <div className="row-gap">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    runAction(async () => {
+                      const r = await api.runExpireOffersJob();
+                      return `已回收 ${r.expiredCount} 筆逾期保留票券，重新媒合 ${r.rematchedCount} 筆`;
+                    })
+                  }
+                >
+                  回收逾期候補保留
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    runAction(async () => {
+                      const r = await api.runReleaseSettlementsJob();
+                      return `已釋放 ${r.releasedCount} 筆到期之賽後延遲退款`;
+                    })
+                  }
+                >
+                  釋放到期延遲退款
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="grid-2">
             <div className="panel">
               <h2 className="panel-title">不可變稽核事件帳本 (Append-Only Audit Trail)</h2>
               <p className="panel-desc">
-                每一次一級發票、原價上架、憑證作廢、退款重發與閘口入場皆留存不可篡改紀錄。
+                每一次發票、原價上架、憑證作廢、退款重發、拒付凍結與閘口入場皆留存不可篡改紀錄。
               </p>
               {telemetry.recentAuditTrail.map((log) => (
                 <div key={log.id} className="audit-row mono">
@@ -977,7 +1296,14 @@ export function FairTicketingConsole() {
                     <span className="badge marigold">{log.action}</span>{" "}
                     {log.ticketId ? <strong>{log.ticketId}</strong> : "EVENT-LEVEL"}
                   </div>
-                  <div style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 4, wordBreak: "break-all" }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--ink-muted)",
+                      marginTop: 4,
+                      wordBreak: "break-all"
+                    }}
+                  >
                     {JSON.stringify(log.metadata)}
                   </div>
                 </div>

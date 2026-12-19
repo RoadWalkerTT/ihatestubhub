@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { POLICY_PRESETS, PolicyConfigSchema } from "@ihatestubhub/core";
@@ -6,16 +7,29 @@ import type { AppDb } from "./db/client.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
 import type { PaymentAdapter } from "./adapters/payment.js";
+import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
 import { AnalyticsService } from "./services/analytics.service.js";
+import { AuthService, type UserRole } from "./services/auth.service.js";
 import { ExchangeService } from "./services/exchange.service.js";
 import { GateService } from "./services/gate.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
+import { WebhookService } from "./services/webhook.service.js";
 
 export interface AppDependencies {
   db: AppDb;
   paymentAdapter: PaymentAdapter;
   identityAdapter: IdentityVerificationAdapter;
   externalIssuerAdapter?: ExternalIssuerAdapter;
+  webhookSecret?: string;
+}
+
+class HttpError extends Error {
+  constructor(
+    public readonly statusCode: 400 | 401 | 403 | 404 | 409 | 429,
+    message: string
+  ) {
+    super(message);
+  }
 }
 
 export function createApp(deps: AppDependencies) {
@@ -23,26 +37,166 @@ export function createApp(deps: AppDependencies) {
   const exchange = new ExchangeService(deps.db, deps.paymentAdapter, deps.externalIssuerAdapter);
   const gate = new GateService(deps.db);
   const analytics = new AnalyticsService(deps.db);
+  const auth = new AuthService(deps.db);
+  const webhooks = new WebhookService(deps.db, deps.webhookSecret);
+  const rateLimiter = new InMemoryRateLimiter();
 
   const app = new Hono();
-  app.use("*", cors());
+  app.use(
+    "*",
+    cors({
+      origin: (origin) => origin || "*",
+      credentials: true
+    })
+  );
 
   app.onError((err, c) => {
+    if (err instanceof HttpError) {
+      return c.json({ error: err.message }, err.statusCode);
+    }
     const message = err instanceof Error ? err.message : "Unexpected server error";
     return c.json({ error: message }, 400);
   });
+
+  function extractToken(c: Context): string | null {
+    const authHeader = c.req.header("authorization");
+    if (authHeader?.toLowerCase().startsWith("bearer ")) {
+      return authHeader.slice(7).trim();
+    }
+    return getCookie(c, "fth_session") ?? null;
+  }
+
+  async function requireAuth(c: Context) {
+    const token = extractToken(c);
+    if (!token) {
+      throw new HttpError(401, "Authentication required. Sign in via OTP or Passkey first.");
+    }
+    const resolved = await auth.resolveSession(token);
+    if (!resolved) {
+      throw new HttpError(401, "Invalid or expired session token.");
+    }
+    return resolved.identity;
+  }
+
+  async function requireRole(c: Context, allowed: readonly UserRole[]) {
+    const identity = await requireAuth(c);
+    if (!allowed.includes(identity.role as UserRole)) {
+      throw new HttpError(
+        403,
+        `Forbidden: requires role ${allowed.join(" or ")}, current role is ${identity.role}.`
+      );
+    }
+    return identity;
+  }
+
+  // Sliding-window anti-abuse rate limits
+  app.use(
+    "/api/auth/*",
+    rateLimiter.middleware({ keyPrefix: "auth", windowMs: 60_000, maxRequests: 60 })
+  );
+  app.use(
+    "/api/exchange/*",
+    rateLimiter.middleware({ keyPrefix: "exchange", windowMs: 60_000, maxRequests: 60 })
+  );
 
   app.get("/health", (c) =>
     c.json({
       status: "ok",
       service: "ihatestubhub-api",
+      version: "0.2.0",
+      authMode: "session-otp-passkey",
       paymentProvider: deps.paymentAdapter.providerName,
       presets: Object.keys(POLICY_PRESETS)
     })
   );
 
+  // --- Authentication (OTP & Passkey Sessions) ---
+  app.post("/api/auth/otp/request", async (c) => {
+    const body = z.object({ email: z.string().email() }).parse(await c.req.json());
+    const challenge = await auth.requestOtp(body.email);
+    return c.json(challenge, 201);
+  });
+
+  app.post("/api/auth/otp/verify", async (c) => {
+    const body = z
+      .object({ challengeId: z.string(), code: z.string().min(6) })
+      .parse(await c.req.json());
+    const session = await auth.verifyOtp(body);
+    setCookie(c, "fth_session", session.sessionToken, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60
+    });
+    return c.json({
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
+      identity: session.identity
+    });
+  });
+
+  app.post("/api/auth/passkey/register", async (c) => {
+    const identity = await requireAuth(c);
+    const body = z.object({ publicKeyHex: z.string().length(64) }).parse(await c.req.json());
+    const updated = await auth.registerPasskey({
+      identityId: identity.id,
+      publicKeyHex: body.publicKeyHex
+    });
+    return c.json({ identity: updated });
+  });
+
+  app.post("/api/auth/passkey/challenge", async (c) => {
+    const body = z.object({ email: z.string().email() }).parse(await c.req.json());
+    const challenge = await auth.requestPasskeyChallenge(body.email);
+    return c.json(challenge, 201);
+  });
+
+  app.post("/api/auth/passkey/verify", async (c) => {
+    const body = z
+      .object({ challengeId: z.string(), signatureHex: z.string().length(128) })
+      .parse(await c.req.json());
+    const session = await auth.verifyPasskeyLogin(body);
+    setCookie(c, "fth_session", session.sessionToken, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60
+    });
+    return c.json({
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
+      identity: session.identity
+    });
+  });
+
+  app.get("/api/auth/me", async (c) => {
+    const identity = await requireAuth(c);
+    return c.json({ identity });
+  });
+
+  app.post("/api/auth/logout", async (c) => {
+    const token = extractToken(c);
+    if (token) await auth.revokeSession(token);
+    deleteCookie(c, "fth_session", { path: "/" });
+    return c.json({ loggedOut: true });
+  });
+
   // --- Identities ---
-  app.get("/api/identities", async (c) => c.json({ identities: await ticketing.listIdentities() }));
+  app.get("/api/identities", async (c) => {
+    const list = await ticketing.listIdentities();
+    return c.json({
+      identities: list.map((i) => ({
+        id: i.id,
+        email: i.email,
+        displayName: i.displayName,
+        role: i.role,
+        verificationLevel: i.verificationLevel,
+        passkeyRegistered: i.passkeyRegistered,
+        storeCreditCents: i.storeCreditCents,
+        riskScore: i.riskScore
+      }))
+    });
+  });
 
   app.post("/api/identities", async (c) => {
     const body = z
@@ -55,7 +209,8 @@ export function createApp(deps: AppDependencies) {
       })
       .parse(await c.req.json());
 
-    const identity = await ticketing.registerIdentity(body);
+    // Public self-registration ALWAYS creates role="FAN" (prevents privilege escalation)
+    const identity = await ticketing.registerIdentity({ ...body, role: "FAN" });
     return c.json({ identity }, 201);
   });
 
@@ -63,6 +218,7 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/events", async (c) => c.json({ events: await ticketing.listEvents() }));
 
   app.post("/api/events", async (c) => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
     const body = z
       .object({
         slug: z.string().min(2),
@@ -98,25 +254,26 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/events/:eventId/lottery/entries", async (c) => {
+    const actor = await requireAuth(c);
     const body = z
       .object({
         tierId: z.string(),
-        identityId: z.string(),
         requestedQuantity: z.number().int().min(1)
       })
       .parse(await c.req.json());
 
     const entry = await ticketing.enterLottery({
       eventId: c.req.param("eventId"),
-      ...body
+      tierId: body.tierId,
+      identityId: actor.id,
+      requestedQuantity: body.requestedQuantity
     });
     return c.json({ entry }, 201);
   });
 
   app.post("/api/events/:eventId/lottery/draw", async (c) => {
-    const body = z
-      .object({ publicBeacon: z.string().min(3) })
-      .parse(await c.req.json());
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const body = z.object({ publicBeacon: z.string().min(3) }).parse(await c.req.json());
     const result = await ticketing.runLotteryDraw({
       eventId: c.req.param("eventId"),
       publicBeacon: body.publicBeacon
@@ -125,9 +282,12 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/lottery/:entryId/claim", async (c) => {
-    const result = await ticketing.claimLotteryWin({
-      lotteryEntryId: c.req.param("entryId")
-    });
+    const actor = await requireAuth(c);
+    const entryId = c.req.param("entryId");
+    const result = await ticketing.claimLotteryWin({ lotteryEntryId: entryId });
+    if (result.order.identityId !== actor.id && actor.role !== "ORGANIZER_ADMIN") {
+      throw new HttpError(403, "Cannot claim another fan's lottery win.");
+    }
     return c.json(result, 201);
   });
 
@@ -146,32 +306,36 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/exchange/listings", async (c) => {
+    const actor = await requireAuth(c);
     const body = z
       .object({
         ticketId: z.string(),
-        sellerIdentityId: z.string(),
         requestedPriceCents: z.number().int().positive().optional()
       })
       .parse(await c.req.json());
 
-    const result = await exchange.listTicketInPool(body);
+    const result = await exchange.listTicketInPool({
+      ticketId: body.ticketId,
+      sellerIdentityId: actor.id,
+      requestedPriceCents: body.requestedPriceCents
+    });
     return c.json(result, 201);
   });
 
   app.post("/api/exchange/listings/:listingId/withdraw", async (c) => {
-    const body = z.object({ sellerIdentityId: z.string() }).parse(await c.req.json());
+    const actor = await requireAuth(c);
     const result = await exchange.withdrawListing({
       listingId: c.req.param("listingId"),
-      sellerIdentityId: body.sellerIdentityId
+      sellerIdentityId: actor.id
     });
     return c.json(result);
   });
 
   app.post("/api/events/:eventId/waitlist", async (c) => {
+    const actor = await requireAuth(c);
     const body = z
       .object({
         tierId: z.string(),
-        identityId: z.string(),
         requestedQuantity: z.number().int().min(1).default(1),
         autoBuy: z.boolean().default(true)
       })
@@ -179,54 +343,66 @@ export function createApp(deps: AppDependencies) {
 
     const result = await exchange.joinWaitlist({
       eventId: c.req.param("eventId"),
-      ...body
+      tierId: body.tierId,
+      identityId: actor.id,
+      requestedQuantity: body.requestedQuantity,
+      autoBuy: body.autoBuy
     });
     return c.json(result, 201);
   });
 
   app.post("/api/waitlist/:entryId/claim", async (c) => {
-    const body = z.object({ buyerIdentityId: z.string() }).parse(await c.req.json());
+    const actor = await requireAuth(c);
     const outcome = await exchange.claimManualWaitlistOffer({
       waitlistEntryId: c.req.param("entryId"),
-      buyerIdentityId: body.buyerIdentityId
+      buyerIdentityId: actor.id
     });
     return c.json({ outcome });
   });
 
   // --- Controlled Direct Transfers (US 6-State Compliance) ---
+  app.get("/api/events/:eventId/transfers", async (c) => {
+    const transfers = await exchange.listTransfers(c.req.param("eventId"));
+    return c.json({ transfers });
+  });
+
   app.post("/api/transfers", async (c) => {
+    const actor = await requireAuth(c);
     const body = z
       .object({
         ticketId: z.string(),
-        fromIdentityId: z.string(),
         toEmail: z.string().email()
       })
       .parse(await c.req.json());
-    const transfer = await exchange.initiateControlledTransfer(body);
+    const transfer = await exchange.initiateControlledTransfer({
+      ticketId: body.ticketId,
+      fromIdentityId: actor.id,
+      toEmail: body.toEmail
+    });
     return c.json({ transfer }, 201);
   });
 
   app.post("/api/transfers/:transferId/accept", async (c) => {
-    const body = z.object({ recipientIdentityId: z.string() }).parse(await c.req.json());
+    const actor = await requireAuth(c);
     const result = await exchange.acceptControlledTransfer({
       transferId: c.req.param("transferId"),
-      recipientIdentityId: body.recipientIdentityId
+      recipientIdentityId: actor.id
     });
     return c.json(result);
   });
 
   // --- Open FairPass Credentials & Offline Gate Scanner ---
   app.post("/api/tickets/:ticketId/fairpass", async (c) => {
+    const actor = await requireAuth(c);
     const body = z
       .object({
-        ownerIdentityId: z.string(),
         bypassDelayForDemo: z.boolean().optional()
       })
       .parse(await c.req.json());
 
     const pass = await gate.issueLiveFairPass({
       ticketId: c.req.param("ticketId"),
-      ownerIdentityId: body.ownerIdentityId,
+      ownerIdentityId: actor.id,
       bypassDelayForDemo: body.bypassDelayForDemo
     });
     return c.json(pass);
@@ -238,6 +414,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/events/:eventId/gate/checkin", async (c) => {
+    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const body = z
       .object({
         token: z.string().min(10),
@@ -253,11 +430,54 @@ export function createApp(deps: AppDependencies) {
     return c.json(result, result.admitted ? 200 : 409);
   });
 
+  app.post("/api/events/:eventId/gate/sync-batch", async (c) => {
+    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    const body = z
+      .object({
+        scans: z
+          .array(
+            z.object({
+              token: z.string().min(10),
+              gateId: z.string().min(1),
+              scannedAtUnixSec: z.number().int().positive()
+            })
+          )
+          .min(1)
+      })
+      .parse(await c.req.json());
+
+    const summary = await gate.syncOfflineCheckInBatch({
+      eventId: c.req.param("eventId"),
+      scans: body.scans
+    });
+    return c.json(summary);
+  });
+
+  // --- Admin Maintenance Workers & Stripe Webhooks ---
+  app.post("/api/admin/jobs/expire-offers", async (c) => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const result = await exchange.expireStaleOffers();
+    return c.json(result);
+  });
+
+  app.post("/api/admin/jobs/release-settlements", async (c) => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const result = await exchange.processDueSettlements();
+    return c.json(result);
+  });
+
+  app.post("/webhooks/stripe", async (c) => {
+    const rawBody = await c.req.text();
+    const sig = c.req.header("stripe-signature");
+    const result = await webhooks.handleStripeWebhook(rawBody, sig);
+    return c.json(result);
+  });
+
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
     return c.json(telemetry);
   });
 
-  return { app, services: { ticketing, exchange, gate, analytics } };
+  return { app, services: { ticketing, exchange, gate, analytics, auth, webhooks } };
 }

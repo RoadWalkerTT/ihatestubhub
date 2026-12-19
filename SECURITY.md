@@ -16,7 +16,7 @@ Because `ihatestubhub` coordinates real money, cryptographic venue entry credent
 To remain transparent with event organizers and security researchers:
 
 - **Pure Web Client Screen-Sharing:** In a standard web browser without hardware-backed native app attestation, cryptography alone cannot 100% prevent a malicious holder from live-streaming a screen during the reveal window. `ihatestubhub` mitigates this structurally through verified lotteries, anonymous waitlist matching, delayed reveal windows, short-TTL signed tokens, and gate ID spot-checks.
-- **Phase 1 MVP Demo Authentication:** The `v0.1.0` MVP exposes an explicit identity selector in the demo API for zero-setup evaluation. Deploying publicly in production requires Phase 2 authenticated session middleware (WebAuthn Passkeys / OTP + role-based authorization) before accepting live payments.
+- **Dev OTP Preview Gate:** `POST /api/auth/otp/request` returns `devPreviewCode` strictly when `NODE_ENV !== "production"`. Production deployments MUST set `NODE_ENV=production` and deliver OTP codes over an authenticated SMS/email channel.
 
 ## Reporting a Vulnerability
 

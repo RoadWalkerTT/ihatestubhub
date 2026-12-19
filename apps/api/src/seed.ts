@@ -3,10 +3,10 @@ import type { ExchangeService } from "./services/exchange.service.js";
 import type { TicketingService } from "./services/ticketing.service.js";
 
 /**
- * Seeds three realistic real-world scenarios:
- * 1. Banana Ball World Tour (Savannah-style strict zero-fee closed-loop, 3 days away -> exchange open)
- * 2. Taipei Dome Live Concert (Taiwan 文創法 §10-1 Gov-ID KYC + At-Cost Passthrough)
- * 3. Madison Square Garden Night (US-NY Mandatory Transfer Compliance Mode)
+ * Seeds three realistic real-world scenarios plus role-separated accounts:
+ * - ORGANIZER_ADMIN (runs draws, creates events, executes settlement/expiry jobs)
+ * - GATE_STAFF (operates venue offline/online FairPass gate scanners)
+ * - 4 Verified Fans (Alice, Bob, Carol, Dave)
  */
 export async function seedDemoData(services: {
   ticketing: TicketingService;
@@ -15,12 +15,31 @@ export async function seedDemoData(services: {
   const existing = await services.ticketing.listEvents();
   if (existing.length > 0) return;
 
+  await services.ticketing.registerIdentity({
+    email: "organizer@bananas.example",
+    displayName: "Jesse Cole Ops (Organizer Admin)",
+    phoneNumber: "+14158820001",
+    govIdToken: "US-ADMIN-001",
+    passkeyRegistered: true,
+    role: "ORGANIZER_ADMIN"
+  });
+
+  await services.ticketing.registerIdentity({
+    email: "gate@grayson.example",
+    displayName: "Grayson Turnstile A1 (Gate Staff)",
+    phoneNumber: "+14158820002",
+    govIdToken: "US-GATE-001",
+    passkeyRegistered: true,
+    role: "GATE_STAFF"
+  });
+
   const alice = await services.ticketing.registerIdentity({
     email: "alice.chen@fans.example",
     displayName: "Alice Chen (Verified Fan)",
     phoneNumber: "+14158821001",
     govIdToken: "TW-A123456789",
-    passkeyRegistered: true
+    passkeyRegistered: true,
+    role: "FAN"
   });
 
   const bob = await services.ticketing.registerIdentity({
@@ -28,7 +47,8 @@ export async function seedDemoData(services: {
     displayName: "Bob Lin (Season Family)",
     phoneNumber: "+14158821002",
     govIdToken: "TW-B223456789",
-    passkeyRegistered: true
+    passkeyRegistered: true,
+    role: "FAN"
   });
 
   const carol = await services.ticketing.registerIdentity({
@@ -36,14 +56,16 @@ export async function seedDemoData(services: {
     displayName: "Carol Wu (Waitlist Fan)",
     phoneNumber: "+14158821003",
     govIdToken: "TW-C323456789",
-    passkeyRegistered: true
+    passkeyRegistered: true,
+    role: "FAN"
   });
 
   const dave = await services.ticketing.registerIdentity({
     email: "dave.huang@fans.example",
     displayName: "Dave Huang (Verified Fan)",
     phoneNumber: "+14158821004",
-    passkeyRegistered: false
+    passkeyRegistered: false,
+    role: "FAN"
   });
 
   const now = new Date();
@@ -68,38 +90,20 @@ export async function seedDemoData(services: {
 
   const lowerBowl = banana.tiers[0]!;
 
-  // Enter 4 verified fans into lottery, run verifiable draw, claim wins, and demonstrate 1 completed face-value resale!
-  const e1 = await services.ticketing.enterLottery({
-    eventId: banana.event.id,
-    tierId: lowerBowl.id,
-    identityId: alice.id,
-    requestedQuantity: 2
-  });
-  const e2 = await services.ticketing.enterLottery({
-    eventId: banana.event.id,
-    tierId: lowerBowl.id,
-    identityId: bob.id,
-    requestedQuantity: 2
-  });
-  const e3 = await services.ticketing.enterLottery({
-    eventId: banana.event.id,
-    tierId: lowerBowl.id,
-    identityId: carol.id,
-    requestedQuantity: 2
-  });
-  const e4 = await services.ticketing.enterLottery({
-    eventId: banana.event.id,
-    tierId: lowerBowl.id,
-    identityId: dave.id,
-    requestedQuantity: 2
-  });
+  for (const fan of [alice, bob, carol, dave]) {
+    await services.ticketing.enterLottery({
+      eventId: banana.event.id,
+      tierId: lowerBowl.id,
+      identityId: fan.id,
+      requestedQuantity: 2
+    });
+  }
 
   await services.ticketing.runLotteryDraw({
     eventId: banana.event.id,
     publicBeacon: "drand-savannah-2026-round-8812"
   });
 
-  // Claim whichever two entries won
   const entriesAfterDraw = await services.ticketing.listLotteryEntries(banana.event.id);
   const claimedTicketIds: Array<{ ticketId: string; ownerId: string }> = [];
   for (const ent of entriesAfterDraw) {
@@ -144,7 +148,7 @@ export async function seedDemoData(services: {
   });
 
   // Event 3: New York Compliant Show (US-NY Mandatory Transfer Allowed + Official Zero-Fee Pool)
-  await services.ticketing.createEvent({
+  const nyc = await services.ticketing.createEvent({
     slug: "nyc-fair-arena-2026",
     name: "Brooklyn Fair-Value Arena Showcase",
     venueName: "Barclays Center",
@@ -155,8 +159,11 @@ export async function seedDemoData(services: {
     tiers: [{ name: "General Admission", faceValueCents: 6000, totalCapacity: 8 }]
   });
 
-  void e1;
-  void e2;
-  void e3;
-  void e4;
+  // Issue 2 primary tickets to Alice on NY event so users can test US-NY controlled matching-email transfer immediately
+  await services.ticketing.issuePrimaryOrder({
+    eventId: nyc.event.id,
+    tierId: nyc.tiers[0]!.id,
+    identityId: alice.id,
+    quantity: 2
+  });
 }

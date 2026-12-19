@@ -4,6 +4,20 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Authentication, Passkeys, & RBAC (`apps/api/src/services/auth.service.ts`):**
+  - Real OTP (`POST /api/auth/otp/request`, `/verify`) and Ed25519 Passkey (`POST /api/auth/passkey/register`, `/challenge`, `/verify`) DB-backed HttpOnly cookie & Bearer sessions.
+  - Role-based access control (`FAN`, `GATE_STAFF`, `ORGANIZER_ADMIN`) enforcing actor identity from verified sessions rather than request body parameters.
+  - Sliding-window rate limiting (`InMemoryRateLimiter`) on auth and exchange routes.
+- **Stripe Webhook Chargeback Defense & Background Workers (`apps/api/src/services/webhook.service.ts`, `exchange.service.ts`):**
+  - HMAC-SHA256 verified `POST /webhooks/stripe` handler freezing post-event deferred seller settlements (`pending_settlements`) on `charge.dispute.created`, elevating buyer risk scores, and linking signed `gate_checkins` receipts as representment evidence.
+  - 30-second background worker plus admin endpoints for recycling expired 15-minute manual waitlist holds (`expireStaleOffers`) and releasing undisputed post-event settlements (`processDueSettlements`).
+- **Offline Multi-Gate Batch Reconciliation & Web Portal Upgrades:**
+  - `POST /api/events/:eventId/gate/sync-batch` reconciling batched offline gate scans and auditing cross-gate duplicate pass-back collisions (`OFFLINE_GATE_CROSS_CONFLICT`).
+  - Frontend OTP authenticated identity switching, US-NY controlled matching-email transfer panel, browser camera QR scanner (`BarcodeDetector` + fallback), local offline scan queue, and Admin maintenance job controls.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
