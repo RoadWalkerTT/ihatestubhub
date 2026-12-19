@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IHATESTUBHUB // Open-Source Fair-Value Ticketing & Anti-Scalping Engine",
+  title: "FairFirst Tickets — Open-Source Face-Value Ticketing (ihatestubhub)",
   description:
-    "Closed-loop verified lottery, zero-escrow atomic Refund-and-Reissue face-value ticket exchange, and Open FairPass Ed25519 offline gate verification."
+    "The safest way to buy, hold, transfer, and resell tickets at 100% face value. Powered by ihatestubhub open-source anti-scalping infrastructure."
 };
 
 export default function RootLayout({
@@ -19,7 +19,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&family=Syne:wght@600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
         />
       </head>
       <body>{children}</body>
