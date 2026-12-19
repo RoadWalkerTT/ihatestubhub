@@ -24,6 +24,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Secret and CWE-798 credential leak scan
+        run: npm run security:scan
+
       - name: Build all workspaces
         run: npm run build
 

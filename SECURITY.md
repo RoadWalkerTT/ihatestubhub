@@ -17,6 +17,7 @@ To remain transparent with event organizers and security researchers:
 
 - **Pure Web Client Screen-Sharing:** In a standard web browser without hardware-backed native app attestation, cryptography alone cannot 100% prevent a malicious holder from live-streaming a screen during the reveal window. `ihatestubhub` mitigates this structurally through verified lotteries, anonymous waitlist matching, delayed reveal windows, short-TTL signed tokens, and gate ID spot-checks.
 - **Dev OTP Preview Gate:** `POST /api/auth/otp/request` returns `devPreviewCode` strictly when `NODE_ENV !== "production"`. Production deployments MUST set `NODE_ENV=production` and deliver OTP codes over an authenticated SMS/email channel.
+- **Automated Secret Prevention:** `.githooks/pre-commit`, `.githooks/pre-push`, and `.github/workflows/ci.yml` execute `scripts/check-secrets.mjs` to block leaked keys, forbidden `.env`/private-key files, and CWE-798 hardcoded secret fallbacks before commits, pushes, or PR merges.
 
 ## Reporting a Vulnerability
 
