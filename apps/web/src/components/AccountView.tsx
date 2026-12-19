@@ -1,0 +1,325 @@
+"use client";
+
+import { useState } from "react";
+import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
+import type { UiStrings } from "@/lib/i18n";
+import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
+
+interface AccountViewProps {
+  t: UiStrings;
+  health: HealthStatus | null;
+  identities: IdentityRecord[];
+  sessionIdentity: IdentityRecord | null;
+  busy: boolean;
+  resetting: boolean;
+  onSwitchIdentity: (email: string) => void;
+  onRegisterFan: (payload: {
+    displayName: string;
+    email: string;
+    phoneNumber: string;
+    govIdToken?: string;
+  }) => Promise<boolean>;
+  onGdprErase: () => void;
+  onResetSandbox: () => void;
+}
+
+function getInitials(name?: string): string {
+  if (!name) return "FF";
+  const clean = name.split("(")[0]?.trim() ?? name;
+  const parts = clean.split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "FF";
+}
+
+export function AccountView({
+  t,
+  health,
+  identities,
+  sessionIdentity,
+  busy,
+  resetting,
+  onSwitchIdentity,
+  onRegisterFan,
+  onGdprErase,
+  onResetSandbox
+}: AccountViewProps) {
+  const [showRegister, setShowRegister] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("+14158829901");
+  const [govId, setGovId] = useState("");
+
+  const visibleIdentities = identities.filter((i) => !i.email.endsWith("@anonymized.invalid"));
+
+  return (
+    <div className="page-container">
+      <div className="account-grid">
+        {/* CARD 1: PROFILE INFO (Matches Fans First Screenshot #6 Top Card!) */}
+        <div className="navy-cap-card">
+          <div className="profile-hero-cap">
+            <div className="profile-avatar-lg">
+              {getInitials(sessionIdentity?.displayName)}
+            </div>
+            <div>
+              <div className="display" style={{ fontSize: 20, fontWeight: 800 }}>
+                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? "Guest Fan"}
+              </div>
+              <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
+                {t.memberIdPrefix} #{sessionIdentity?.id.slice(-8) ?? "--------"} ·{" "}
+                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity?.role ?? "FAN"}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="account-row">
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
+                  {t.emailLabel}
+                </div>
+                <div style={{ fontWeight: 600, marginTop: 2 }}>
+                  {sessionIdentity?.email ?? "—"}
+                </div>
+              </div>
+              <span className="verified-check">
+                <CheckCircleIcon size={16} />
+                <span>{t.verifiedLabel}</span>
+              </span>
+            </div>
+
+            <div className="account-row">
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
+                  {t.phoneLabel}
+                </div>
+                <div style={{ fontWeight: 600, marginTop: 2 }}>Carrier-Verified Mobile</div>
+              </div>
+              <span className="verified-check">
+                <CheckCircleIcon size={16} />
+                <span>{t.verifiedLabel}</span>
+              </span>
+            </div>
+
+            <div className="account-row">
+              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
+              <span className="tag-pill navy">{sessionIdentity?.verificationLevel ?? "NONE"}</span>
+            </div>
+
+            <div className="account-row">
+              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.passkeyLabel}</span>
+              <span className={`tag-pill ${sessionIdentity?.passkeyRegistered ? "green" : "gold"}`}>
+                {sessionIdentity?.passkeyRegistered ? "Ed25519 Active" : "OTP Ready"}
+              </span>
+            </div>
+
+            <div style={{ padding: "16px 22px 20px" }} className="stack-sm">
+              <button
+                type="button"
+                className="pill-btn navy full sm"
+                onClick={() => setShowRegister(true)}
+              >
+                {t.registerNewFanBtn}
+              </button>
+
+              {sessionIdentity?.role === "FAN" && (
+                <button
+                  type="button"
+                  className="pill-btn danger-soft full sm"
+                  disabled={busy}
+                  onClick={onGdprErase}
+                >
+                  <ShieldIcon size={15} />
+                  <span>{t.gdprEraseBtn}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* CARD 2: MANAGE PAYMENTS (Matches Fans First Screenshot #6 Bottom Card!) */}
+        <div className="navy-cap-card">
+          <div className="navy-cap-header">
+            <span>{t.managePaymentsTitle}</span>
+            <WalletIcon size={20} />
+          </div>
+
+          <div>
+            <div className="account-row">
+              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>
+                {t.pendingRefundLabel}
+              </span>
+              <strong>{formatCents(0, "USD", t.intlLocale)}</strong>
+            </div>
+
+            <div className="account-row">
+              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>
+                {t.walletCreditLabel}
+              </span>
+              <strong style={{ color: "var(--green-600)", fontSize: 16 }}>
+                {formatCents(sessionIdentity?.storeCreditCents ?? 0, "USD", t.intlLocale)}
+              </strong>
+            </div>
+
+            <div className="account-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t.autoBuyMethodLabel}</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                  {t.autoBuyMethodVal}
+                </div>
+              </div>
+              <span className="tag-pill green">READY</span>
+            </div>
+
+            <div className="account-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>{t.payoutRouteLabel}</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                  {t.payoutRouteVal}
+                </div>
+              </div>
+              <span className="tag-pill navy">
+                {(health?.paymentProvider ?? "mock").toUpperCase()}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* LIVE DEMO PERSONA & SANDBOX SWITCHER */}
+      <div className="navy-cap-card" style={{ marginTop: 22 }}>
+        <div className="navy-cap-header">
+          <span>{t.sandboxSwitcherTitle}</span>
+          <span className="tag-pill gold">
+            DB: {(health?.dbDriver ?? "pglite").toUpperCase()}
+          </span>
+        </div>
+
+        <div className="card-padded stack-md">
+          <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{t.sandboxSwitcherDesc}</p>
+
+          <div className="row-wrap">
+            {visibleIdentities.map((id) => {
+              const active = sessionIdentity?.id === id.id;
+              return (
+                <button
+                  key={id.id}
+                  type="button"
+                  className={`pill-btn sm ${active ? "navy" : "white"}`}
+                  disabled={busy}
+                  onClick={() => onSwitchIdentity(id.email)}
+                >
+                  <span>{id.displayName.split("(")[0]?.trim()}</span>
+                  <span className="tag-pill gold" style={{ fontSize: 10 }}>
+                    {id.role === "ORGANIZER_ADMIN"
+                      ? "ADMIN"
+                      : id.role === "GATE_STAFF"
+                        ? "STAFF"
+                        : "FAN"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className="row-wrap"
+            style={{ paddingTop: 12, borderTop: "1px solid var(--border-light)" }}
+          >
+            {health?.demoSandboxMode && (
+              <button
+                type="button"
+                className="pill-btn gold sm"
+                disabled={busy || resetting}
+                onClick={onResetSandbox}
+              >
+                {t.resetSandboxBtn}
+              </button>
+            )}
+            <a
+              className="pill-btn white sm"
+              href={`${API_BASE}/openapi.json`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.openApiSpecBtn}
+            </a>
+            <a
+              className="pill-btn white sm"
+              href="https://github.com/ihatestubhub/ihatestubhub"
+              target="_blank"
+              rel="noreferrer"
+            >
+              GitHub Repository
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* REGISTER NEW FAN MODAL */}
+      {showRegister && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.registerModalTitle}>
+          <div className="modal-sheet">
+            <div className="modal-header">
+              <strong className="display" style={{ fontSize: 17 }}>
+                {t.registerModalTitle}
+              </strong>
+              <button
+                type="button"
+                style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
+                onClick={() => setShowRegister(false)}
+              >
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <input
+                className="field-input"
+                placeholder={t.registerNamePlaceholder}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <input
+                className="field-input"
+                placeholder={t.registerEmailPlaceholder}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <input
+                className="field-input"
+                placeholder={t.registerPhonePlaceholder}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              <input
+                className="field-input"
+                placeholder={t.registerGovPlaceholder}
+                value={govId}
+                onChange={(e) => setGovId(e.target.value)}
+              />
+              <button
+                type="button"
+                className="pill-btn green full"
+                disabled={busy}
+                onClick={async () => {
+                  const ok = await onRegisterFan({
+                    displayName: name,
+                    email,
+                    phoneNumber: phone,
+                    govIdToken: govId || undefined
+                  });
+                  if (ok) {
+                    setShowRegister(false);
+                    setName("");
+                    setEmail("");
+                    setGovId("");
+                  }
+                }}
+              >
+                {t.registerSubmitBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

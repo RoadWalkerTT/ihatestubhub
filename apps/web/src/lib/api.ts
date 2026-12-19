@@ -244,8 +244,13 @@ export const api = {
     request<{ tickets: TicketRecord[] }>(`/api/lottery/${entryId}/claim`, {
       method: "POST"
     }),
-  listTickets: (eventId: string) =>
-    request<{ tickets: TicketRecord[] }>(`/api/tickets?eventId=${encodeURIComponent(eventId)}`),
+  listTickets: (eventId?: string, ownerIdentityId?: string) => {
+    const params = new URLSearchParams();
+    if (eventId) params.set("eventId", eventId);
+    if (ownerIdentityId) params.set("ownerIdentityId", ownerIdentityId);
+    const qs = params.toString();
+    return request<{ tickets: TicketRecord[] }>(`/api/tickets${qs ? `?${qs}` : ""}`);
+  },
   getExchangeState: (eventId: string) =>
     request<{ listings: ExchangeListingRecord[]; waitlist: WaitlistEntryRecord[] }>(
       `/api/events/${eventId}/exchange`

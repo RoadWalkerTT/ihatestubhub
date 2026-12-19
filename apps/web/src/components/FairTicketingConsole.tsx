@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import QRCode from "qrcode";
 import { verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   api,
@@ -10,7 +9,6 @@ import {
   type ExchangeListingRecord,
   type HealthStatus,
   type IdentityRecord,
-  type LotteryEntryRecord,
   type OfflineGateBundle,
   type TelemetryResponse,
   type TicketRecord,
@@ -18,62 +16,43 @@ import {
   type WaitlistEntryRecord
 } from "@/lib/api";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
-import { EventTourStrip } from "./EventTourStrip";
-import { ExchangeTab } from "./ExchangeTab";
-import { GateTab, type IssuedPassState, type QueuedOfflineScan } from "./GateTab";
-import { GuidedDemoRail, type DemoMissionsState } from "./GuidedDemoRail";
-import { IdentityBar } from "./IdentityBar";
-import { LotteryTab } from "./LotteryTab";
-import { TelemetryTab } from "./TelemetryTab";
-import { TopTelemetryBar } from "./TopTelemetryBar";
-
-type TabKey = "exchange" | "lottery" | "gate" | "telemetry";
+import { AccountView } from "./AccountView";
+import { AppShellNav, type AppView } from "./AppShellNav";
+import { HomeView } from "./HomeView";
+import { CloseIcon } from "./Icons";
+import { MarketplaceView } from "./MarketplaceView";
+import { TicketsView, type TicketsSubMode } from "./TicketsView";
+import { VenueOpsView, type QueuedOfflineScan } from "./VenueOpsView";
 
 export function FairTicketingConsole() {
   const [locale, setLocale] = useState<LocaleKey>("en");
   const t = LOCALES[locale];
 
+  const [activeView, setActiveView] = useState<AppView>("home");
+  const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
+  const [marketSelectedEventId, setMarketSelectedEventId] = useState<string | null>(null);
+  const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>("");
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
   const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
   const [events, setEvents] = useState<EventRecord[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<TabKey>("exchange");
+  const [allTickets, setAllTickets] = useState<TicketRecord[]>([]);
+  const [allListings, setAllListings] = useState<ExchangeListingRecord[]>([]);
+  const [allTransfers, setAllTransfers] = useState<TransferRecord[]>([]);
+  const [selectedEventWaitlist, setSelectedEventWaitlist] = useState<WaitlistEntryRecord[]>([]);
 
-  const [lotteryEntries, setLotteryEntries] = useState<LotteryEntryRecord[]>([]);
-  const [tickets, setTickets] = useState<TicketRecord[]>([]);
-  const [listings, setListings] = useState<ExchangeListingRecord[]>([]);
-  const [waitlist, setWaitlist] = useState<WaitlistEntryRecord[]>([]);
-  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
-  const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
   const [gateBundle, setGateBundle] = useState<OfflineGateBundle | null>(null);
+  const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
 
-  const [lotteryTierId, setLotteryTierId] = useState("");
-  const [waitlistTierId, setWaitlistTierId] = useState("");
+  const [scannerToken, setScannerToken] = useState("");
+  const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
+  const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineScan[]>([]);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const [blockedStubIds, setBlockedStubIds] = useState<Record<string, string>>({});
-  const [missions, setMissions] = useState<DemoMissionsState>({
-    scalperBlocked: false,
-    faceValueReissued: false,
-    lotteryAudited: false,
-    fairPassVerified: false
-  });
-
-  // FairPass Wallet & Gate Scanner state
-  const [bypassDelayDemo, setBypassDelayDemo] = useState(true);
-  const [issuedPass, setIssuedPass] = useState<IssuedPassState | null>(null);
-  const [scannerInputToken, setScannerInputToken] = useState("");
-  const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
-  const [onlineGateReceipt, setOnlineGateReceipt] = useState<string | null>(null);
-  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineScan[]>([]);
-
-  const selectedEvent = useMemo(
-    () => events.find((e) => e.id === selectedEventId) ?? null,
-    [events, selectedEventId]
-  );
 
   const identityMap = useMemo(() => {
     const map = new Map<string, IdentityRecord>();
@@ -84,7 +63,7 @@ export function FairTicketingConsole() {
   const authenticateWithOtp = useCallback(async (email: string) => {
     const challenge = await api.requestOtp(email);
     if (!challenge.devPreviewCode) {
-      throw new Error("Production mode requires entering the OTP delivered to your inbox/SMS.");
+      throw new Error("Production mode requires entering the OTP sent to your inbox/SMS.");
     }
     const verified = await api.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
     setSessionToken(verified.sessionToken);
@@ -94,79 +73,82 @@ export function FairTicketingConsole() {
 
   const loadBootstrap = useCallback(async () => {
     try {
-      const [healthRes, idRes, evRes] = await Promise.all([
+      const [healthRes, idRes, evRes, tktRes] = await Promise.all([
         api.getHealth(),
         api.listIdentities(),
-        api.listEvents()
+        api.listEvents(),
+        api.listTickets()
       ]);
       setHealth(healthRes);
       setIdentities(idRes.identities);
       setEvents(evRes.events);
-      setSelectedEventId((prev) => {
-        if (prev && evRes.events.some((e) => e.id === prev)) return prev;
-        return evRes.events[0]?.id || "";
-      });
+      setAllTickets(tktRes.tickets);
+
+      const firstEventId = evRes.events[0]?.id ?? "";
+      setOpsSelectedEventId((prev) =>
+        prev && evRes.events.some((e) => e.id === prev) ? prev : firstEventId
+      );
+
+      // Load listings & transfers across all events so Manage Your Tickets shows full wallet state
+      const perEventStates = await Promise.all(
+        evRes.events.map(async (ev) => {
+          const [ex, xfr] = await Promise.all([
+            api.getExchangeState(ev.id),
+            api.listTransfers(ev.id)
+          ]);
+          return { eventId: ev.id, listings: ex.listings, waitlist: ex.waitlist, transfers: xfr.transfers };
+        })
+      );
+      setAllListings(perEventStates.flatMap((s) => s.listings));
+      setAllTransfers(perEventStates.flatMap((s) => s.transfers));
+
       return { identities: idRes.identities, events: evRes.events };
     } catch (err) {
       setHealth(null);
       setNotice({
         type: "err",
-        text: `${t.msgApiUnreachable} (${err instanceof Error ? err.message : "Unknown"})`
+        text: err instanceof Error ? err.message : "Backend API unreachable"
       });
       return { identities: [], events: [] };
     }
-  }, [t.msgApiUnreachable]);
+  }, []);
 
-  const loadEventDetails = useCallback(async (eventId: string) => {
+  const loadOpsData = useCallback(async (eventId: string) => {
     if (!eventId) return;
     try {
-      const [lotRes, tktRes, exRes, xfrRes, telRes, bundleRes] = await Promise.all([
-        api.listLotteryEntries(eventId),
-        api.listTickets(eventId),
-        api.getExchangeState(eventId),
-        api.listTransfers(eventId),
+      const [bundleRes, telRes, exRes] = await Promise.all([
+        api.getGateBundle(eventId),
         api.getTelemetry(eventId),
-        api.getGateBundle(eventId)
+        api.getExchangeState(eventId)
       ]);
-      setLotteryEntries(lotRes.entries);
-      setTickets(tktRes.tickets);
-      setListings(exRes.listings);
-      setWaitlist(exRes.waitlist);
-      setTransfers(xfrRes.transfers);
-      setTelemetry(telRes);
       setGateBundle(bundleRes);
-    } catch (err) {
-      setNotice({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to load event details"
-      });
+      setTelemetry(telRes);
+      setSelectedEventWaitlist(exRes.waitlist);
+    } catch {
+      // Ignore transient ops refresh error
     }
   }, []);
 
   useEffect(() => {
     void (async () => {
       const { identities: idList } = await loadBootstrap();
-      const defaultFan =
-        idList.find((i) => i.email === "alice.chen@fans.example") ?? idList[0];
+      const defaultFan = idList.find((i) => i.email === "alice.chen@fans.example") ?? idList[0];
       if (defaultFan) {
         try {
           await authenticateWithOtp(defaultFan.email);
         } catch {
-          // Stay unauthenticated when production OTP delivery is enforced without sandbox mode
+          // Stay unauthenticated if production OTP is enforced
         }
       }
     })();
   }, [loadBootstrap, authenticateWithOtp]);
 
+  const activeDetailEventId = marketSelectedEventId || opsSelectedEventId;
   useEffect(() => {
-    if (!selectedEventId) return;
-    void loadEventDetails(selectedEventId);
-    const ev = events.find((e) => e.id === selectedEventId);
-    if (ev?.tiers[0]) {
-      setLotteryTierId(ev.tiers[0].id);
-      setWaitlistTierId(ev.tiers[0].id);
+    if (activeDetailEventId) {
+      void loadOpsData(activeDetailEventId);
     }
-  }, [selectedEventId, events, loadEventDetails]);
+  }, [activeDetailEventId, loadOpsData]);
 
   async function runAction(fn: () => Promise<string>): Promise<boolean> {
     setBusy(true);
@@ -175,7 +157,7 @@ export function FairTicketingConsole() {
       const msg = await fn();
       setNotice({ type: "ok", text: msg });
       await loadBootstrap();
-      if (selectedEventId) await loadEventDetails(selectedEventId);
+      if (activeDetailEventId) await loadOpsData(activeDetailEventId);
       return true;
     } catch (err) {
       setNotice({
@@ -195,28 +177,17 @@ export function FairTicketingConsole() {
       await api.resetDemoSandbox();
       setSessionToken(null);
       setSessionIdentity(null);
-      setBlockedStubIds({});
-      setIssuedPass(null);
-      setScannerInputToken("");
+      setScannerToken("");
       setOfflineResult(null);
-      setOnlineGateReceipt(null);
+      setOnlineReceipt(null);
       setOfflineQueue([]);
-      setMissions({
-        scalperBlocked: false,
-        faceValueReissued: false,
-        lotteryAudited: false,
-        fairPassVerified: false
-      });
+      setMarketSelectedEventId(null);
       const { identities: freshIds, events: freshEvents } = await loadBootstrap();
-      const defaultFan =
-        freshIds.find((i) => i.email === "alice.chen@fans.example") ?? freshIds[0];
-      if (defaultFan) {
-        await authenticateWithOtp(defaultFan.email);
-      }
-      const nextEventId = freshEvents[0]?.id ?? "";
-      if (nextEventId) {
-        setSelectedEventId(nextEventId);
-        await loadEventDetails(nextEventId);
+      const defaultFan = freshIds.find((i) => i.email === "alice.chen@fans.example") ?? freshIds[0];
+      if (defaultFan) await authenticateWithOtp(defaultFan.email);
+      if (freshEvents[0]?.id) {
+        setOpsSelectedEventId(freshEvents[0].id);
+        await loadOpsData(freshEvents[0].id);
       }
       setNotice({ type: "ok", text: t.msgSandboxReset });
     } catch (err) {
@@ -229,203 +200,194 @@ export function FairTicketingConsole() {
     }
   }
 
-  function handleJumpToMission(mission: 1 | 2 | 3 | 4) {
-    if (mission === 1 || mission === 2) {
-      setActiveTab("exchange");
-      return;
-    }
-    if (mission === 3) {
-      const drawnEvent = events.find((e) => e.lotteryStatus === "DRAWN");
-      if (drawnEvent) setSelectedEventId(drawnEvent.id);
-      setActiveTab("lottery");
-      return;
-    }
-    setActiveTab("gate");
-  }
+  const handlePassTokenIssued = useCallback((token: string, eventId: string) => {
+    setScannerToken(token);
+    setOpsSelectedEventId(eventId);
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+  }, []);
 
-  async function handleListTicket(
-    ticket: TicketRecord,
-    requestedPriceCents?: number,
-    isScalperTest?: boolean
-  ) {
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await api.listTicketInPool({
-        ticketId: ticket.id,
-        requestedPriceCents
-      });
-      const m = res.matchOutcome;
-      setMissions((prev) => ({ ...prev, faceValueReissued: true }));
-      setNotice({
-        type: "ok",
-        text: m.matched
-          ? `${t.msgListedMatched} (${String(m.mode)} · ${String(m.settlementRoute)})`
-          : `${t.msgListedOpen} (${res.listing.id})`
-      });
-      await loadBootstrap();
-      if (selectedEventId) await loadEventDetails(selectedEventId);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Listing rejected";
-      if (
-        isScalperTest ||
-        msg.toLowerCase().includes("anti-scalping") ||
-        msg.toLowerCase().includes("face-value cap")
-      ) {
-        setBlockedStubIds((prev) => ({ ...prev, [ticket.id]: msg }));
-        setMissions((prev) => ({ ...prev, scalperBlocked: true }));
-      }
-      setNotice({ type: "err", text: msg });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const myTickets = useMemo(() => {
+    if (!sessionIdentity) return [];
+    return allTickets.filter((ticket) => ticket.ownerIdentityId === sessionIdentity.id);
+  }, [allTickets, sessionIdentity]);
 
-  async function handleIssuePass(ticket: TicketRecord) {
-    if (!selectedEvent) return;
-    await runAction(async () => {
-      const res = await api.issueFairPass(ticket.id, bypassDelayDemo);
-      const qrUrl = await QRCode.toDataURL(res.token, {
-        width: 210,
-        margin: 1,
-        color: { dark: "#141311", light: "#ffffff" }
-      });
-      const payloadExp =
-        typeof res.payload.exp === "number"
-          ? res.payload.exp
-          : Math.floor(Date.now() / 1000) + selectedEvent.policyConfig.credentialTokenTtlSeconds;
-
-      setIssuedPass({
-        ticketId: ticket.id,
-        seatLabel: ticket.seatLabel,
-        credentialVersion: ticket.credentialVersion,
-        token: res.token,
-        qrUrl,
-        expiresAtUnixSec: payloadExp,
-        ttlSeconds: selectedEvent.policyConfig.credentialTokenTtlSeconds
-      });
-      setScannerInputToken(res.token);
-      setOfflineResult(null);
-      setOnlineGateReceipt(null);
-      return `${t.msgFairPassIssued} (${ticket.seatLabel})`;
-    });
-  }
-
-  function handleOfflineVerify() {
-    if (!gateBundle || !scannerInputToken.trim()) return;
-    const localScannedSet = new Set([
-      ...gateBundle.checkedInTicketIds,
-      ...offlineQueue.map((q) => q.ticketId)
-    ]);
-    const result = verifyFairPassOffline(scannerInputToken.trim(), {
-      eventPublicKeyHex: gateBundle.eventPublicKeyHex,
-      expectedEventId: gateBundle.eventId,
-      revocationList: gateBundle.revocationList,
-      scannedTicketIds: localScannedSet,
-      nowUnixSec: Math.floor(Date.now() / 1000)
-    });
-    setOfflineResult(result);
-    if (result.valid) {
-      setMissions((prev) => ({ ...prev, fairPassVerified: true }));
-    }
-  }
-
-  function handleQueueOfflineScan() {
-    if (!offlineResult?.valid || !offlineResult.payload) return;
-    setOfflineQueue((prev) => [
-      ...prev,
-      {
-        token: scannerInputToken.trim(),
-        gateId: "GATE-OFFLINE-B2",
-        scannedAtUnixSec: Math.floor(Date.now() / 1000),
-        ticketId: offlineResult.payload!.tid
-      }
-    ]);
-    setNotice({
-      type: "ok",
-      text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})`
-    });
-  }
-
-  async function handleSyncOfflineQueue() {
-    if (!selectedEventId || offlineQueue.length === 0) return;
-    await runAction(async () => {
-      const res = await api.syncOfflineGateBatch(
-        selectedEventId,
-        offlineQueue.map(({ token, gateId, scannedAtUnixSec }) => ({
-          token,
-          gateId,
-          scannedAtUnixSec
-        }))
-      );
-      setOfflineQueue([]);
-      return `${t.msgOfflineSynced}: synced=${res.syncedCount}, conflict=${res.conflictCount}, rejected=${res.rejectedCount}`;
-    });
-  }
-
-  async function handleCommitGateCheckIn() {
-    if (!selectedEventId || !scannerInputToken.trim()) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const res = await api.gateCheckIn(selectedEventId, scannerInputToken.trim(), "GATE-MAIN-A1");
-      if (res.admitted) {
-        setOnlineGateReceipt(
-          `ADMITTED // seat=${res.seatLabel} // receipt_sig=${res.receipt?.signatureHex.slice(0, 28)}...`
-        );
-        setMissions((prev) => ({ ...prev, fairPassVerified: true }));
-        setNotice({
-          type: "ok",
-          text: `${t.msgGateAdmitted}: ${res.ticketId} (${res.seatLabel})`
-        });
-      }
-      await loadEventDetails(selectedEventId);
-    } catch (err) {
-      setNotice({
-        type: "err",
-        text: err instanceof Error ? err.message : "Gate check-in rejected"
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const activeIdentityId = sessionIdentity?.id ?? "";
-  const myTickets = tickets.filter((ticket) => ticket.ownerIdentityId === activeIdentityId);
-  const incomingTransfers = transfers.filter(
-    (x) => x.status === "PENDING" && x.toEmail.toLowerCase() === sessionIdentity?.email.toLowerCase()
+  const activeMyTickets = useMemo(
+    () => myTickets.filter((ticket) => ticket.status === "ACTIVE"),
+    [myTickets]
   );
 
+  const incomingTransfers = useMemo(() => {
+    if (!sessionIdentity) return [];
+    const email = sessionIdentity.email.toLowerCase();
+    return allTransfers.filter((x) => x.status === "PENDING" && x.toEmail.toLowerCase() === email);
+  }, [allTransfers, sessionIdentity]);
+
   return (
-    <>
-      <TopTelemetryBar
-        health={health}
-        locale={locale}
+    <div>
+      <AppShellNav
         t={t}
-        busy={busy}
-        resetting={resetting}
+        locale={locale}
+        activeView={activeView}
+        health={health}
+        sessionIdentity={sessionIdentity}
+        activeTicketsCount={activeMyTickets.length}
+        onSelectView={(v) => {
+          setActiveView(v);
+          if (v !== "marketplace") setMarketSelectedEventId(null);
+        }}
         onChangeLocale={setLocale}
-        onResetSandbox={() => void handleResetSandbox()}
       />
 
-      <main className="shell">
-        <IdentityBar
+      {notice && (
+        <div className="toast-container">
+          <div className={`toast-banner ${notice.type}`} role="status">
+            <span>{notice.text}</span>
+            <button
+              type="button"
+              style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+              aria-label={t.closeBtn}
+              onClick={() => setNotice(null)}
+            >
+              <CloseIcon size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeView === "home" && (
+        <HomeView
           t={t}
+          events={events}
+          activeTickets={activeMyTickets}
+          onGoToGamedayPass={() => {
+            setTicketsSubMode("pass");
+            setActiveView("tickets");
+          }}
+          onGoToMarketplace={(eventId) => {
+            setMarketSelectedEventId(eventId ?? null);
+            setActiveView("marketplace");
+          }}
+          onGoToOps={() => setActiveView("ops")}
+        />
+      )}
+
+      {activeView === "marketplace" && (
+        <MarketplaceView
+          t={t}
+          events={events}
+          selectedEventId={marketSelectedEventId}
+          sessionIdentity={sessionIdentity}
+          waitlist={selectedEventWaitlist}
+          busy={busy}
+          onSelectEventForFlow={setMarketSelectedEventId}
+          onJoinWaitlist={(eventId, tierId, quantity, autoBuy) =>
+            runAction(async () => {
+              const res = await api.joinWaitlist(eventId, {
+                tierId,
+                requestedQuantity: quantity,
+                autoBuy
+              });
+              return res.matchOutcome.matched
+                ? `${t.msgWaitlistMatched} (${String(res.matchOutcome.mode)})`
+                : `${t.msgWaitlistJoined} (#${res.waitlistEntry.fifoPosition})`;
+            })
+          }
+          onEnterLottery={(eventId, tierId, quantity) =>
+            runAction(async () => {
+              await api.enterLottery(eventId, { tierId, requestedQuantity: quantity });
+              return t.msgLotteryEntered;
+            })
+          }
+          onGoToTickets={() => {
+            setTicketsSubMode("pass");
+            setActiveView("tickets");
+          }}
+          onGoHome={() => {
+            setMarketSelectedEventId(null);
+            setActiveView("home");
+          }}
+        />
+      )}
+
+      {activeView === "tickets" && (
+        <TicketsView
+          t={t}
+          subMode={ticketsSubMode}
+          onChangeSubMode={setTicketsSubMode}
+          events={events}
+          myTickets={myTickets}
+          allListings={allListings}
+          incomingTransfers={incomingTransfers}
+          identityMap={identityMap}
+          busy={busy}
+          onBrowseMarketplace={() => {
+            setMarketSelectedEventId(null);
+            setActiveView("marketplace");
+          }}
+          onPassTokenIssued={handlePassTokenIssued}
+          onListTicket={async (ticketId, requestedPriceCents) => {
+            setBusy(true);
+            setNotice(null);
+            try {
+              const res = await api.listTicketInPool({ ticketId, requestedPriceCents });
+              setNotice({
+                type: "ok",
+                text: res.matchOutcome.matched
+                  ? `${t.msgListedMatched} (${String(res.matchOutcome.settlementRoute)})`
+                  : t.msgListedOpen
+              });
+              await loadBootstrap();
+              if (activeDetailEventId) await loadOpsData(activeDetailEventId);
+              return { ok: true };
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : "Listing rejected";
+              setNotice({ type: "err", text: msg });
+              return { ok: false, error: msg };
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onWithdrawListing={(listingId) =>
+            void runAction(async () => {
+              await api.withdrawListing(listingId);
+              return t.msgListingWithdrawn;
+            })
+          }
+          onInitiateTransfer={(ticketId, toEmail) =>
+            runAction(async () => {
+              await api.initiateTransfer(ticketId, toEmail);
+              return `${t.msgTransferSent} (${toEmail})`;
+            })
+          }
+          onAcceptTransfer={(transferId) =>
+            void runAction(async () => {
+              await api.acceptTransfer(transferId);
+              return t.msgTransferClaimed;
+            })
+          }
+        />
+      )}
+
+      {activeView === "account" && (
+        <AccountView
+          t={t}
+          health={health}
           identities={identities}
           sessionIdentity={sessionIdentity}
-          selectedEvent={selectedEvent}
           busy={busy}
+          resetting={resetting}
           onSwitchIdentity={(email) =>
             void runAction(async () => {
               const ident = await authenticateWithOtp(email);
-              return `${t.msgSessionSwitched}: ${ident.displayName} [${ident.role}]`;
+              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()} [${ident.role}]`;
             })
           }
-          onRegisterFan={async (payload) =>
+          onRegisterFan={(payload) =>
             runAction(async () => {
               const res = await api.registerIdentity({ ...payload, passkeyRegistered: true });
               await authenticateWithOtp(res.identity.email);
-              return `${t.msgFanRegistered}: ${res.identity.displayName} (${res.identity.verificationLevel})`;
+              return `${t.msgFanRegistered}: ${res.identity.displayName}`;
             })
           }
           onGdprErase={() =>
@@ -436,199 +398,107 @@ export function FairTicketingConsole() {
               return res.legalBasis;
             })
           }
+          onResetSandbox={() => void handleResetSandbox()}
         />
+      )}
 
-        {notice && (
-          <div className={`banner ${notice.type}`} role="status">
-            <span>{notice.text}</span>
-            <button
-              type="button"
-              className="btn secondary sm"
-              onClick={() => setNotice(null)}
-            >
-              {t.closeBtn}
-            </button>
-          </div>
-        )}
-
-        <GuidedDemoRail t={t} missions={missions} onJumpToMission={handleJumpToMission} />
-
-        <EventTourStrip
+      {activeView === "ops" && (
+        <VenueOpsView
           t={t}
           events={events}
-          selectedEventId={selectedEventId}
-          selectedEvent={selectedEvent}
-          onSelectEvent={setSelectedEventId}
+          selectedEventId={opsSelectedEventId}
+          onSelectEventId={setOpsSelectedEventId}
+          sessionIdentity={sessionIdentity}
+          gateBundle={gateBundle}
+          telemetry={telemetry}
+          scannerToken={scannerToken}
+          onChangeScannerToken={setScannerToken}
+          offlineResult={offlineResult}
+          onlineReceipt={onlineReceipt}
+          offlineQueue={offlineQueue}
+          busy={busy}
+          onSwitchRoleEmail={(email) =>
+            void runAction(async () => {
+              const ident = await authenticateWithOtp(email);
+              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()} [${ident.role}]`;
+            })
+          }
+          onOfflineVerify={() => {
+            if (!gateBundle || !scannerToken.trim()) return;
+            const scannedSet = new Set([
+              ...gateBundle.checkedInTicketIds,
+              ...offlineQueue.map((q) => q.ticketId)
+            ]);
+            const res = verifyFairPassOffline(scannerToken.trim(), {
+              eventPublicKeyHex: gateBundle.eventPublicKeyHex,
+              expectedEventId: gateBundle.eventId,
+              revocationList: gateBundle.revocationList,
+              scannedTicketIds: scannedSet,
+              nowUnixSec: Math.floor(Date.now() / 1000)
+            });
+            setOfflineResult(res);
+          }}
+          onQueueOfflineScan={() => {
+            if (!offlineResult?.valid || !offlineResult.payload) return;
+            setOfflineQueue((prev) => [
+              ...prev,
+              {
+                token: scannerToken.trim(),
+                gateId: "GATE-OFFLINE-B2",
+                scannedAtUnixSec: Math.floor(Date.now() / 1000),
+                ticketId: offlineResult.payload!.tid
+              }
+            ]);
+            setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
+          }}
+          onCommitGateCheckIn={() => {
+            if (!opsSelectedEventId || !scannerToken.trim()) return;
+            void runAction(async () => {
+              const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), "GATE-MAIN-A1");
+              if (res.admitted) {
+                setOnlineReceipt(
+                  `ADMITTED // seat=${res.seatLabel} // sig=${res.receipt?.signatureHex.slice(0, 28)}...`
+                );
+              }
+              return `${t.msgGateAdmitted} (${res.seatLabel ?? res.ticketId})`;
+            });
+          }}
+          onSyncOfflineQueue={() => {
+            if (!opsSelectedEventId || offlineQueue.length === 0) return;
+            void runAction(async () => {
+              const res = await api.syncOfflineGateBatch(
+                opsSelectedEventId,
+                offlineQueue.map(({ token, gateId, scannedAtUnixSec }) => ({
+                  token,
+                  gateId,
+                  scannedAtUnixSec
+                }))
+              );
+              setOfflineQueue([]);
+              return `${t.msgOfflineSynced} (synced=${res.syncedCount}, conflict=${res.conflictCount})`;
+            });
+          }}
+          onRunExpireOffers={() =>
+            void runAction(async () => {
+              const r = await api.runExpireOffersJob();
+              return `${t.msgWorkersDone} (expired=${r.expiredCount}, rematched=${r.rematchedCount})`;
+            })
+          }
+          onRunReleaseSettlements={() =>
+            void runAction(async () => {
+              const r = await api.runReleaseSettlementsJob();
+              return `${t.msgWorkersDone} (released=${r.releasedCount})`;
+            })
+          }
+          onDrawLottery={(eventId, beacon) =>
+            void runAction(async () => {
+              await api.drawLottery(eventId, beacon);
+              return t.msgLotteryDrawn;
+            })
+          }
+          onNotify={(type, text) => setNotice({ type, text })}
         />
-
-        <nav className="tabs" aria-label="Workspace Sections">
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === "exchange" ? "active" : ""}`}
-            onClick={() => setActiveTab("exchange")}
-          >
-            {t.tabExchange}
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === "lottery" ? "active" : ""}`}
-            onClick={() => setActiveTab("lottery")}
-          >
-            {t.tabLottery}
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === "gate" ? "active" : ""}`}
-            onClick={() => setActiveTab("gate")}
-          >
-            {t.tabGate}
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === "telemetry" ? "active" : ""}`}
-            onClick={() => setActiveTab("telemetry")}
-          >
-            {t.tabTelemetry}
-          </button>
-        </nav>
-
-        {activeTab === "exchange" && selectedEvent && (
-          <ExchangeTab
-            t={t}
-            selectedEvent={selectedEvent}
-            sessionIdentity={sessionIdentity}
-            identityMap={identityMap}
-            myTickets={myTickets}
-            incomingTransfers={incomingTransfers}
-            listings={listings}
-            waitlist={waitlist}
-            waitlistTierId={waitlistTierId}
-            onChangeWaitlistTierId={setWaitlistTierId}
-            busy={busy}
-            blockedStubIds={blockedStubIds}
-            onListTicket={(ticket, minor, isScalper) =>
-              void handleListTicket(ticket, minor, isScalper)
-            }
-            onWithdrawListing={(listingId) =>
-              void runAction(async () => {
-                await api.withdrawListing(listingId);
-                return t.msgListingWithdrawn;
-              })
-            }
-            onInitiateTransfer={(ticketId, toEmail) =>
-              void runAction(async () => {
-                const res = await api.initiateTransfer(ticketId, toEmail);
-                return `${t.msgTransferInitiated} (${res.transfer.id} -> ${toEmail})`;
-              })
-            }
-            onAcceptTransfer={(transferId) =>
-              void runAction(async () => {
-                const res = await api.acceptTransfer(transferId);
-                return `${t.msgTransferAccepted} (${res.newTicket.id})`;
-              })
-            }
-            onJoinWaitlist={(tierId, autoBuy) =>
-              void runAction(async () => {
-                const res = await api.joinWaitlist(selectedEvent.id, {
-                  tierId,
-                  requestedQuantity: 1,
-                  autoBuy
-                });
-                return res.matchOutcome.matched
-                  ? `${t.msgWaitlistMatched} (${String(res.matchOutcome.mode)})`
-                  : `${t.msgWaitlistQueued} (#${res.waitlistEntry.fifoPosition})`;
-              })
-            }
-            onClaimWaitlistOffer={(entryId) =>
-              void runAction(async () => {
-                await api.claimWaitlistOffer(entryId);
-                return t.msgWaitlistClaimed;
-              })
-            }
-          />
-        )}
-
-        {activeTab === "lottery" && selectedEvent && (
-          <LotteryTab
-            t={t}
-            selectedEvent={selectedEvent}
-            sessionIdentity={sessionIdentity}
-            identityMap={identityMap}
-            lotteryEntries={lotteryEntries}
-            lotteryTierId={lotteryTierId}
-            onChangeLotteryTierId={setLotteryTierId}
-            busy={busy}
-            onEnterLottery={(tierId, quantity) =>
-              void runAction(async () => {
-                await api.enterLottery(selectedEvent.id, {
-                  tierId,
-                  requestedQuantity: quantity
-                });
-                return `${t.msgLotteryEntered} (${sessionIdentity?.displayName ?? ""})`;
-              })
-            }
-            onDrawLottery={(publicBeacon) =>
-              void runAction(async () => {
-                const res = await api.drawLottery(selectedEvent.id, publicBeacon);
-                return `${t.msgLotteryDrawn} (seed=${res.revealedSeedHex.slice(0, 16)}...)`;
-              })
-            }
-            onClaimLotteryWin={(entryId) =>
-              void runAction(async () => {
-                const claim = await api.claimLotteryWin(entryId);
-                return `${t.msgLotteryClaimed} (${claim.tickets.length})`;
-              })
-            }
-            onLotteryAuditPassed={() =>
-              setMissions((prev) => ({ ...prev, lotteryAudited: true }))
-            }
-          />
-        )}
-
-        {activeTab === "gate" && selectedEvent && (
-          <GateTab
-            t={t}
-            selectedEvent={selectedEvent}
-            myTickets={myTickets}
-            gateBundle={gateBundle}
-            busy={busy}
-            bypassDelayDemo={bypassDelayDemo}
-            onToggleBypassDelay={setBypassDelayDemo}
-            issuedPass={issuedPass}
-            scannerInputToken={scannerInputToken}
-            onChangeScannerInputToken={setScannerInputToken}
-            offlineResult={offlineResult}
-            onlineGateReceipt={onlineGateReceipt}
-            offlineQueue={offlineQueue}
-            onIssuePass={(ticket) => void handleIssuePass(ticket)}
-            onOfflineVerify={handleOfflineVerify}
-            onQueueOfflineScan={handleQueueOfflineScan}
-            onCommitGateCheckIn={() => void handleCommitGateCheckIn()}
-            onSyncOfflineQueue={() => void handleSyncOfflineQueue()}
-            onNotify={(type, text) => setNotice({ type, text })}
-          />
-        )}
-
-        {activeTab === "telemetry" && telemetry && (
-          <TelemetryTab
-            t={t}
-            telemetry={telemetry}
-            busy={busy}
-            onRunExpireOffers={() =>
-              void runAction(async () => {
-                const r = await api.runExpireOffersJob();
-                return `${t.msgWorkersExpired} (expired=${r.expiredCount}, rematched=${r.rematchedCount})`;
-              })
-            }
-            onRunReleaseSettlements={() =>
-              void runAction(async () => {
-                const r = await api.runReleaseSettlementsJob();
-                return `${t.msgWorkersReleased} (released=${r.releasedCount})`;
-              })
-            }
-          />
-        )}
-      </main>
-    </>
+      )}
+    </div>
   );
 }
