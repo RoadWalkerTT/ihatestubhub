@@ -1,4 +1,9 @@
-import { formatMinorUnits, type PolicyConfig, type RevocationListBundle } from "@ihatestubhub/core";
+import {
+  formatMinorUnits,
+  getCurrencySpec,
+  type PolicyConfig,
+  type RevocationListBundle
+} from "@ihatestubhub/core";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || "/api-proxy";
@@ -33,6 +38,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(data.error ?? `Request failed (${res.status})`);
   }
   return data;
+}
+
+export interface HealthStatus {
+  status: string;
+  service: string;
+  version: string;
+  authMode: string;
+  dbDriver?: "postgres" | "pglite";
+  coordinator: "redis" | "memory";
+  paymentProvider: string;
+  demoSandboxMode?: boolean;
+  presets: string[];
 }
 
 export interface IdentityRecord {
@@ -167,6 +184,14 @@ export interface TelemetryResponse {
 }
 
 export const api = {
+  // --- Live Backend Health & Sandbox Reset ---
+  getHealth: () => request<HealthStatus>("/health"),
+  resetDemoSandbox: () =>
+    request<{ reset: boolean; eventsCount: number; message: string }>("/api/demo/reset", {
+      method: "POST",
+      body: JSON.stringify({})
+    }),
+
   // --- Auth ---
   requestOtp: (email: string) =>
     request<{ challengeId: string; expiresAt: string; devPreviewCode?: string }>(
@@ -219,8 +244,13 @@ export const api = {
     request<{ tickets: TicketRecord[] }>(`/api/lottery/${entryId}/claim`, {
       method: "POST"
     }),
-  listTickets: (eventId: string) =>
-    request<{ tickets: TicketRecord[] }>(`/api/tickets?eventId=${encodeURIComponent(eventId)}`),
+  listTickets: (eventId?: string, ownerIdentityId?: string) => {
+    const params = new URLSearchParams();
+    if (eventId) params.set("eventId", eventId);
+    if (ownerIdentityId) params.set("ownerIdentityId", ownerIdentityId);
+    const qs = params.toString();
+    return request<{ tickets: TicketRecord[] }>(`/api/tickets${qs ? `?${qs}` : ""}`);
+  },
   getExchangeState: (eventId: string) =>
     request<{ listings: ExchangeListingRecord[]; waitlist: WaitlistEntryRecord[] }>(
       `/api/events/${eventId}/exchange`
@@ -337,4 +367,19 @@ export function formatCents(
   locale?: string
 ): string {
   return formatMinorUnits(amountMinorUnits, currency, locale);
+}
+
+export function minorUnitsToMajorString(amountMinorUnits: number, currency = "USD"): string {
+  const spec = getCurrencySpec(currency);
+  if (spec.decimals === 0) return String(amountMinorUnits);
+  return (amountMinorUnits / 10 ** spec.decimals).toFixed(spec.decimals);
+}
+
+export function parseMajorInputToMinorUnits(raw: string, currency = "USD"): number | undefined {
+  const cleaned = raw.replace(/[^0-9.]/g, "").trim();
+  if (!cleaned) return undefined;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  const spec = getCurrencySpec(currency);
+  return Math.round(num * 10 ** spec.decimals);
 }
