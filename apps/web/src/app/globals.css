@@ -1,4 +1,7 @@
 :root {
+  --font-display: "Syne", "Noto Sans TC", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   --paper: #f3ede0;
   --paper-elevated: #fcf9f2;
   --paper-inset: #e8e0cf;
