@@ -1,0 +1,9 @@
+# Global default owner: any pull request requires review from the project maintainer
+* @RoadWalkerTT
+
+# Critical anti-scalping, cryptography, financial ledger, and CI security gates
+/packages/core/ @RoadWalkerTT
+/apps/api/src/adapters/ @RoadWalkerTT
+/apps/api/src/services/ @RoadWalkerTT
+/.github/ @RoadWalkerTT
+/scripts/ @RoadWalkerTT
