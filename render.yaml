@@ -20,9 +20,13 @@ services:
         fromDatabase:
           name: ihatestubhub-db
           property: connectionString
+      - key: NODE_ENV
+        value: production
       - key: PAYMENT_PROVIDER
         value: mock
       - key: SEED_DEMO_DATA
+        value: "true"
+      - key: DEMO_SANDBOX_MODE
         value: "true"
       - key: IDENTITY_PEPPER
         generateValue: true
