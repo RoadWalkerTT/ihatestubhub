@@ -75,10 +75,23 @@ export function verifyStripeWebhookSignature(
 }
 
 export class WebhookService {
+  private readonly webhookSecret: string;
+
   constructor(
     private readonly db: AppDb,
-    private readonly webhookSecret = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_dev_ihatestubhub"
-  ) {}
+    webhookSecret?: string
+  ) {
+    const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    if (!resolved) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("STRIPE_WEBHOOK_SECRET environment variable is required in production.");
+      }
+      // Ephemeral random secret in local dev so forged static defaults can never validate
+      this.webhookSecret = crypto.randomBytes(32).toString("hex");
+    } else {
+      this.webhookSecret = resolved;
+    }
+  }
 
   async handleStripeWebhook(rawBody: string, signatureHeader: string | undefined) {
     if (!verifyStripeWebhookSignature(rawBody, signatureHeader, this.webhookSecret)) {

@@ -40,10 +40,21 @@ export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
     webhookUrl: string;
   }> = [];
 
-  constructor(
-    private readonly signingSecret = process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET ??
-      "fth_ext_dev_secret"
-  ) {}
+  private readonly signingSecret: string;
+
+  constructor(signingSecret?: string) {
+    const resolved = signingSecret ?? process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET?.trim();
+    if (!resolved) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error(
+          "EXTERNAL_ISSUER_WEBHOOK_SECRET environment variable is required in production."
+        );
+      }
+      this.signingSecret = crypto.randomBytes(32).toString("hex");
+    } else {
+      this.signingSecret = resolved;
+    }
+  }
 
   private async dispatch(webhookUrl: string, payload: Record<string, unknown>): Promise<void> {
     const rawBody = JSON.stringify(payload);
