@@ -17,6 +17,7 @@ import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import { WebhookService } from "./services/webhook.service.js";
+import { resetDemoSandbox } from "./seed.js";
 
 export interface AppDependencies {
   db: AppDb;
@@ -25,8 +26,10 @@ export interface AppDependencies {
   externalIssuerAdapter?: ExternalIssuerAdapter;
   distributedLock?: DistributedLock;
   rateLimiter?: RateLimitMiddlewareProvider;
+  dbDriver?: "postgres" | "pglite";
   coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
+  demoSandboxMode?: boolean;
 }
 
 class HttpError extends Error {
@@ -49,7 +52,8 @@ export function createApp(deps: AppDependencies) {
   const gate = new GateService(deps.db);
   const privacy = new PrivacyService(deps.db);
   const analytics = new AnalyticsService(deps.db);
-  const auth = new AuthService(deps.db);
+  const demoSandboxMode = deps.demoSandboxMode ?? process.env.DEMO_SANDBOX_MODE === "true";
+  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode });
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
@@ -117,13 +121,34 @@ export function createApp(deps: AppDependencies) {
       service: "ihatestubhub-api",
       version: "0.4.0",
       authMode: "session-otp-passkey",
+      dbDriver: deps.dbDriver ?? "pglite",
       coordinator: deps.coordinatorDriver ?? "memory",
       paymentProvider: deps.paymentAdapter.providerName,
+      demoSandboxMode,
       presets: Object.keys(POLICY_PRESETS)
     })
   );
 
   app.get("/openapi.json", (c) => c.json(OPENAPI_SPEC));
+
+  // --- Interactive Public Sandbox Reset (ONLY enabled when DEMO_SANDBOX_MODE=true) ---
+  app.use(
+    "/api/demo/*",
+    rateLimiter.middleware({ keyPrefix: "demo", windowMs: 60_000, maxRequests: 12 })
+  );
+  app.post("/api/demo/reset", async (c) => {
+    if (!demoSandboxMode) {
+      throw new HttpError(404, "Demo sandbox reset is disabled outside DEMO_SANDBOX_MODE.");
+    }
+    await resetDemoSandbox(deps.db, { ticketing, exchange });
+    deleteCookie(c, "fth_session", { path: "/" });
+    const seededEvents = await ticketing.listEvents();
+    return c.json({
+      reset: true,
+      eventsCount: seededEvents.length,
+      message: "Sandbox restored to clean 6-country seeded state."
+    });
+  });
 
   function sanitizeIdentity(i: {
     id: string;

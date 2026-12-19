@@ -1,6 +1,22 @@
 import { POLICY_PRESETS } from "@ihatestubhub/core";
+import type { AppDb } from "./db/client.js";
+import { events, identities, ticketAuditEvents } from "./db/schema.js";
 import type { ExchangeService } from "./services/exchange.service.js";
 import type { TicketingService } from "./services/ticketing.service.js";
+
+/**
+ * Clears all sandbox tables (cascading from events & identities) and re-seeds the 6-country dataset.
+ * Only exposed when DEMO_SANDBOX_MODE=true.
+ */
+export async function resetDemoSandbox(
+  db: AppDb,
+  services: { ticketing: TicketingService; exchange: ExchangeService }
+) {
+  await db.delete(ticketAuditEvents);
+  await db.delete(events);
+  await db.delete(identities);
+  await seedDemoData(services);
+}
 
 /**
  * Seeds 6 global multi-country compliance & currency scenarios plus role-separated accounts:
@@ -130,6 +146,27 @@ export async function seedDemoData(services: {
     });
   }
 
+  // Ensure default demo persona (Alice) always holds an active Savannah ticket + Bob waits on Outfield Lawn
+  const bananaTickets = await services.ticketing.listTickets({ eventId: banana.event.id });
+  const aliceHasBananaActive = bananaTickets.some(
+    (t) => t.ownerIdentityId === alice.id && t.status === "ACTIVE"
+  );
+  if (!aliceHasBananaActive && banana.tiers[1]) {
+    await services.ticketing.issuePrimaryOrder({
+      eventId: banana.event.id,
+      tierId: banana.tiers[1].id,
+      identityId: alice.id,
+      quantity: 1
+    });
+    await services.exchange.joinWaitlist({
+      eventId: banana.event.id,
+      tierId: banana.tiers[1].id,
+      identityId: bob.id,
+      requestedQuantity: 1,
+      autoBuy: true
+    });
+  }
+
   // 2. US-NY (USD): Brooklyn Fair-Value Arena Showcase (US 6-State Transfer Compliance)
   const nyc = await services.ticketing.createEvent({
     slug: "nyc-fair-arena-2026",
@@ -146,6 +183,13 @@ export async function seedDemoData(services: {
     tierId: nyc.tiers[0]!.id,
     identityId: alice.id,
     quantity: 2
+  });
+  await services.exchange.joinWaitlist({
+    eventId: nyc.event.id,
+    tierId: nyc.tiers[0]!.id,
+    identityId: carol.id,
+    requestedQuantity: 1,
+    autoBuy: true
   });
 
   // 3. EU-FR (EUR): Paris Accor Arena Electronic Night (France Penal Code Art. 313-6-2 + PSD2 + GDPR)
@@ -179,9 +223,22 @@ export async function seedDemoData(services: {
     ticketId: parisPrimary.tickets[0]!.id,
     sellerIdentityId: bob.id
   });
+  await services.ticketing.issuePrimaryOrder({
+    eventId: paris.event.id,
+    tierId: paris.tiers[1]!.id,
+    identityId: alice.id,
+    quantity: 1
+  });
+  await services.exchange.joinWaitlist({
+    eventId: paris.event.id,
+    tierId: paris.tiers[1]!.id,
+    identityId: dave.id,
+    requestedQuantity: 1,
+    autoBuy: true
+  });
 
   // 4. UK (GBP): London O2 Brixton Fair Gig (UK Face-Value Cap + CMA + UK GDPR)
-  await services.ticketing.createEvent({
+  const london = await services.ticketing.createEvent({
     slug: "london-brixton-fair-gig-2026",
     name: "London Brixton Fair-Value Live",
     venueName: "O2 Academy Brixton",
@@ -194,9 +251,22 @@ export async function seedDemoData(services: {
       { name: "Circle Seated", faceValueCents: 6200, totalCapacity: 8 }
     ]
   });
+  await services.ticketing.issuePrimaryOrder({
+    eventId: london.event.id,
+    tierId: london.tiers[0]!.id,
+    identityId: alice.id,
+    quantity: 1
+  });
+  await services.exchange.joinWaitlist({
+    eventId: london.event.id,
+    tierId: london.tiers[0]!.id,
+    identityId: carol.id,
+    requestedQuantity: 1,
+    autoBuy: true
+  });
 
   // 5. TW (TWD 0-decimal): Taipei Dome Indie Festival (文創法 §10-1 實名制)
-  await services.ticketing.createEvent({
+  const taipei = await services.ticketing.createEvent({
     slug: "taipei-dome-fair-concert-2026",
     name: "Taipei Dome Indie Festival (實名制原價專場)",
     venueName: "Taipei Dome 臺北大巨蛋",
@@ -209,9 +279,22 @@ export async function seedDemoData(services: {
       { name: "看台對號席", faceValueCents: 2800, totalCapacity: 10 }
     ]
   });
+  await services.ticketing.issuePrimaryOrder({
+    eventId: taipei.event.id,
+    tierId: taipei.tiers[0]!.id,
+    identityId: alice.id,
+    quantity: 1
+  });
+  await services.exchange.joinWaitlist({
+    eventId: taipei.event.id,
+    tierId: taipei.tiers[0]!.id,
+    identityId: bob.id,
+    requestedQuantity: 1,
+    autoBuy: true
+  });
 
   // 6. JP (JPY 0-decimal): Tokyo Budokan Live (チケット不正転売禁止法)
-  await services.ticketing.createEvent({
+  const tokyo = await services.ticketing.createEvent({
     slug: "tokyo-budokan-fair-live-2026",
     name: "Tokyo Budokan Fair-Value Concert (日本武道館)",
     venueName: "Nippon Budokan",
@@ -220,5 +303,18 @@ export async function seedDemoData(services: {
     currency: "JPY",
     policyConfig: POLICY_PRESETS.JP_ANTI_SCALP_ACT,
     tiers: [{ name: "アリーナ指定席", faceValueCents: 8800, totalCapacity: 6 }]
+  });
+  await services.ticketing.issuePrimaryOrder({
+    eventId: tokyo.event.id,
+    tierId: tokyo.tiers[0]!.id,
+    identityId: alice.id,
+    quantity: 1
+  });
+  await services.exchange.joinWaitlist({
+    eventId: tokyo.event.id,
+    tierId: tokyo.tiers[0]!.id,
+    identityId: dave.id,
+    requestedQuantity: 1,
+    autoBuy: true
   });
 }
