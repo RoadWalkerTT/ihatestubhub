@@ -1,0 +1,91 @@
+# ihatestubhub（開源反黃牛原價票務與二手交換引擎）
+
+語言版本：[English](./README.md) | **繁體中文 (Traditional Chinese)**
+
+---
+
+## 專案立意（Why This Project Exists）
+
+傳統二級票務平台（如 StubHub、Viagogo、Vivid Seats）的商業模式建立在「放大稀缺性與溢價抽成」之上。當黃牛透過自動化機器人壟斷一級票源，將原價 45 美元的門票炒至 500 美元轉售時，二級平台向買賣雙方抽取高額手續費，而真實粉絲則承擔翻倍票價、假票詐欺與無法入場的風險，主辦方也同時流失了第一方觀眾名單與長期品牌信任。
+
+2025 年，尚未進入 MLB 的美國薩凡納香蕉隊（Savannah Bananas）證明了黃牛問題並非無解。球隊投入資源自建官方閉環二手票務系統，執行四項核心規範（實名驗證、每場限購 5 張、買賣雙方零手續費且稅金由球隊吸收、強制鎖定原購買價轉售）。結果前 5 個月內官方市集售出 **89,000 張二手票**，球迷僅花費 **393 萬美元**（對比傳統二級平台估算之 **1,763 萬美元**），實質替球迷省下 **1,369 萬美元**，並換回高達 **91%** 的實際進場率與完整第一方球迷數據。
+
+多數獨立球團、Livehouse、音樂節與演出主辦方並非不想打擊黃牛，而是缺乏一套**低門檻、可稽核、能直接自架或嵌入的開源基礎設施**。獨立從零開發具備反搶票、防假票、金流合規與高並發鎖定的閉環票務系統，成本動輒數十萬美元。
+
+**`ihatestubhub` 的立意，是將「實名公平分配 + 原價閉環交換 + 可撤銷離線防偽憑證」封裝成 Apache-2.0 開源公共基礎設施，讓任何規模的主辦方都能以最低成本取回票務自主權，從經濟誘因與系統結構上終結黃牛套利。**
+
+### 本專案五大不可妥協原則
+
+1. **原價上限不可突破**：系統於領域層與資料庫層強制鎖定轉售價格不得超過原始實付票面價 100%（`resalePriceCapBps <= 10000`），拒絕任何溢價競價機制。
+2. **平台抽成恆為 0**：系統結構鎖死 `platformProfitCents = 0`。針對金流商不可退還的刷卡手續費，提供三種透明策略由主辦方按場次選擇：主辦方全額吸收（`ORGANIZER_ABSORBS`）、買家實報實銷承擔金流成本（`AT_COST_PASSTHROUGH`）或買賣雙方成本共攤（`SPLIT_AT_COST`）。
+3. **零託管資金池設計**：借鏡 2024 年 9 月 Lyte 因託管現金流斷裂倒閉之教訓，本系統絕不代收託管大額買家預付款。候補自動扣款採用預授權機制（`SetupIntent`）搭配原子化**退款重發（Refund-and-Reissue）**，資金直接進出主辦方商戶帳戶。
+4. **誠實的安全邊界**：單靠前端動態條碼無法根除專業黃牛（如逆向擷取 TOTP 靜態密鑰的 SecureMyPass 攻擊）。本系統採縱深防禦：實名驗證抽籤消除機器人速度優勢、匿名候補消除定向場外交易、延遲揭露憑證摧毀期貨炒作、Ed25519 短效憑證搭配離線撤銷清單（CRL）確保作廢即時生效。
+5. **跨區法規透明合規**：美國 6 州（NY、CO、IL、VA、CT、UT）州法禁止全面封鎖門票轉讓；台灣文創法 §10-1 與歐盟多國則支持嚴格打擊加價轉售。本系統以跨區策略引擎動態驗證合規性，避免主辦方誤觸當地法規。
+
+---
+
+## 與既有方案的結構差異
+
+| 比較面向 | 傳統二級平台（StubHub） | 既有開源系統（`pretix`、`Hi.Events`、`alf.io`） | `ihatestubhub` |
+| :--- | :--- | :--- | :--- |
+| 一級分配機制 | 外部先搶先贏（機器人優勢） | 先搶先贏結帳 + 逾期釋出候補 | Commit-Reveal 可驗證實名抽籤 + 去重複身分驗證 |
+| 二級定價上限 | 無上限溢價抽成 | 需外掛或人工退票處理 | 帳本強制鎖定原價（`<= 100%` 實付票面價） |
+| 金流結算架構 | P2P 分帳（高摩擦賣家 KYC 與稅務申報） | 人工取消退款 | 原子化退款重發（未滿 170 天原卡退款；滿 170 天降級點數或出金介面） |
+| 二級防秒搶機制 | 公開列表先搶先贏 | 無原生防禦 | 匿名 FIFO 候補自動媒合（`SetupIntent` 預授權） |
+| 入場防偽憑證 | 靜態條碼或易遭擷取之前端 TOTP | 靜態 QR / PDF | Open FairPass（延遲揭露 + 短效 Ed25519 + 離線 CRL） |
+| 開源授權條款 | 閉源商業 | AGPLv3 / GPLv3 | **Apache-2.0**（商業主辦方與球團可無阻力整合） |
+
+---
+
+## 核心架構與模組
+
+- `packages/core`（`@ihatestubhub/core`）：跨區法規策略引擎、不可逆票券狀態機、Commit-Reveal 可驗證抽籤演算法、Open FairPass Ed25519 離線驗票 SDK（Node 與瀏覽器共用）。
+- `apps/api`（`@ihatestubhub/api`）：Hono HTTP API、Drizzle PostgreSQL 帳本（支援正式 `node-postgres` 與本機免 Docker 內嵌 `PGlite`）、Stripe / Mock 金流介面、阻擋 VoIP 虛擬門號的去識別化實名介面，以及外部售票系統 Webhook 橋接介面。
+- `apps/web`（`@ihatestubhub/web`）：Next.js App Router 營運控制台，包含原價交換池與加價攔截實測、實名抽籤、即時 QR FairPass 錢包、瀏覽器純離線 Ed25519 驗票閘口與主辦方反黃牛數據儀表板。
+- [docs/research.md](./docs/research.md)：完整產業調研、黃牛繞過威脅模型與金流法規拆解報告。
+- [docs/plans/2026-12-20-fair-ticketing-mvp.md](./docs/plans/2026-12-20-fair-ticketing-mvp.md)：MVP 技術實作規劃書。
+
+---
+
+## 快速啟動（本機免 Docker）
+
+系統需求：Node.js 22+ 與 npm 10+。
+
+```bash
+cp .env.example .env
+npm install
+npm run build
+npm run typecheck
+npm test
+```
+
+啟動後端 API（預設於 `http://localhost:4000`，自動建立 3 組實戰場景：Savannah Banana Ball 零手續費封閉場、臺北大巨蛋台灣實名制專場、紐約 Barclays Center 美國州法轉讓合規場）：
+
+```bash
+npm run dev:api
+```
+
+於另一個終端機啟動前端控制台（預設於 `http://localhost:3000`）：
+
+```bash
+npm run dev:web
+```
+
+使用 Docker Compose 啟動正式組態（PostgreSQL 16 + Redis 7）：
+
+```bash
+docker compose up --build
+```
+
+---
+
+## 參與貢獻與治理規範
+
+- 提交 Pull Request 前請先閱讀 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+- 發現資安、密碼學或防黃牛繞過漏洞，請依 [SECURITY.md](./SECURITY.md) 私密通報。
+- 社群互動準則詳見 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
+- 版本異動紀錄詳見 [CHANGELOG.md](./CHANGELOG.md)。
+
+## 授權條款
+
+本專案採 [Apache License 2.0](./LICENSE) 開源授權，歸屬聲明詳見 [NOTICE](./NOTICE)。

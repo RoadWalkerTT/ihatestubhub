@@ -1,0 +1,823 @@
+import crypto from "node:crypto";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  assertResalePriceAllowed,
+  assertValidTicketTransition,
+  calculateResaleBreakdown,
+  isExchangeWindowOpen,
+  selectSettlementRoute,
+  type IdentityVerificationLevel,
+  type TicketStatus
+} from "@ihatestubhub/core";
+import type { AppDb } from "../db/client.js";
+import {
+  events,
+  exchangeListings,
+  identities,
+  orders,
+  ticketAuditEvents,
+  tickets,
+  ticketTransfers,
+  waitlistEntries
+} from "../db/schema.js";
+import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
+import { meetsVerificationLevel } from "../adapters/identity.js";
+import type { PaymentAdapter } from "../adapters/payment.js";
+
+function uid(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+export interface ExchangeMatchOutcome {
+  matched: boolean;
+  mode?: "AUTO_BUY_SETTLED" | "MANUAL_OFFER_LOCKED";
+  listingId?: string;
+  waitlistEntryId?: string;
+  revokedTicketId?: string;
+  newTicketId?: string;
+  buyerOrderId?: string;
+  settlementRoute?: "NATIVE_REFUND" | "FALLBACK_PAYOUT_OR_CREDIT";
+  settlementRefId?: string;
+  breakdown?: ReturnType<typeof calculateResaleBreakdown>;
+}
+
+export class ExchangeService {
+  constructor(
+    private readonly db: AppDb,
+    private readonly paymentAdapter: PaymentAdapter,
+    private readonly externalIssuerAdapter?: ExternalIssuerAdapter
+  ) {}
+
+  /**
+   * Lists a verified ticket into the official Face-Value Exchange Pool.
+   * Price is strictly derived from immutable ledger `faceValueCents` (optional
+   * requestedPriceCents is validated against anti-scalping cap and rejected if above face value).
+   */
+  async listTicketInPool(input: {
+    ticketId: string;
+    sellerIdentityId: string;
+    requestedPriceCents?: number;
+    now?: Date;
+  }) {
+    const now = input.now ?? new Date();
+    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
+    if (!tkt) throw new Error("Ticket not found.");
+    if (tkt.ownerIdentityId !== input.sellerIdentityId) {
+      throw new Error("Only the current verified ticket owner can return it to the pool.");
+    }
+    assertValidTicketTransition(tkt.status as TicketStatus, "LISTED_IN_POOL");
+
+    const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
+    if (!ev) throw new Error("Event not found.");
+
+    if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) {
+      throw new Error("Official face-value exchange window is currently closed for this event.");
+    }
+
+    const listedPriceCents = input.requestedPriceCents ?? tkt.faceValueCents;
+    assertResalePriceAllowed(tkt.faceValueCents, listedPriceCents, ev.policyConfig);
+
+    const listingId = uid("exl");
+
+    await this.db.transaction(async (tx) => {
+      // Increment credentialVersion immediately so previously issued FairPass tokens become invalid in CRL
+      await tx
+        .update(tickets)
+        .set({
+          status: "LISTED_IN_POOL",
+          credentialVersion: tkt.credentialVersion + 1,
+          updatedAt: now
+        })
+        .where(eq(tickets.id, tkt.id));
+
+      await tx.insert(exchangeListings).values({
+        id: listingId,
+        ticketId: tkt.id,
+        eventId: tkt.eventId,
+        tierId: tkt.tierId,
+        sellerIdentityId: tkt.ownerIdentityId,
+        listedPriceCents,
+        status: "OPEN"
+      });
+
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        ticketId: tkt.id,
+        eventId: tkt.eventId,
+        actorIdentityId: tkt.ownerIdentityId,
+        action: "TICKET_LISTED_IN_FACE_VALUE_POOL",
+        metadata: {
+          listingId,
+          listedPriceCents,
+          originalFaceValueCents: tkt.faceValueCents,
+          credentialVersion: tkt.credentialVersion + 1
+        }
+      });
+    });
+
+    const matchOutcome = await this.tryMatchPool(tkt.eventId, tkt.tierId, now);
+    const [listing] = await this.db
+      .select()
+      .from(exchangeListings)
+      .where(eq(exchangeListings.id, listingId));
+
+    return { listing: listing!, matchOutcome };
+  }
+
+  async withdrawListing(input: { listingId: string; sellerIdentityId: string; now?: Date }) {
+    const now = input.now ?? new Date();
+    const [listing] = await this.db
+      .select()
+      .from(exchangeListings)
+      .where(eq(exchangeListings.id, input.listingId));
+    if (!listing) throw new Error("Exchange listing not found.");
+    if (listing.sellerIdentityId !== input.sellerIdentityId) {
+      throw new Error("Only the seller can withdraw this listing.");
+    }
+    if (listing.status !== "OPEN") {
+      throw new Error(`Listing cannot be withdrawn in status ${listing.status}.`);
+    }
+
+    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, listing.ticketId));
+    if (!tkt) throw new Error("Ticket not found.");
+    assertValidTicketTransition(tkt.status as TicketStatus, "ACTIVE");
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(exchangeListings)
+        .set({ status: "WITHDRAWN" })
+        .where(eq(exchangeListings.id, listing.id));
+
+      await tx
+        .update(tickets)
+        .set({
+          status: "ACTIVE",
+          credentialVersion: tkt.credentialVersion + 1,
+          updatedAt: now
+        })
+        .where(eq(tickets.id, tkt.id));
+
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        ticketId: tkt.id,
+        eventId: tkt.eventId,
+        actorIdentityId: input.sellerIdentityId,
+        action: "LISTING_WITHDRAWN_RECLAIMED",
+        metadata: { listingId: listing.id, newCredentialVersion: tkt.credentialVersion + 1 }
+      });
+    });
+
+    return { withdrawn: true, listingId: listing.id };
+  }
+
+  /**
+   * Registers a verified fan onto the anonymous FIFO waitlist.
+   * When autoBuy=true, creates a zero-escrow SetupIntent so matching triggers instant
+   * atomic Refund-and-Reissue without bots sniping a public listing board.
+   */
+  async joinWaitlist(input: {
+    eventId: string;
+    tierId: string;
+    identityId: string;
+    requestedQuantity?: number;
+    autoBuy?: boolean;
+    now?: Date;
+  }) {
+    const now = input.now ?? new Date();
+    const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
+    if (!ev) throw new Error("Event not found.");
+
+    const [ident] = await this.db
+      .select()
+      .from(identities)
+      .where(eq(identities.id, input.identityId));
+    if (!ident) throw new Error("Identity not found.");
+    if (ident.isBanned) throw new Error("Identity is banned.");
+
+    if (
+      !meetsVerificationLevel(
+        ident.verificationLevel as IdentityVerificationLevel,
+        ev.policyConfig.identityVerificationLevel
+      )
+    ) {
+      throw new Error(
+        `Waitlist requires ${ev.policyConfig.identityVerificationLevel}, identity has ${ident.verificationLevel}.`
+      );
+    }
+
+    const qty = input.requestedQuantity ?? 1;
+    const heldCount = await this.countHeldTickets(input.eventId, input.identityId);
+    if (heldCount + qty > ev.policyConfig.maxTicketsPerIdentity) {
+      throw new Error(
+        `Joining waitlist for ${qty} ticket(s) would exceed limit of ${ev.policyConfig.maxTicketsPerIdentity}.`
+      );
+    }
+
+    // Check if fan already holds an active WAITING slot (e.g. seeded from lottery)
+    const existingWaiting = await this.db
+      .select()
+      .from(waitlistEntries)
+      .where(
+        and(
+          eq(waitlistEntries.eventId, input.eventId),
+          eq(waitlistEntries.tierId, input.tierId),
+          eq(waitlistEntries.identityId, input.identityId),
+          eq(waitlistEntries.status, "WAITING")
+        )
+      );
+
+    if (existingWaiting.length > 0) {
+      const current = existingWaiting[0]!;
+      if (input.autoBuy && !current.autoBuySetupIntentId) {
+        const setup = await this.paymentAdapter.createWaitlistSetupIntent({
+          identityId: input.identityId,
+          eventId: input.eventId
+        });
+        await this.db
+          .update(waitlistEntries)
+          .set({ autoBuySetupIntentId: setup.setupIntentId })
+          .where(eq(waitlistEntries.id, current.id));
+        const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
+        const [upgraded] = await this.db
+          .select()
+          .from(waitlistEntries)
+          .where(eq(waitlistEntries.id, current.id));
+        return { waitlistEntry: upgraded!, matchOutcome };
+      }
+      throw new Error("Identity already holds an active waitlist position for this tier.");
+    }
+
+    let setupIntentId: string | null = null;
+    if (input.autoBuy) {
+      const setup = await this.paymentAdapter.createWaitlistSetupIntent({
+        identityId: input.identityId,
+        eventId: input.eventId
+      });
+      setupIntentId = setup.setupIntentId;
+    }
+
+    const maxPosRes = await this.db
+      .select({ maxPos: sql<number>`coalesce(max(${waitlistEntries.fifoPosition}), 0)::int` })
+      .from(waitlistEntries)
+      .where(and(eq(waitlistEntries.eventId, input.eventId), eq(waitlistEntries.tierId, input.tierId)));
+    const nextPos = (maxPosRes[0]?.maxPos ?? 0) + 1;
+
+    const [entry] = await this.db
+      .insert(waitlistEntries)
+      .values({
+        id: uid("wl"),
+        eventId: input.eventId,
+        tierId: input.tierId,
+        identityId: input.identityId,
+        requestedQuantity: qty,
+        autoBuySetupIntentId: setupIntentId,
+        status: "WAITING",
+        fifoPosition: nextPos
+      })
+      .returning();
+
+    const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
+
+    const [refreshed] = await this.db
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.id, entry!.id));
+
+    return { waitlistEntry: refreshed!, matchOutcome };
+  }
+
+  /**
+   * 4-Phase Atomic Matching Saga (Zero Long-Held Locks, Zero Escrow Risk):
+   * Phase A: Lock oldest OPEN listing + earliest eligible WAITING buyer via FOR UPDATE SKIP LOCKED
+   * Phase B: Execute off-session buyer charge (for Auto-Buy) outside DB lock
+   * Phase C: Atomically revoke old ticket, mint new ticket, record audit trail
+   * Phase D: Route seller settlement (< 170d Native Refund vs >= 170d Store Credit/Payout Fallback)
+   */
+  async tryMatchPool(
+    eventId: string,
+    tierId: string,
+    now = new Date()
+  ): Promise<ExchangeMatchOutcome> {
+    const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
+    if (!ev) return { matched: false };
+
+    // Phase A: Acquire atomic match reservation
+    const reservation = await this.db.transaction(async (tx) => {
+      const openListings = await tx
+        .select()
+        .from(exchangeListings)
+        .where(
+          and(
+            eq(exchangeListings.eventId, eventId),
+            eq(exchangeListings.tierId, tierId),
+            eq(exchangeListings.status, "OPEN")
+          )
+        )
+        .orderBy(asc(exchangeListings.createdAt))
+        .limit(1)
+        .for("update", { skipLocked: true });
+
+      const listing = openListings[0];
+      if (!listing) return null;
+
+      // Pick earliest WAITING entry whose identity is NOT the seller
+      const candidates = await tx
+        .select()
+        .from(waitlistEntries)
+        .where(
+          and(
+            eq(waitlistEntries.eventId, eventId),
+            eq(waitlistEntries.tierId, tierId),
+            eq(waitlistEntries.status, "WAITING")
+          )
+        )
+        .orderBy(asc(waitlistEntries.fifoPosition))
+        .for("update", { skipLocked: true });
+
+      const buyerEntry = candidates.find((c) => c.identityId !== listing.sellerIdentityId);
+      if (!buyerEntry) return null;
+
+      const lockExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+
+      await tx
+        .update(exchangeListings)
+        .set({
+          status: "LOCKED",
+          lockedByWaitlistId: buyerEntry.id,
+          lockExpiresAt
+        })
+        .where(eq(exchangeListings.id, listing.id));
+
+      await tx
+        .update(tickets)
+        .set({ status: "MATCHING_LOCKED", updatedAt: now })
+        .where(eq(tickets.id, listing.ticketId));
+
+      await tx
+        .update(waitlistEntries)
+        .set({ status: "OFFERED" })
+        .where(eq(waitlistEntries.id, buyerEntry.id));
+
+      return { listing, buyerEntry };
+    });
+
+    if (!reservation) return { matched: false };
+
+    const { listing, buyerEntry } = reservation;
+
+    // If buyer did NOT enable Auto-Buy SetupIntent, hold reservation for 15-min manual claim
+    if (!buyerEntry.autoBuySetupIntentId) {
+      return {
+        matched: true,
+        mode: "MANUAL_OFFER_LOCKED",
+        listingId: listing.id,
+        waitlistEntryId: buyerEntry.id
+      };
+    }
+
+    return this.settleLockedExchange({
+      ev,
+      listing,
+      buyerEntry,
+      useOffSessionSetupIntent: true,
+      now
+    });
+  }
+
+  async claimManualWaitlistOffer(input: {
+    waitlistEntryId: string;
+    buyerIdentityId: string;
+    now?: Date;
+  }): Promise<ExchangeMatchOutcome> {
+    const now = input.now ?? new Date();
+    const [buyerEntry] = await this.db
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.id, input.waitlistEntryId));
+    if (!buyerEntry) throw new Error("Waitlist entry not found.");
+    if (buyerEntry.identityId !== input.buyerIdentityId) {
+      throw new Error("Waitlist offer belongs to a different verified identity.");
+    }
+    if (buyerEntry.status !== "OFFERED") {
+      throw new Error(`Waitlist entry is not in OFFERED status (${buyerEntry.status}).`);
+    }
+
+    const [listing] = await this.db
+      .select()
+      .from(exchangeListings)
+      .where(
+        and(
+          eq(exchangeListings.lockedByWaitlistId, buyerEntry.id),
+          eq(exchangeListings.status, "LOCKED")
+        )
+      );
+    if (!listing) throw new Error("No locked exchange listing found for this offer.");
+    if (listing.lockExpiresAt && listing.lockExpiresAt.getTime() < now.getTime()) {
+      throw new Error("Waitlist offer reservation has expired.");
+    }
+
+    const [ev] = await this.db.select().from(events).where(eq(events.id, listing.eventId));
+    if (!ev) throw new Error("Event not found.");
+
+    return this.settleLockedExchange({
+      ev,
+      listing,
+      buyerEntry,
+      useOffSessionSetupIntent: false,
+      now
+    });
+  }
+
+  private async settleLockedExchange(input: {
+    ev: typeof events.$inferSelect;
+    listing: typeof exchangeListings.$inferSelect;
+    buyerEntry: typeof waitlistEntries.$inferSelect;
+    useOffSessionSetupIntent: boolean;
+    now: Date;
+  }): Promise<ExchangeMatchOutcome> {
+    const { ev, listing, buyerEntry, now } = input;
+    const breakdown = calculateResaleBreakdown(
+      listing.listedPriceCents,
+      ev.policyConfig.feeAbsorptionPolicy
+    );
+
+    const buyerOrderId = uid("ord");
+
+    // Phase B: Charge buyer outside DB transaction
+    let buyerCharge;
+    try {
+      buyerCharge =
+        input.useOffSessionSetupIntent && buyerEntry.autoBuySetupIntentId
+          ? await this.paymentAdapter.chargeOffSession({
+              setupIntentId: buyerEntry.autoBuySetupIntentId,
+              amountCents: breakdown.buyerPaysCents,
+              currency: ev.currency,
+              identityId: buyerEntry.identityId,
+              eventId: ev.id,
+              idempotencyKey: `exchange-charge:${listing.id}:${buyerEntry.id}`
+            })
+          : await this.paymentAdapter.createPrimaryCharge({
+              amountCents: breakdown.buyerPaysCents,
+              currency: ev.currency,
+              identityId: buyerEntry.identityId,
+              eventId: ev.id,
+              idempotencyKey: `exchange-manual:${listing.id}:${buyerEntry.id}`
+            });
+    } catch {
+      // Payment failed -> release listing back to pool and expire failed waitlist entry
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(exchangeListings)
+          .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
+          .where(eq(exchangeListings.id, listing.id));
+        await tx
+          .update(tickets)
+          .set({ status: "LISTED_IN_POOL", updatedAt: now })
+          .where(eq(tickets.id, listing.ticketId));
+        await tx
+          .update(waitlistEntries)
+          .set({ status: "EXPIRED" })
+          .where(eq(waitlistEntries.id, buyerEntry.id));
+      });
+      // Immediately attempt next eligible fan in FIFO queue
+      return this.tryMatchPool(ev.id, listing.tierId, now);
+    }
+
+    // Fetch seller ticket & original order to route settlement
+    const [sellerTicket] = await this.db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.id, listing.ticketId));
+    if (!sellerTicket) throw new Error("Seller ticket disappeared during settlement.");
+
+    const [originalOrder] = await this.db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, sellerTicket.orderId));
+    if (!originalOrder) throw new Error("Original order missing for seller ticket.");
+
+    const settlementRoute = selectSettlementRoute(
+      originalOrder.paidAt,
+      now,
+      ev.policyConfig.nativeRefundWindowDays
+    );
+
+    // Phase D-prep: Execute seller settlement (Native Refund < 170d vs Fallback Credit/Payout >= 170d)
+    let settlementRefId: string;
+    if (settlementRoute === "NATIVE_REFUND") {
+      const refund = await this.paymentAdapter.refundOriginalCharge({
+        originalPaymentIntentId: originalOrder.paymentIntentId,
+        amountCents: breakdown.sellerReceivesCents,
+        idempotencyKey: `exchange-refund:${listing.id}`
+      });
+      settlementRefId = refund.refundId;
+    } else {
+      const payout = await this.paymentAdapter.issueFallbackPayout({
+        identityId: sellerTicket.ownerIdentityId,
+        amountCents: breakdown.sellerReceivesCents,
+        currency: ev.currency,
+        reason: "Original order exceeded 170-day native card refund window"
+      });
+      settlementRefId = payout.payoutId;
+    }
+
+    const newTicketId = uid("tkt");
+
+    // Phase C: Atomic Ledger Swap (Revoke Seller Ticket + Mint Buyer Ticket + Update Order/Credit/Audit)
+    await this.db.transaction(async (tx) => {
+      await tx.insert(orders).values({
+        id: buyerOrderId,
+        eventId: ev.id,
+        identityId: buyerEntry.identityId,
+        orderType: "EXCHANGE_REISSUE",
+        subtotalCents: breakdown.faceValueCents,
+        serviceFeeCents: breakdown.buyerServiceFeeCents,
+        totalChargedCents: breakdown.buyerPaysCents,
+        organizerSubsidyCents: breakdown.organizerNetSubsidyCents,
+        paymentProvider: this.paymentAdapter.providerName,
+        paymentIntentId: buyerCharge.paymentIntentId,
+        paidAt: now,
+        status: "PAID"
+      });
+
+      await tx
+        .update(tickets)
+        .set({
+          status: "TRANSFERRED_OUT",
+          credentialVersion: sellerTicket.credentialVersion + 1,
+          updatedAt: now
+        })
+        .where(eq(tickets.id, sellerTicket.id));
+
+      await tx.insert(tickets).values({
+        id: newTicketId,
+        eventId: ev.id,
+        tierId: sellerTicket.tierId,
+        orderId: buyerOrderId,
+        ownerIdentityId: buyerEntry.identityId,
+        seatLabel: sellerTicket.seatLabel,
+        faceValueCents: sellerTicket.faceValueCents,
+        status: "ACTIVE",
+        credentialVersion: 1,
+        transferCount: sellerTicket.transferCount + 1,
+        parentTicketId: sellerTicket.id
+      });
+
+      await tx
+        .update(exchangeListings)
+        .set({
+          status: "SOLD",
+          settlementRoute,
+          settlementRefId
+        })
+        .where(eq(exchangeListings.id, listing.id));
+
+      await tx
+        .update(waitlistEntries)
+        .set({ status: "FULFILLED" })
+        .where(eq(waitlistEntries.id, buyerEntry.id));
+
+      if (settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
+        await tx
+          .update(identities)
+          .set({
+            storeCreditCents: sql`${identities.storeCreditCents} + ${breakdown.sellerReceivesCents}`
+          })
+          .where(eq(identities.id, sellerTicket.ownerIdentityId));
+      }
+
+      await tx.insert(ticketAuditEvents).values([
+        {
+          id: uid("aud"),
+          ticketId: sellerTicket.id,
+          eventId: ev.id,
+          actorIdentityId: sellerTicket.ownerIdentityId,
+          action: "TICKET_REVOKED_EXCHANGE_SOLD",
+          metadata: {
+            listingId: listing.id,
+            reissuedTicketId: newTicketId,
+            settlementRoute,
+            settlementRefId,
+            sellerReceivesCents: breakdown.sellerReceivesCents
+          }
+        },
+        {
+          id: uid("aud"),
+          ticketId: newTicketId,
+          eventId: ev.id,
+          actorIdentityId: buyerEntry.identityId,
+          action: "TICKET_REISSUED_FACE_VALUE",
+          metadata: {
+            parentTicketId: sellerTicket.id,
+            buyerOrderId,
+            faceValueCents: breakdown.faceValueCents,
+            buyerPaysCents: breakdown.buyerPaysCents,
+            organizerNetSubsidyCents: breakdown.organizerNetSubsidyCents
+          }
+        }
+      ]);
+    });
+
+    if (this.externalIssuerAdapter && ev.externalIssuerWebhookUrl) {
+      await this.externalIssuerAdapter.notifyTicketRevoked({
+        webhookUrl: ev.externalIssuerWebhookUrl,
+        eventId: ev.id,
+        revokedTicketId: sellerTicket.id,
+        reason: "EXCHANGE_SOLD"
+      });
+      await this.externalIssuerAdapter.notifyTicketReissued({
+        webhookUrl: ev.externalIssuerWebhookUrl,
+        eventId: ev.id,
+        newTicketId,
+        parentTicketId: sellerTicket.id,
+        newOwnerIdentityId: buyerEntry.identityId
+      });
+    }
+
+    return {
+      matched: true,
+      mode: "AUTO_BUY_SETTLED",
+      listingId: listing.id,
+      waitlistEntryId: buyerEntry.id,
+      revokedTicketId: sellerTicket.id,
+      newTicketId,
+      buyerOrderId,
+      settlementRoute,
+      settlementRefId,
+      breakdown
+    };
+  }
+
+  /**
+   * Controlled direct transfer (ONLY enabled when event policy permits it, e.g. US 6-state compliance).
+   * Enforces maxTransferHops and exact recipient email match within the configured claim window.
+   */
+  async initiateControlledTransfer(input: {
+    ticketId: string;
+    fromIdentityId: string;
+    toEmail: string;
+    now?: Date;
+  }) {
+    const now = input.now ?? new Date();
+    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
+    if (!tkt) throw new Error("Ticket not found.");
+    if (tkt.ownerIdentityId !== input.fromIdentityId) {
+      throw new Error("Only the current ticket owner can initiate a transfer.");
+    }
+    assertValidTicketTransition(tkt.status as TicketStatus, "TRANSFER_PENDING");
+
+    const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
+    if (!ev) throw new Error("Event not found.");
+
+    if (ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED") {
+      throw new Error(
+        `Direct peer transfer is disabled by event policy (${ev.policyConfig.transferMode}). Use the official Face-Value Exchange Pool instead.`
+      );
+    }
+
+    if (tkt.transferCount >= ev.policyConfig.maxTransferHops) {
+      throw new Error(
+        `Maximum transfer hops (${ev.policyConfig.maxTransferHops}) reached for this ticket.`
+      );
+    }
+
+    const expiresAt = new Date(
+      now.getTime() + ev.policyConfig.transferClaimWindowHours * 60 * 60 * 1000
+    );
+    const transferId = uid("xfr");
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(tickets)
+        .set({
+          status: "TRANSFER_PENDING",
+          credentialVersion: tkt.credentialVersion + 1,
+          updatedAt: now
+        })
+        .where(eq(tickets.id, tkt.id));
+
+      await tx.insert(ticketTransfers).values({
+        id: transferId,
+        ticketId: tkt.id,
+        fromIdentityId: input.fromIdentityId,
+        toEmail: input.toEmail.trim().toLowerCase(),
+        status: "PENDING",
+        expiresAt
+      });
+    });
+
+    const [transfer] = await this.db
+      .select()
+      .from(ticketTransfers)
+      .where(eq(ticketTransfers.id, transferId));
+
+    return transfer!;
+  }
+
+  async acceptControlledTransfer(input: {
+    transferId: string;
+    recipientIdentityId: string;
+    now?: Date;
+  }) {
+    const now = input.now ?? new Date();
+    const [xfr] = await this.db
+      .select()
+      .from(ticketTransfers)
+      .where(eq(ticketTransfers.id, input.transferId));
+    if (!xfr || xfr.status !== "PENDING") {
+      throw new Error("Pending transfer not found.");
+    }
+    if (xfr.expiresAt.getTime() < now.getTime()) {
+      throw new Error("Transfer claim window has expired.");
+    }
+
+    const [recipient] = await this.db
+      .select()
+      .from(identities)
+      .where(eq(identities.id, input.recipientIdentityId));
+    if (!recipient) throw new Error("Recipient identity not found.");
+    if (recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
+      throw new Error(
+        "Matching email rule violation: recipient account email must exactly match the transfer email."
+      );
+    }
+
+    const [oldTicket] = await this.db.select().from(tickets).where(eq(tickets.id, xfr.ticketId));
+    if (!oldTicket) throw new Error("Ticket not found.");
+
+    const newTicketId = uid("tkt");
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(ticketTransfers)
+        .set({ status: "ACCEPTED" })
+        .where(eq(ticketTransfers.id, xfr.id));
+
+      await tx
+        .update(tickets)
+        .set({
+          status: "TRANSFERRED_OUT",
+          credentialVersion: oldTicket.credentialVersion + 1,
+          updatedAt: now
+        })
+        .where(eq(tickets.id, oldTicket.id));
+
+      await tx.insert(tickets).values({
+        id: newTicketId,
+        eventId: oldTicket.eventId,
+        tierId: oldTicket.tierId,
+        orderId: oldTicket.orderId,
+        ownerIdentityId: recipient.id,
+        seatLabel: oldTicket.seatLabel,
+        faceValueCents: oldTicket.faceValueCents,
+        status: "ACTIVE",
+        credentialVersion: 1,
+        transferCount: oldTicket.transferCount + 1,
+        parentTicketId: oldTicket.id
+      });
+
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        ticketId: newTicketId,
+        eventId: oldTicket.eventId,
+        actorIdentityId: recipient.id,
+        action: "TICKET_DIRECT_TRANSFER_ACCEPTED",
+        metadata: {
+          transferId: xfr.id,
+          revokedParentTicketId: oldTicket.id
+        }
+      });
+    });
+
+    const [newTicket] = await this.db.select().from(tickets).where(eq(tickets.id, newTicketId));
+    return { revokedTicketId: oldTicket.id, newTicket: newTicket! };
+  }
+
+  async listPoolState(eventId: string) {
+    const listings = await this.db
+      .select()
+      .from(exchangeListings)
+      .where(eq(exchangeListings.eventId, eventId))
+      .orderBy(desc(exchangeListings.createdAt));
+    const waitlist = await this.db
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.eventId, eventId))
+      .orderBy(asc(waitlistEntries.fifoPosition));
+
+    return { listings, waitlist };
+  }
+
+  private async countHeldTickets(eventId: string, identityId: string): Promise<number> {
+    const res = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tickets)
+      .where(
+        and(
+          eq(tickets.eventId, eventId),
+          eq(tickets.ownerIdentityId, identityId),
+          inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "TRANSFER_PENDING"])
+        )
+      );
+    return res[0]?.count ?? 0;
+  }
+}

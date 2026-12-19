@@ -1,0 +1,143 @@
+export const SCHEMA_DDL = `
+CREATE TABLE IF NOT EXISTS identities (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  phone_hash TEXT NOT NULL UNIQUE,
+  identity_dedup_hash TEXT NOT NULL UNIQUE,
+  verification_level TEXT NOT NULL,
+  passkey_registered BOOLEAN NOT NULL DEFAULT FALSE,
+  store_credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (store_credit_cents >= 0),
+  risk_score INTEGER NOT NULL DEFAULT 0,
+  is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  venue_name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  starts_at TIMESTAMPTZ NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  policy_config JSONB NOT NULL,
+  ed25519_public_key_hex TEXT NOT NULL,
+  ed25519_private_key_hex TEXT NOT NULL,
+  lottery_commitment_hash TEXT NOT NULL,
+  lottery_secret_seed_hex TEXT NOT NULL,
+  lottery_status TEXT NOT NULL DEFAULT 'OPEN',
+  lottery_beacon TEXT,
+  external_issuer_webhook_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ticket_tiers (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  face_value_cents INTEGER NOT NULL CHECK (face_value_cents >= 0),
+  total_capacity INTEGER NOT NULL CHECK (total_capacity >= 0),
+  allocated_count INTEGER NOT NULL DEFAULT 0 CHECK (allocated_count >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS lottery_entries (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  requested_quantity INTEGER NOT NULL CHECK (requested_quantity > 0),
+  allocated_quantity INTEGER NOT NULL DEFAULT 0 CHECK (allocated_quantity >= 0),
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (event_id, identity_id)
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  order_type TEXT NOT NULL,
+  subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+  service_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (service_fee_cents >= 0),
+  total_charged_cents INTEGER NOT NULL CHECK (total_charged_cents >= 0),
+  organizer_subsidy_cents INTEGER NOT NULL DEFAULT 0 CHECK (organizer_subsidy_cents >= 0),
+  payment_provider TEXT NOT NULL,
+  payment_intent_id TEXT NOT NULL,
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status TEXT NOT NULL DEFAULT 'PAID'
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  owner_identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  seat_label TEXT NOT NULL,
+  face_value_cents INTEGER NOT NULL CHECK (face_value_cents >= 0),
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  credential_version INTEGER NOT NULL DEFAULT 1,
+  transfer_count INTEGER NOT NULL DEFAULT 0,
+  parent_ticket_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS exchange_listings (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL UNIQUE REFERENCES tickets(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  seller_identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  listed_price_cents INTEGER NOT NULL CHECK (listed_price_cents > 0),
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  locked_by_waitlist_id TEXT,
+  lock_expires_at TIMESTAMPTZ,
+  settlement_route TEXT,
+  settlement_ref_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  requested_quantity INTEGER NOT NULL DEFAULT 1 CHECK (requested_quantity > 0),
+  auto_buy_setup_intent_id TEXT,
+  status TEXT NOT NULL DEFAULT 'WAITING',
+  fifo_position INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ticket_transfers (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  from_identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  to_email TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS gate_checkins (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL UNIQUE REFERENCES tickets(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  gate_id TEXT NOT NULL,
+  owner_hash TEXT NOT NULL,
+  receipt_signature_hex TEXT NOT NULL,
+  checked_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ticket_audit_events (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT,
+  event_id TEXT NOT NULL,
+  actor_identity_id TEXT,
+  action TEXT NOT NULL,
+  metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
