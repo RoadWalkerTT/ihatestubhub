@@ -14,6 +14,7 @@ import { AnalyticsService } from "./services/analytics.service.js";
 import { AuthService, type UserRole } from "./services/auth.service.js";
 import { ExchangeService } from "./services/exchange.service.js";
 import { GateService } from "./services/gate.service.js";
+import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import { WebhookService } from "./services/webhook.service.js";
 
@@ -46,6 +47,7 @@ export function createApp(deps: AppDependencies) {
     deps.distributedLock
   );
   const gate = new GateService(deps.db);
+  const privacy = new PrivacyService(deps.db);
   const analytics = new AnalyticsService(deps.db);
   const auth = new AuthService(deps.db);
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
@@ -113,7 +115,7 @@ export function createApp(deps: AppDependencies) {
     c.json({
       status: "ok",
       service: "ihatestubhub-api",
-      version: "0.3.0",
+      version: "0.4.0",
       authMode: "session-otp-passkey",
       coordinator: deps.coordinatorDriver ?? "memory",
       paymentProvider: deps.paymentAdapter.providerName,
@@ -499,11 +501,19 @@ export function createApp(deps: AppDependencies) {
     return c.json(result);
   });
 
+  // --- GDPR Article 17 Privacy & Right-to-Erasure ---
+  app.post("/api/privacy/gdpr-erase", async (c) => {
+    const actor = await requireAuth(c);
+    const result = await privacy.eraseIdentityGdpr({ identityId: actor.id });
+    deleteCookie(c, "fth_session", { path: "/" });
+    return c.json(result);
+  });
+
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
     return c.json(telemetry);
   });
 
-  return { app, services: { ticketing, exchange, gate, analytics, auth, webhooks } };
+  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks } };
 }

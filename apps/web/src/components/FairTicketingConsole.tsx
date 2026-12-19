@@ -22,6 +22,7 @@ import {
   type TransferRecord,
   type WaitlistEntryRecord
 } from "@/lib/api";
+import { LOCALES, type LocaleKey } from "@/lib/i18n";
 
 type TabKey = "exchange" | "lottery" | "gate" | "telemetry";
 
@@ -33,6 +34,8 @@ interface QueuedOfflineScan {
 }
 
 export function FairTicketingConsole() {
+  const [locale, setLocale] = useState<LocaleKey>("en");
+  const t = LOCALES[locale];
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
   const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
   const [selectedEmailToAuth, setSelectedEmailToAuth] = useState<string>("");
@@ -400,7 +403,10 @@ export function FairTicketingConsole() {
     selectedEvent && sampleTier
       ? calculateResaleBreakdown(
           sampleTier.faceValueCents,
-          selectedEvent.policyConfig.feeAbsorptionPolicy
+          selectedEvent.policyConfig.feeAbsorptionPolicy,
+          undefined,
+          undefined,
+          selectedEvent.currency
         )
       : null;
 
@@ -409,18 +415,32 @@ export function FairTicketingConsole() {
       {/* Masthead */}
       <header className="masthead">
         <div>
-          <span className="brand-kicker">APACHE-2.0 OPEN SOURCE // v0.2 HARDENED AUTH &amp; RBAC</span>
+          <div className="row-gap" style={{ marginBottom: 10 }}>
+            <span className="brand-kicker" style={{ marginBottom: 0 }}>
+              APACHE-2.0 // GLOBAL MULTI-COUNTRY v0.4 (US · EU · UK · TW · JP)
+            </span>
+            <div className="row-gap" role="group" aria-label="Language switcher">
+              {(Object.keys(LOCALES) as LocaleKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`badge ${locale === key ? "marigold" : ""}`}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setLocale(key)}
+                >
+                  {LOCALES[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
           <h1 className="display brand-title">IHATESTUBHUB</h1>
-          <p className="brand-sub">
-            閉環式開源反黃牛原價票務引擎：OTP/Passkey 權限隔離、實名抽籤、零託管 Refund-and-Reissue
-            原價交換池、跨區法規策略引擎與 Open FairPass Ed25519 離線驗票。
-          </p>
+          <p className="brand-sub">{t.subtitle}</p>
         </div>
 
         <div className="identity-box">
           <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
             <span className="label-xs" style={{ marginBottom: 0 }}>
-              已驗證 Session 身分 (OTP Authenticated)
+              {t.actingIdentity}
             </span>
             {sessionIdentity && (
               <span
@@ -455,13 +475,45 @@ export function FairTicketingConsole() {
               type="button"
               onClick={() => setShowRegisterFan((v) => !v)}
             >
-              {showRegisterFan ? "關閉" : "+ 註冊實名"}
+              {showRegisterFan ? t.closeBtn : t.registerBtn}
             </button>
           </div>
           {sessionIdentity && (
-            <div className="mono" style={{ fontSize: 11, marginTop: 8, color: "var(--ink-muted)" }}>
-              EMAIL: {sessionIdentity.email} | KYC: {sessionIdentity.verificationLevel} | CREDIT:{" "}
-              {formatCents(sessionIdentity.storeCreditCents)}
+            <div
+              className="mono row-gap"
+              style={{
+                fontSize: 11,
+                marginTop: 8,
+                color: "var(--ink-muted)",
+                justifyContent: "space-between"
+              }}
+            >
+              <span>
+                EMAIL: {sessionIdentity.email} | KYC: {sessionIdentity.verificationLevel} | CREDIT:{" "}
+                {formatCents(
+                  sessionIdentity.storeCreditCents,
+                  selectedEvent?.currency ?? "USD",
+                  t.intlLocale
+                )}
+              </span>
+              {selectedEvent?.policyConfig.gdprErasureEnabled && sessionIdentity.role === "FAN" && (
+                <button
+                  type="button"
+                  className="badge crimson"
+                  style={{ cursor: "pointer" }}
+                  disabled={busy}
+                  onClick={() =>
+                    runAction(async () => {
+                      const res = await api.gdprEraseMe();
+                      setSessionToken(null);
+                      setSessionIdentity(null);
+                      return `${res.legalBasis}`;
+                    })
+                  }
+                >
+                  {t.gdprEraseBtn}
+                </button>
+              )}
             </div>
           )}
 
@@ -533,27 +585,35 @@ export function FairTicketingConsole() {
             >
               <div className="badge-row">
                 <span className="badge marigold">{ev.policyConfig.jurisdictionCode}</span>
-                <span className="badge">{ev.policyConfig.transferMode}</span>
+                <span className="badge">{ev.currency}</span>
+                {ev.policyConfig.gdprErasureEnabled && <span className="badge emerald">GDPR + SCA</span>}
                 <span className={`badge ${ev.lotteryStatus === "DRAWN" ? "emerald" : ""}`}>
-                  LOTTERY: {ev.lotteryStatus}
+                  {ev.lotteryStatus}
                 </span>
               </div>
-              <div className="display" style={{ fontSize: 17, fontWeight: 700 }}>
+              <div className="display" style={{ fontSize: 16, fontWeight: 700 }}>
                 {ev.name}
               </div>
               <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
                 {ev.venueName} ({ev.city})
               </div>
               <div className="mono" style={{ fontSize: 12, marginTop: 10 }}>
-                原價 {formatCents(lowestPrice, ev.currency)} 起{" "}
+                {t.faceValueFrom} {formatCents(lowestPrice, ev.currency, t.intlLocale)}{" "}
                 <span style={{ textDecoration: "line-through", color: "var(--crimson)" }}>
-                  黃牛估價 {formatCents(scalperEst, ev.currency)}
+                  {t.scalperEst} {formatCents(scalperEst, ev.currency, t.intlLocale)}
                 </span>
               </div>
             </button>
           );
         })}
       </section>
+
+      {selectedEvent?.policyConfig.mandatoryAntiScalpNotice && (
+        <div className="receipt-box" style={{ marginBottom: 18 }}>
+          <strong>[{selectedEvent.policyConfig.jurisdictionCode} STATUTORY NOTICE]</strong>{" "}
+          {selectedEvent.policyConfig.mandatoryAntiScalpNotice}
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <nav className="tabs">
@@ -562,28 +622,28 @@ export function FairTicketingConsole() {
           className={`tab-btn ${activeTab === "exchange" ? "active" : ""}`}
           onClick={() => setActiveTab("exchange")}
         >
-          01 / 原價交換池與轉讓 (Exchange)
+          {t.tabExchange}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === "lottery" ? "active" : ""}`}
           onClick={() => setActiveTab("lottery")}
         >
-          02 / 實名驗證抽籤 (Lottery)
+          {t.tabLottery}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === "gate" ? "active" : ""}`}
           onClick={() => setActiveTab("gate")}
         >
-          03 / FairPass 與離線驗票 (Gate)
+          {t.tabGate}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === "telemetry" ? "active" : ""}`}
           onClick={() => setActiveTab("telemetry")}
         >
-          04 / 反黃牛數據與運維 (Telemetry)
+          {t.tabTelemetry}
         </button>
       </nav>
 
@@ -591,10 +651,8 @@ export function FairTicketingConsole() {
       {activeTab === "exchange" && selectedEvent && (
         <div className="grid-2">
           <div className="panel">
-            <h2 className="panel-title">我的票券與原價退回交換池</h2>
-            <p className="panel-desc">
-              後端強制以 Session 驗證所有權，且鎖定轉售價格不得高於原始實付票面價。
-            </p>
+            <h2 className="panel-title">{t.myTicketsTitle}</h2>
+            <p className="panel-desc">{t.myTicketsDesc}</p>
 
             {/* Incoming Pending Controlled Transfers */}
             {incomingTransfers.length > 0 && (
@@ -787,10 +845,8 @@ export function FairTicketingConsole() {
 
           <div className="stack-sm">
             <div className="panel">
-              <h2 className="panel-title">匿名 FIFO 候補與自動扣款 (Zero-Escrow)</h2>
-              <p className="panel-desc">
-                退回的票券不進入公開搶購頁，杜絕機器人秒搶。啟用 Auto-Buy 預授權（<code>SetupIntent</code>）不託管任何預付款項，有票釋出即毫秒級原價成交。
-              </p>
+              <h2 className="panel-title">{t.waitlistTitle}</h2>
+              <p className="panel-desc">{t.waitlistDesc}</p>
 
               <div className="stack-sm">
                 <select
@@ -838,31 +894,51 @@ export function FairTicketingConsole() {
               {sampleBreakdown && (
                 <div className="receipt-box" style={{ marginTop: 16 }}>
                   <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                    原價交易明細試算 ({selectedEvent.policyConfig.feeAbsorptionPolicy})
+                    {t.breakdownTitle} ({selectedEvent.policyConfig.feeAbsorptionPolicy})
                   </div>
                   <div className="receipt-line">
-                    <span>原始票面價 (Face Value)</span>
-                    <span>{formatCents(sampleBreakdown.faceValueCents, selectedEvent.currency)}</span>
-                  </div>
-                  <div className="receipt-line">
-                    <span>買家實付總額</span>
-                    <span>{formatCents(sampleBreakdown.buyerPaysCents, selectedEvent.currency)}</span>
-                  </div>
-                  <div className="receipt-line">
-                    <span>賣家原卡退款實收</span>
+                    <span>{t.faceValueLine}</span>
                     <span>
-                      {formatCents(sampleBreakdown.sellerReceivesCents, selectedEvent.currency)}
+                      {formatCents(
+                        sampleBreakdown.faceValueCents,
+                        selectedEvent.currency,
+                        t.intlLocale
+                      )}
                     </span>
                   </div>
                   <div className="receipt-line">
-                    <span>主辦方吸收金流成本 (雙邊)</span>
+                    <span>{t.buyerPaysLine}</span>
                     <span>
-                      {formatCents(sampleBreakdown.organizerNetSubsidyCents, selectedEvent.currency)}
+                      {formatCents(
+                        sampleBreakdown.buyerPaysCents,
+                        selectedEvent.currency,
+                        t.intlLocale
+                      )}
+                    </span>
+                  </div>
+                  <div className="receipt-line">
+                    <span>{t.sellerReceivesLine}</span>
+                    <span>
+                      {formatCents(
+                        sampleBreakdown.sellerReceivesCents,
+                        selectedEvent.currency,
+                        t.intlLocale
+                      )}
+                    </span>
+                  </div>
+                  <div className="receipt-line">
+                    <span>{t.organizerSubsidyLine}</span>
+                    <span>
+                      {formatCents(
+                        sampleBreakdown.organizerNetSubsidyCents,
+                        selectedEvent.currency,
+                        t.intlLocale
+                      )}
                     </span>
                   </div>
                   <div className="receipt-line" style={{ fontWeight: 700, color: "var(--emerald)" }}>
-                    <span>平台抽成利潤 (Platform Profit)</span>
-                    <span>USD 0.00</span>
+                    <span>{t.platformProfitLine}</span>
+                    <span>{formatCents(0, selectedEvent.currency, t.intlLocale)}</span>
                   </div>
                 </div>
               )}
@@ -1253,25 +1329,34 @@ export function FairTicketingConsole() {
         <div>
           <div className="stat-grid">
             <div className="stat-card">
-              <span className="label-xs">為粉絲節省預估黃牛溢價</span>
+              <span className="label-xs">{t.statFanSavings}</span>
               <div className="stat-value emerald">
-                {formatCents(telemetry.metrics.estimatedFanSavingsCents, telemetry.currency)}
+                {formatCents(
+                  telemetry.metrics.estimatedFanSavingsCents,
+                  telemetry.currency,
+                  t.intlLocale
+                )}
               </div>
             </div>
             <div className="stat-card">
-              <span className="label-xs">原價二手交換成交張數</span>
+              <span className="label-xs">{t.statResales}</span>
               <div className="stat-value">{telemetry.metrics.faceValueResalesCompleted}</div>
             </div>
             <div className="stat-card">
-              <span className="label-xs">主辦方吸收金流補貼成本</span>
+              <span className="label-xs">{t.statSubsidy}</span>
               <div className="stat-value">
-                {formatCents(telemetry.metrics.organizerNetSubsidyCents, telemetry.currency)}
+                {formatCents(
+                  telemetry.metrics.organizerNetSubsidyCents,
+                  telemetry.currency,
+                  t.intlLocale
+                )}
               </div>
             </div>
             <div className="stat-card">
-              <span className="label-xs">實際驗票進場率 / 平台抽成</span>
+              <span className="label-xs">{t.statAttendanceProfit}</span>
               <div className="stat-value">
-                {telemetry.metrics.attendanceRatePct}% / $0
+                {telemetry.metrics.attendanceRatePct}% /{" "}
+                {formatCents(0, telemetry.currency, t.intlLocale)}
               </div>
             </div>
           </div>

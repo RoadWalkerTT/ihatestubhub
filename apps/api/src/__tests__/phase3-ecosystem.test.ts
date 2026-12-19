@@ -39,7 +39,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
     });
 
     const primary = await tappay.createPrimaryCharge({
-      amountCents: 360000, // TWD 3,600
+      amountCents: 3600, // TWD 3,600 (0-decimal ISO-4217 currency)
       currency: "TWD",
       identityId: "ident_tw_1",
       eventId: "evt_taipei",
@@ -58,7 +58,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
 
     const reissue = await tappay.chargeOffSession({
       setupIntentId: setup.setupIntentId,
-      amountCents: 360000,
+      amountCents: 3600,
       currency: "TWD",
       identityId: "ident_tw_2",
       eventId: "evt_taipei",
@@ -69,7 +69,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
 
     const refund = await tappay.refundOriginalCharge({
       originalPaymentIntentId: primary.paymentIntentId,
-      amountCents: 360000,
+      amountCents: 3600,
       idempotencyKey: "ref_tw_001"
     });
     expect(refund.refundId).toBe("REF202612200001");
@@ -136,10 +136,10 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
     };
 
     expect(spec.openapi).toBe("3.1.0");
-    expect(spec.info.version).toBe("0.3.0");
+    expect(spec.info.version).toBe("0.4.0");
     expect(spec.info.license.name).toBe("Apache-2.0");
     expect(Object.keys(spec.paths)).toContain("/api/exchange/listings");
     expect(Object.keys(spec.paths)).toContain("/webhooks/stripe");
-    expect(Object.keys(spec.paths)).toContain("/api/events/{eventId}/gate/sync-batch");
+    expect(Object.keys(spec.paths)).toContain("/api/privacy/gdpr-erase");
   });
 });

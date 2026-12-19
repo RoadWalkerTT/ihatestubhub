@@ -1,4 +1,4 @@
-import type { PolicyConfig, RevocationListBundle } from "@ihatestubhub/core";
+import { formatMinorUnits, type PolicyConfig, type RevocationListBundle } from "@ihatestubhub/core";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || "/api-proxy";
@@ -311,6 +311,13 @@ export const api = {
       body: JSON.stringify({ scans })
     }),
 
+  // --- Privacy (EU/UK GDPR Art. 17) ---
+  gdprEraseMe: () =>
+    request<{ erased: boolean; identityId: string; legalBasis: string }>(
+      "/api/privacy/gdpr-erase",
+      { method: "POST" }
+    ),
+
   // --- Admin Maintenance & Telemetry ---
   runExpireOffersJob: () =>
     request<{ expiredCount: number; rematchedCount: number }>("/api/admin/jobs/expire-offers", {
@@ -324,7 +331,10 @@ export const api = {
     request<TelemetryResponse>(`/api/events/${eventId}/telemetry`)
 };
 
-export function formatCents(cents: number, currency = "USD"): string {
-  const value = (cents / 100).toFixed(2);
-  return `${currency} ${value}`;
+export function formatCents(
+  amountMinorUnits: number,
+  currency = "USD",
+  locale?: string
+): string {
+  return formatMinorUnits(amountMinorUnits, currency, locale);
 }

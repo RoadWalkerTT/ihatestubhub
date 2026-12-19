@@ -27,6 +27,19 @@
 4. **誠實的安全邊界**：單靠前端動態條碼無法根除專業黃牛（如逆向擷取 TOTP 靜態密鑰的 SecureMyPass 攻擊）。本系統採縱深防禦：實名驗證抽籤消除機器人速度優勢、匿名候補消除定向場外交易、延遲揭露憑證摧毀期貨炒作、Ed25519 短效憑證搭配離線撤銷清單（CRL）確保作廢即時生效。
 5. **跨區法規透明合規**：美國 6 州（NY、CO、IL、VA、CT、UT）州法禁止全面封鎖門票轉讓；台灣文創法 §10-1 與歐盟多國則支持嚴格打擊加價轉售。本系統以跨區策略引擎動態驗證合規性，避免主辦方誤觸當地法規。
 
+## 跨國法規、幣別與金流支援矩陣
+
+| 國家 / 地區 | 內建策略範本 | 幣別精度 | 支援金流介面 | 法規強制校驗項目 |
+| :--- | :--- | :--- | :--- | :--- |
+| **美國（封閉場次）** | `STRICT_FACE_VALUE`（`US-GA`） | `USD`（2 位小數） | Stripe | FTC 16 C.F.R. Part 464 全包透明標價、原價 100% 上限 |
+| **美國（6 強制轉讓州）** | `US_TRANSFER_COMPLIANT`（`US-NY`、`CO`、`IL`、`VA`、`CT`、`UT`） | `USD`（2 位小數） | Stripe | 保障法定轉讓權 + FTC 全包透明標價 |
+| **歐盟（法、德、義、愛爾蘭）** | `EU_FRANCE_STRICT`、`EU_GERMANY_FAIR`、`EU_ITALY_NOMINATIVO`、`EU_IRELAND_STRICT` | `EUR`（2 位小數） | Adyen（PSD2 SCA）/ Stripe | 法國刑法 313-6-2、愛爾蘭 2021 法案、義大利 AGCOM 實名制、PSD2 強驗證、GDPR 第 17 條抹除 |
+| **英國** | `UK_FACE_VALUE_CAP`（`UK`） | `GBP`（2 位小數） | Adyen / Stripe | 英國原價上限規範、全包標價、UK GDPR 第 17 條抹除 |
+| **台灣** | `TW_REAL_NAME_STRICT`（`TW`） | `TWD`（0 位小數） | TapPay / Stripe | 文化創意產業發展法 §10-1 實名制防黃牛 |
+| **日本** | `JP_ANTI_SCALP_ACT`（`JP`） | `JPY`（0 位小數） | Stripe / Adyen | 特定興行入場券禁止不正轉賣法強制票面警語 |
+
+介面內建 **5 語系即時切換**（`EN`、`繁中`、`FR`、`DE`、`日本語`），並支援原生 `Intl.NumberFormat` 多幣別格式顯示。
+
 ---
 
 ## 實機介面展示（Live Product Showcase）

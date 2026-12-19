@@ -385,7 +385,7 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     const eventsRes = await app.request("/api/events");
     expect(eventsRes.status).toBe(200);
     const eventsJson = (await eventsRes.json()) as { events: Array<{ id: string; slug: string }> };
-    expect(eventsJson.events).toHaveLength(3);
+    expect(eventsJson.events).toHaveLength(6);
 
     const bananaEvent = eventsJson.events.find((e) => e.slug === "banana-ball-savannah-2026");
     expect(bananaEvent).toBeDefined();

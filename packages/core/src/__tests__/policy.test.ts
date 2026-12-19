@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   assertResalePriceAllowed,
   calculateResaleBreakdown,
+  formatMinorUnits,
   POLICY_PRESETS,
   selectSettlementRoute,
   validatePolicyForJurisdiction
 } from "../index.js";
 
-describe("Policy Engine & Jurisdiction Compliance", () => {
+describe("Policy Engine, Multi-Currency, & Global Jurisdiction Compliance", () => {
   it("flags illegal non-transferability in US mandatory transfer states (NY, CO, IL, VA, CT, UT)", () => {
     const illegalNy = validatePolicyForJurisdiction({
       ...POLICY_PRESETS.STRICT_FACE_VALUE,
@@ -22,9 +23,44 @@ describe("Policy Engine & Jurisdiction Compliance", () => {
     expect(legalNy.errors).toHaveLength(0);
   });
 
-  it("permits strict closed-loop exchange in US-GA and TW", () => {
-    expect(validatePolicyForJurisdiction(POLICY_PRESETS.STRICT_FACE_VALUE).compliant).toBe(true);
-    expect(validatePolicyForJurisdiction(POLICY_PRESETS.TW_REAL_NAME_STRICT).compliant).toBe(true);
+  it("enforces US FTC All-In Pricing, EU/UK GDPR+SCA, and Japan statutory notice rules", () => {
+    // US FTC 16 C.F.R. Part 464 violation
+    const badUs = validatePolicyForJurisdiction({
+      ...POLICY_PRESETS.STRICT_FACE_VALUE,
+      requireAllInUpfrontPricing: false
+    });
+    expect(badUs.compliant).toBe(false);
+    expect(badUs.errors[0]).toContain("FTC");
+
+    // EU/UK GDPR + PSD2 SCA violation
+    const badEu = validatePolicyForJurisdiction({
+      ...POLICY_PRESETS.EU_FRANCE_STRICT,
+      gdprErasureEnabled: false,
+      requireStrongCustomerAuth: false
+    });
+    expect(badEu.compliant).toBe(false);
+    expect(badEu.errors).toHaveLength(2);
+
+    // Japan Ticket Resale Prohibition Act missing notice violation
+    const badJp = validatePolicyForJurisdiction({
+      ...POLICY_PRESETS.JP_ANTI_SCALP_ACT,
+      mandatoryAntiScalpNotice: ""
+    });
+    expect(badJp.compliant).toBe(false);
+    expect(badJp.errors[0]).toContain("JP");
+
+    // All official regional presets must pass cleanly
+    for (const preset of Object.values(POLICY_PRESETS)) {
+      expect(validatePolicyForJurisdiction(preset).compliant).toBe(true);
+    }
+  });
+
+  it("formats both 2-decimal (USD/EUR/GBP) and 0-decimal (TWD/JPY) currencies accurately", () => {
+    expect(formatMinorUnits(4500, "USD", "en-US")).toBe("$45.00");
+    expect(formatMinorUnits(5500, "EUR", "en-IE")).toBe("€55.00");
+    expect(formatMinorUnits(4800, "GBP", "en-GB")).toBe("£48.00");
+    expect(formatMinorUnits(2800, "TWD", "zh-TW")).toContain("2,800");
+    expect(formatMinorUnits(8800, "JPY", "ja-JP")).toContain("8,800");
   });
 
   it("mathematically blocks any resale markup above face value", () => {
@@ -37,18 +73,23 @@ describe("Policy Engine & Jurisdiction Compliance", () => {
     ).not.toThrow();
   });
 
-  it("computes exact integer-cent breakdowns across all three fee policies with zero platform profit", () => {
-    const organizerAbsorbs = calculateResaleBreakdown(5000, "ORGANIZER_ABSORBS");
+  it("computes exact integer minor-unit breakdowns across USD, EUR, and TWD with zero platform profit", () => {
+    const organizerAbsorbs = calculateResaleBreakdown(5000, "ORGANIZER_ABSORBS", undefined, undefined, "USD");
     expect(organizerAbsorbs.buyerPaysCents).toBe(5000);
     expect(organizerAbsorbs.sellerReceivesCents).toBe(5000);
     expect(organizerAbsorbs.platformProfitCents).toBe(0);
     // 2.9% of 5000 = 145 + 30 = 175 cents per leg -> 350 cents total subsidy
     expect(organizerAbsorbs.organizerNetSubsidyCents).toBe(350);
 
-    const passthrough = calculateResaleBreakdown(5000, "AT_COST_PASSTHROUGH");
-    expect(passthrough.buyerPaysCents).toBe(5175);
-    expect(passthrough.sellerReceivesCents).toBe(5000);
-    expect(passthrough.platformProfitCents).toBe(0);
+    // EUR uses lower EEA acquiring fee (1.5% + €0.25)
+    const euBreakdown = calculateResaleBreakdown(5000, "ORGANIZER_ABSORBS", undefined, undefined, "EUR");
+    expect(euBreakdown.organizerNetSubsidyCents).toBe(200); // (75 + 25) * 2 = 200 cents
+
+    // TWD is 0-decimal (NT$2,800 -> 2.2% = NT$62 per leg)
+    const twBreakdown = calculateResaleBreakdown(2800, "AT_COST_PASSTHROUGH", undefined, undefined, "TWD");
+    expect(twBreakdown.buyerPaysCents).toBe(2862);
+    expect(twBreakdown.sellerReceivesCents).toBe(2800);
+    expect(twBreakdown.platformProfitCents).toBe(0);
 
     const split = calculateResaleBreakdown(5000, "SPLIT_AT_COST");
     expect(split.buyerPaysCents).toBe(5175);

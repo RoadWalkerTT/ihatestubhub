@@ -1,5 +1,6 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { AdyenPaymentAdapter } from "./adapters/adyen.js";
 import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "./adapters/identity.js";
@@ -12,6 +13,14 @@ function createPaymentAdapter(): PaymentAdapter {
   const provider = process.env.PAYMENT_PROVIDER ?? "mock";
   if (provider === "stripe" && process.env.STRIPE_SECRET_KEY) {
     return new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY);
+  }
+  if (provider === "adyen" && process.env.ADYEN_API_KEY && process.env.ADYEN_MERCHANT_ACCOUNT) {
+    return new AdyenPaymentAdapter({
+      apiKey: process.env.ADYEN_API_KEY,
+      merchantAccount: process.env.ADYEN_MERCHANT_ACCOUNT,
+      environment: process.env.ADYEN_ENVIRONMENT === "live" ? "live" : "test",
+      liveUrlPrefix: process.env.ADYEN_LIVE_URL_PREFIX
+    });
   }
   if (provider === "tappay" && process.env.TAPPAY_PARTNER_KEY && process.env.TAPPAY_MERCHANT_ID) {
     return new TapPayPaymentAdapter({
