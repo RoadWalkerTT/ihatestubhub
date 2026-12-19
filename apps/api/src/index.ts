@@ -1,10 +1,27 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "./adapters/identity.js";
-import { MockPaymentAdapter, StripePaymentAdapter } from "./adapters/payment.js";
+import { MockPaymentAdapter, StripePaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
+import { TapPayPaymentAdapter } from "./adapters/tappay.js";
 import { createDatabase } from "./db/client.js";
 import { seedDemoData } from "./seed.js";
+
+function createPaymentAdapter(): PaymentAdapter {
+  const provider = process.env.PAYMENT_PROVIDER ?? "mock";
+  if (provider === "stripe" && process.env.STRIPE_SECRET_KEY) {
+    return new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY);
+  }
+  if (provider === "tappay" && process.env.TAPPAY_PARTNER_KEY && process.env.TAPPAY_MERCHANT_ID) {
+    return new TapPayPaymentAdapter({
+      partnerKey: process.env.TAPPAY_PARTNER_KEY,
+      merchantId: process.env.TAPPAY_MERCHANT_ID,
+      sandbox: process.env.TAPPAY_SANDBOX !== "false"
+    });
+  }
+  return new MockPaymentAdapter();
+}
 
 async function main() {
   const port = Number(process.env.PORT ?? 4000);
@@ -16,11 +33,8 @@ async function main() {
     pgliteDataDir: databaseUrl ? undefined : pgliteDataDir
   });
 
-  const paymentAdapter =
-    process.env.STRIPE_SECRET_KEY && process.env.PAYMENT_PROVIDER === "stripe"
-      ? new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY)
-      : new MockPaymentAdapter();
-
+  const coordinator = createCoordinator(process.env.REDIS_URL || undefined);
+  const paymentAdapter = createPaymentAdapter();
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 
@@ -28,7 +42,10 @@ async function main() {
     db: dbHandle.db,
     paymentAdapter,
     identityAdapter,
-    externalIssuerAdapter
+    externalIssuerAdapter,
+    distributedLock: coordinator.lock,
+    rateLimiter: coordinator.rateLimiter,
+    coordinatorDriver: coordinator.driver
   });
 
   if (process.env.SEED_DEMO_DATA !== "false") {
@@ -55,13 +72,14 @@ async function main() {
 
   const server = serve({ fetch: app.fetch, port }, (info) => {
     console.log(
-      `[ihatestubhub-api] listening on http://localhost:${info.port} (db=${dbHandle.driver}, psp=${paymentAdapter.providerName})`
+      `[ihatestubhub-api] listening on http://localhost:${info.port} (db=${dbHandle.driver}, coord=${coordinator.driver}, psp=${paymentAdapter.providerName})`
     );
   });
 
   const shutdown = async () => {
     clearInterval(maintenanceTimer);
     server.close();
+    await coordinator.close();
     await dbHandle.close();
     process.exit(0);
   };

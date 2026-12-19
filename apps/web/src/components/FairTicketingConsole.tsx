@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   calculateResaleBreakdown,
+  createLotteryCommitment,
   verifyFairPassOffline,
   type FairPassVerificationResult
 } from "@ihatestubhub/core";
@@ -61,6 +62,10 @@ export function FairTicketingConsole() {
   const [lotteryTierId, setLotteryTierId] = useState("");
   const [lotteryQty, setLotteryQty] = useState(2);
   const [drawBeacon, setDrawBeacon] = useState("drand-public-beacon-20261220");
+  const [lotteryAuditResult, setLotteryAuditResult] = useState<{
+    verified: boolean;
+    recomputedHash: string;
+  } | null>(null);
 
   // Exchange & Transfer forms
   const [waitlistTierId, setWaitlistTierId] = useState("");
@@ -1008,8 +1013,34 @@ export function FairTicketingConsole() {
                 </div>
               </div>
             ) : (
-              <div className="mono" style={{ fontSize: 12, color: "var(--emerald)" }}>
-                本場次已完成可驗證開獎，未中籤者已自動依確定性順序進入原價候補名單。
+              <div className="stack-sm">
+                <div className="mono" style={{ fontSize: 12, color: "var(--emerald)" }}>
+                  本場次已完成可驗證開獎，未中籤者已自動依確定性順序進入原價候補名單。
+                </div>
+                {selectedEvent.revealedSeedHex && (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => {
+                      const recomputed = createLotteryCommitment(selectedEvent.revealedSeedHex!);
+                      setLotteryAuditResult({
+                        verified: recomputed === selectedEvent.lotteryCommitmentHash,
+                        recomputedHash: recomputed
+                      });
+                    }}
+                  >
+                    瀏覽器端獨立驗證 Commit-Reveal 公平性 (SHA-256)
+                  </button>
+                )}
+                {lotteryAuditResult && (
+                  <div className={`banner ${lotteryAuditResult.verified ? "ok" : "err"}`}>
+                    <span>
+                      {lotteryAuditResult.verified
+                        ? `AUDIT PASSED // SHA-256(seed) 與事前承諾雜湊完全一致 (${lotteryAuditResult.recomputedHash.slice(0, 18)}...)`
+                        : "AUDIT FAILED // 承諾雜湊不符，疑似開獎種子遭竄改"}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>

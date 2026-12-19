@@ -40,8 +40,9 @@
 ## 核心架構與模組
 
 - `packages/core`（`@ihatestubhub/core`）：跨區法規策略引擎、不可逆票券狀態機、Commit-Reveal 可驗證抽籤演算法、Open FairPass Ed25519 離線驗票 SDK（Node 與瀏覽器共用）。
-- `apps/api`（`@ihatestubhub/api`）：Hono HTTP API、Drizzle PostgreSQL 帳本（支援正式 `node-postgres` 與本機免 Docker 內嵌 `PGlite`）、Stripe / Mock 金流介面、阻擋 VoIP 虛擬門號的去識別化實名介面，以及外部售票系統 Webhook 橋接介面。
-- `apps/web`（`@ihatestubhub/web`）：Next.js App Router 營運控制台，包含原價交換池與加價攔截實測、實名抽籤、即時 QR FairPass 錢包、瀏覽器純離線 Ed25519 驗票閘口與主辦方反黃牛數據儀表板。
+- `packages/bridge-pretix`（`@ihatestubhub/bridge-pretix`）：外部售票系統橋接參考 SDK，驗證 HMAC-SHA256 簽章並將原價換手事件同步至 `pretix` 執行條碼作廢與補發。
+- `apps/api`（`@ihatestubhub/api`）：Hono HTTP API（含 `GET /openapi.json` 規格書）、Drizzle PostgreSQL 帳本（正式 `node-postgres` 與本機免 Docker `PGlite`）、Redis 叢集分散式鎖與限流器、Stripe / 台灣 TapPay / Mock 金流介面、OTP/Passkey 與 RBAC 權限控管，以及 Stripe Webhook 拒付凍結引擎。
+- `apps/web`（`@ihatestubhub/web`）：Next.js App Router 營運控制台，包含原價交換池與 US-NY 受控轉讓、實名抽籤與瀏覽器端 Commit-Reveal 公平性獨立驗證器、即時 QR FairPass 錢包、瀏覽器離線 Ed25519 驗票與批次對帳及主辦方反黃牛數據儀表板。
 - [docs/research.md](./docs/research.md)：完整產業調研、黃牛繞過威脅模型與金流法規拆解報告。
 - [docs/plans/2026-12-20-fair-ticketing-mvp.md](./docs/plans/2026-12-20-fair-ticketing-mvp.md)：MVP 技術實作規劃書。
 

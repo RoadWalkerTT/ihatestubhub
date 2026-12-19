@@ -21,6 +21,7 @@ import {
   ticketTransfers,
   waitlistEntries
 } from "../db/schema.js";
+import type { DistributedLock } from "../adapters/cache.js";
 import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { meetsVerificationLevel } from "../adapters/identity.js";
 import type { PaymentAdapter } from "../adapters/payment.js";
@@ -46,7 +47,8 @@ export class ExchangeService {
   constructor(
     private readonly db: AppDb,
     private readonly paymentAdapter: PaymentAdapter,
-    private readonly externalIssuerAdapter?: ExternalIssuerAdapter
+    private readonly externalIssuerAdapter?: ExternalIssuerAdapter,
+    private readonly distributedLock?: DistributedLock
   ) {}
 
   /**
@@ -295,6 +297,19 @@ export class ExchangeService {
    * Phase D: Route seller settlement (< 170d Native Refund vs >= 170d Store Credit/Payout Fallback)
    */
   async tryMatchPool(
+    eventId: string,
+    tierId: string,
+    now = new Date()
+  ): Promise<ExchangeMatchOutcome> {
+    if (this.distributedLock) {
+      return this.distributedLock.withLock(`match:${eventId}:${tierId}`, 10_000, () =>
+        this.executeMatchPool(eventId, tierId, now)
+      );
+    }
+    return this.executeMatchPool(eventId, tierId, now);
+  }
+
+  private async executeMatchPool(
     eventId: string,
     tierId: string,
     now = new Date()

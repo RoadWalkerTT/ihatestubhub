@@ -4,10 +4,12 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { POLICY_PRESETS, PolicyConfigSchema } from "@ihatestubhub/core";
 import type { AppDb } from "./db/client.js";
+import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
 import type { PaymentAdapter } from "./adapters/payment.js";
 import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
+import { OPENAPI_SPEC } from "./openapi.js";
 import { AnalyticsService } from "./services/analytics.service.js";
 import { AuthService, type UserRole } from "./services/auth.service.js";
 import { ExchangeService } from "./services/exchange.service.js";
@@ -20,6 +22,9 @@ export interface AppDependencies {
   paymentAdapter: PaymentAdapter;
   identityAdapter: IdentityVerificationAdapter;
   externalIssuerAdapter?: ExternalIssuerAdapter;
+  distributedLock?: DistributedLock;
+  rateLimiter?: RateLimitMiddlewareProvider;
+  coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
 }
 
@@ -34,12 +39,17 @@ class HttpError extends Error {
 
 export function createApp(deps: AppDependencies) {
   const ticketing = new TicketingService(deps.db, deps.paymentAdapter, deps.identityAdapter);
-  const exchange = new ExchangeService(deps.db, deps.paymentAdapter, deps.externalIssuerAdapter);
+  const exchange = new ExchangeService(
+    deps.db,
+    deps.paymentAdapter,
+    deps.externalIssuerAdapter,
+    deps.distributedLock
+  );
   const gate = new GateService(deps.db);
   const analytics = new AnalyticsService(deps.db);
   const auth = new AuthService(deps.db);
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
-  const rateLimiter = new InMemoryRateLimiter();
+  const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
   const app = new Hono();
   app.use(
@@ -103,12 +113,15 @@ export function createApp(deps: AppDependencies) {
     c.json({
       status: "ok",
       service: "ihatestubhub-api",
-      version: "0.2.0",
+      version: "0.3.0",
       authMode: "session-otp-passkey",
+      coordinator: deps.coordinatorDriver ?? "memory",
       paymentProvider: deps.paymentAdapter.providerName,
       presets: Object.keys(POLICY_PRESETS)
     })
   );
+
+  app.get("/openapi.json", (c) => c.json(OPENAPI_SPEC));
 
   // --- Authentication (OTP & Passkey Sessions) ---
   app.post("/api/auth/otp/request", async (c) => {
