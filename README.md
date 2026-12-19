@@ -1,5 +1,10 @@
 # ihatestubhub
 
+[![CI](https://github.com/RoadWalkerTT/ihatestubhub/actions/workflows/ci.yml/badge.svg)](https://github.com/RoadWalkerTT/ihatestubhub/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/RoadWalkerTT/ihatestubhub?style=flat-square&color=f2b705)](https://github.com/RoadWalkerTT/ihatestubhub/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-0a6847?style=flat-square)](./LICENSE)
+[![Security: Pre-Push & CI Scan](https://img.shields.io/badge/Secret_Scan-Pre--Push_%2B_CI-141311?style=flat-square)](./SECURITY.md)
+
 **An Apache-2.0 open-source closed-loop fair-value ticketing and anti-scalping exchange engine.**
 
 Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
@@ -23,6 +28,20 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 3. **Zero Escrow Liability:** Inspired by the lesson of Lyte's September 2024 insolvency, the engine never holds customer deposit pools. Waitlist matching relies on pre-authorized off-session payment methods (`SetupIntent`) paired with atomic **Refund-and-Reissue**.
 4. **Honest Security Boundaries:** No single barcode trick stops determined scalpers (as proven by reverse-engineered TOTP key extractors like SecureMyPass). This system layers economics, verified lotteries, anonymous waitlist matching, delayed credential reveal, and revocable Ed25519 cryptography.
 5. **Jurisdiction Honesty:** Hardcoding blanket non-transferability violates state statutes in NY, CO, IL, VA, CT, and UT. Transfer rules are modeled as a jurisdiction-aware policy engine rather than illegal hardcoded locks.
+
+---
+
+## Live Product Showcase
+
+| Face-Value Exchange & Anti-Scalping Markup Block | Commit-Reveal Lottery & Browser SHA-256 Auditor |
+| :---: | :---: |
+| ![Face-Value Exchange Pool & Markup Block](./docs/assets/01-exchange-markup-blocked.png) | ![Verified Commit-Reveal Lottery Audit](./docs/assets/02-verified-lottery-audit.png) |
+| Ledger-locked face value rejects USD 500 scalper attempts; zero-escrow FIFO Waitlist Auto-Buy with USD 0.00 platform profit. | Fans independently verify `SHA-256(revealedSeed) === commitmentHash` in the browser to prove zero draw manipulation. |
+
+| Open FairPass Live QR & Offline Ed25519 Gate | Organizer Telemetry & Immutable Audit Trail |
+| :---: | :---: |
+| ![Open FairPass QR & Offline Ed25519 Verifier](./docs/assets/03-fairpass-offline-gate.png) | ![Organizer Anti-Scalping Telemetry Dashboard](./docs/assets/04-organizer-telemetry.png) |
+| Short-TTL Ed25519 `FP1.` QR pass verified 100% offline against Event Public Key and Certificate Revocation List (CRL). | Real-time fan savings vs scalper market, organizer gateway subsidy transparency, RBAC workers, and append-only audit ledger. |
 
 ---
 

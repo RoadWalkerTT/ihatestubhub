@@ -1,5 +1,10 @@
 # ihatestubhub（開源反黃牛原價票務與二手交換引擎）
 
+[![CI](https://github.com/RoadWalkerTT/ihatestubhub/actions/workflows/ci.yml/badge.svg)](https://github.com/RoadWalkerTT/ihatestubhub/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/RoadWalkerTT/ihatestubhub?style=flat-square&color=f2b705)](https://github.com/RoadWalkerTT/ihatestubhub/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-0a6847?style=flat-square)](./LICENSE)
+[![Security: Pre-Push & CI Scan](https://img.shields.io/badge/Secret_Scan-Pre--Push_%2B_CI-141311?style=flat-square)](./SECURITY.md)
+
 語言版本：[English](./README.md) | **繁體中文 (Traditional Chinese)**
 
 ---
@@ -21,6 +26,20 @@
 3. **零託管資金池設計**：借鏡 2024 年 9 月 Lyte 因託管現金流斷裂倒閉之教訓，本系統絕不代收託管大額買家預付款。候補自動扣款採用預授權機制（`SetupIntent`）搭配原子化**退款重發（Refund-and-Reissue）**，資金直接進出主辦方商戶帳戶。
 4. **誠實的安全邊界**：單靠前端動態條碼無法根除專業黃牛（如逆向擷取 TOTP 靜態密鑰的 SecureMyPass 攻擊）。本系統採縱深防禦：實名驗證抽籤消除機器人速度優勢、匿名候補消除定向場外交易、延遲揭露憑證摧毀期貨炒作、Ed25519 短效憑證搭配離線撤銷清單（CRL）確保作廢即時生效。
 5. **跨區法規透明合規**：美國 6 州（NY、CO、IL、VA、CT、UT）州法禁止全面封鎖門票轉讓；台灣文創法 §10-1 與歐盟多國則支持嚴格打擊加價轉售。本系統以跨區策略引擎動態驗證合規性，避免主辦方誤觸當地法規。
+
+---
+
+## 實機介面展示（Live Product Showcase）
+
+| 原價交換池與黃牛加價即時攔截 | Commit-Reveal 抽籤與瀏覽器公平性驗證 |
+| :---: | :---: |
+| ![原價交換池與加價攔截](./docs/assets/01-exchange-markup-blocked.png) | ![實名抽籤獨立驗證](./docs/assets/02-verified-lottery-audit.png) |
+| 嘗試將 60 美元門票以 500 美元轉售立即遭到攔截；右側顯示零託管 FIFO 自動候補與平台抽成 USD 0.00 明細。 | 任何粉絲皆可於瀏覽器端一鍵重新計算 `SHA-256(seed)`，獨立驗證主辦方開獎種子未被竄改。 |
+
+| Open FairPass 動態 QR 與瀏覽器純離線驗票 | 主辦方反黃牛成效與不可變稽核帳本 |
+| :---: | :---: |
+| ![FairPass QR 與離線驗票](./docs/assets/03-fairpass-offline-gate.png) | ![主辦方數據與稽核帳本](./docs/assets/04-organizer-telemetry.png) |
+| 短效 Ed25519 簽章 `FP1.` 憑證不需連線即可對照活動公鑰與撤銷清單（CRL）完成離線驗票。 | 即時呈現為粉絲省下黃牛溢價、主辦方金流補貼成本、RBAC 排程控制與不可篡改事件帳本。 |
 
 ---
 
