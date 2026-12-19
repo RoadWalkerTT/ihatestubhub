@@ -4,6 +4,26 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- **Consumer-Grade FairFirst Tickets Web & Mobile UI (`apps/web`):**
+  - Rebuilt the frontend into a consumer-first ticketing application inspired by Fans First Tickets (`Home`, `Tickets`, `Marketplace`, `Account`, plus an isolated `Venue Ops` mode for staff and organizers).
+  - **Game Day Dynamic QR Pass:** Deep stadium-navy stage with swipeable multi-ticket pass pager (`1 / N`), gold section header cap, live unlock countdown, animated vertical blue anti-screenshot scan beam over Ed25519 QR codes, live TTL countdown bar, and offline FairPass support.
+  - **Marketplace & 4-Step Ticket Flow:** Region filter chips (`USA`, `Europe`, `UK`, `Taiwan`, `Japan`), vibrant color-coded event cards, 4-step ticket selection stepper (`1-2-3-4`) with quantity limits, upfront all-in pricing breakdown (`0` platform resale profit), and client-side SHA-256 draw fairness verification.
+  - **Manage Your Tickets & Anti-Scalping Resale Modal:** Venue-grouped collapsible ticket accordions, multi-select sticky bottom bar, live `+250%` scalper markup test triggering real backend cap rejection, one-click 100% face-value listing, and controlled friend transfers for compliant US states.
+  - **Responsive Mobile 4-Tab Navigation & Complete 5-Language i18n:** Sticky deep-navy bottom navigation bar on mobile viewports (`<= 768px`) and zero-leak consumer copy across `EN`, `繁中`, `FR`, `DE`, and `日本語`.
+- **Interactive Sandbox API Mode (`DEMO_SANDBOX_MODE`):**
+  - Added explicit opt-in `DEMO_SANDBOX_MODE=true` separating public Live Demo OTP previews and `POST /api/demo/reset` from hardened production (`NODE_ENV=production` returns `404` on `/api/demo/reset` and hides OTP previews by default).
+  - Expanded 6-country seed data (`US-GA`, `US-NY`, `EU-FR`, `UK`, `TW`, `JP`) with active tickets and pre-authorized FIFO waitlist buyers ready across every jurisdiction.
+- **Security Hardening & Governance:**
+  - Added `.github/CODEOWNERS` and enabled `require_code_owner_reviews: true` on `main`.
+  - Grouped Dependabot updates in `.github/dependabot.yml` and upgraded GitHub Actions CI to `actions/checkout@v7` and `actions/setup-node@v7` (zero Node 20 deprecation warnings).
+
+### Changed
+- Upgraded core dependencies to resolve all 18 Dependabot security advisories (`0` npm audit vulnerabilities): `next@^16.5.3`, `@hono/node-server@^2.1.13`, `drizzle-orm@^0.45.4`, `zod@^4.6.7`, `vitest@^5.1.2`, `stripe@^23.3.0`, `ioredis@^6.2.0`, and `@electric-sql/pglite@^0.6.3`.
+- Refreshed all 4 product showcase screenshots in `docs/assets/` and bilingual READMEs.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

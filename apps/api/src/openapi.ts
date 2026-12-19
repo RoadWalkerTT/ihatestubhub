@@ -6,7 +6,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "ihatestubhub Fair-Value Ticketing & Anti-Scalping Engine API",
-    version: "0.4.0",
+    version: "0.5.0",
     license: {
       name: "Apache-2.0",
       url: "https://www.apache.org/licenses/LICENSE-2.0"
@@ -29,6 +29,11 @@ export const OPENAPI_SPEC = {
     },
     "/openapi.json": {
       get: { summary: "OpenAPI 3.1 machine-readable specification" }
+    },
+    "/api/demo/reset": {
+      post: {
+        summary: "Reset seeded 6-country sandbox state (only enabled when DEMO_SANDBOX_MODE=true; returns 404 otherwise)"
+      }
     },
     "/api/auth/otp/request": {
       post: { summary: "Request time-limited 6-digit OTP verification challenge" }

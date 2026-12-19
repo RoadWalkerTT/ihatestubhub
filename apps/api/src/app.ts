@@ -119,7 +119,7 @@ export function createApp(deps: AppDependencies) {
     c.json({
       status: "ok",
       service: "ihatestubhub-api",
-      version: "0.4.0",
+      version: "0.5.0",
       authMode: "session-otp-passkey",
       dbDriver: deps.dbDriver ?? "pglite",
       coordinator: deps.coordinatorDriver ?? "memory",
