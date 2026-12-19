@@ -454,7 +454,10 @@ export class ExchangeService {
     const { ev, listing, buyerEntry, now } = input;
     const breakdown = calculateResaleBreakdown(
       listing.listedPriceCents,
-      ev.policyConfig.feeAbsorptionPolicy
+      ev.policyConfig.feeAbsorptionPolicy,
+      undefined,
+      undefined,
+      ev.currency
     );
 
     const buyerOrderId = uid("ord");

@@ -6,7 +6,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "ihatestubhub Fair-Value Ticketing & Anti-Scalping Engine API",
-    version: "0.3.0",
+    version: "0.4.0",
     license: {
       name: "Apache-2.0",
       url: "https://www.apache.org/licenses/LICENSE-2.0"
@@ -154,6 +154,12 @@ export const OPENAPI_SPEC = {
     },
     "/webhooks/stripe": {
       post: { summary: "HMAC-SHA256 verified Stripe webhook receiver for chargeback dispute freeze" }
+    },
+    "/api/privacy/gdpr-erase": {
+      post: {
+        summary: "Execute EU/UK GDPR Article 17 identity pseudonymization while preserving immutable financial audit trail per Art. 17(3)(b)",
+        security: [{ bearerAuth: [] }]
+      }
     },
     "/api/events/{eventId}/telemetry": {
       get: { summary: "Organizer anti-scalping telemetry and append-only audit ledger" }

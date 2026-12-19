@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { estimateGatewayFeeCents } from "@ihatestubhub/core";
+import { estimateGatewayFeeCents, getCurrencySpec } from "@ihatestubhub/core";
 import type {
   ChargeResult,
   FallbackPayoutResult,
@@ -72,8 +72,8 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
-    // Taiwan TWD charges use whole TWD units (cents / 100); USD/other keep decimal representation
-    const amount = input.currency === "TWD" ? Math.round(input.amountCents / 100) : input.amountCents / 100;
+    const spec = getCurrencySpec(input.currency);
+    const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
     const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-prime", {
       prime: `prime_${input.idempotencyKey}`,
       amount,
@@ -117,7 +117,8 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       ? await this.config.resolveCardToken(input.setupIntentId)
       : { cardKey: `key_${input.setupIntentId}`, cardToken: `tok_${input.setupIntentId}` };
 
-    const amount = input.currency === "TWD" ? Math.round(input.amountCents / 100) : input.amountCents / 100;
+    const spec = getCurrencySpec(input.currency);
+    const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
     const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-token", {
       card_key: creds.cardKey,
       card_token: creds.cardToken,
@@ -139,7 +140,7 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
     amountCents: number;
     idempotencyKey: string;
   }): Promise<RefundResult> {
-    const amount = Math.round(input.amountCents / 100);
+    const amount = input.amountCents;
     const data = await this.postJson<TapPayApiResponse>("/transaction/refund", {
       rec_trade_id: input.originalPaymentIntentId,
       amount,

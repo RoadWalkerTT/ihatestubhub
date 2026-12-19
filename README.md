@@ -29,6 +29,17 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 4. **Honest Security Boundaries:** No single barcode trick stops determined scalpers (as proven by reverse-engineered TOTP key extractors like SecureMyPass). This system layers economics, verified lotteries, anonymous waitlist matching, delayed credential reveal, and revocable Ed25519 cryptography.
 5. **Jurisdiction Honesty:** Hardcoding blanket non-transferability violates state statutes in NY, CO, IL, VA, CT, and UT. Transfer rules are modeled as a jurisdiction-aware policy engine rather than illegal hardcoded locks.
 
+### Supported Countries, Laws, Currencies, & Payment Rails
+
+| Region / Country | Policy Preset | Currency | Payment Adapter | Statutory Rules Enforced |
+| :--- | :--- | :--- | :--- | :--- |
+| **United States** (Closed-Loop) | `STRICT_FACE_VALUE` (`US-GA`) | `USD` (2-dec) | Stripe | FTC 16 C.F.R. Part 464 All-In Pricing, 100% face-value cap |
+| **United States** (6 Mandatory-Transfer States) | `US_TRANSFER_COMPLIANT` (`US-NY`, `CO`, `IL`, `VA`, `CT`, `UT`) | `USD` (2-dec) | Stripe | Statutory transferability allowed + FTC All-In Pricing |
+| **European Union** (France, Germany, Italy, Ireland) | `EU_FRANCE_STRICT`, `EU_GERMANY_FAIR`, `EU_ITALY_NOMINATIVO`, `EU_IRELAND_STRICT` | `EUR` (2-dec) | Adyen (PSD2 SCA) / Stripe | National resale caps (FR Art. 313-6-2, IE 2021 Act, IT AGCOM), PSD2 3DS2, GDPR Art. 17 erasure |
+| **United Kingdom** | `UK_FACE_VALUE_CAP` (`UK`) | `GBP` (2-dec) | Adyen / Stripe | UK face-value resale cap, upfront all-in pricing, UK GDPR Art. 17 |
+| **Taiwan** | `TW_REAL_NAME_STRICT` (`TW`) | `TWD` (0-dec) | TapPay / Stripe | Cultural Creative Industries Development Act §10-1 real-name KYC |
+| **Japan** | `JP_ANTI_SCALP_ACT` (`JP`) | `JPY` (0-dec) | Stripe / Adyen | Ticket Resale Prohibition Act mandatory statutory ticket disclosure |
+
 ---
 
 ## Live Product Showcase

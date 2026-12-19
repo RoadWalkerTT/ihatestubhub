@@ -62,7 +62,15 @@ export const PolicyConfigSchema = z.object({
   exchangeCloseMinutesAfterStart: z.number().int().min(0).max(240).default(30),
   nativeRefundWindowDays: z.number().int().min(30).max(175).default(170),
   delaySellerRefundUntilEventComplete: z.boolean().default(false),
-  estimatedSecondaryMarkupMultiplierBps: z.number().int().min(10000).max(200000).default(45000)
+  estimatedSecondaryMarkupMultiplierBps: z.number().int().min(10000).max(200000).default(45000),
+  /** US FTC 16 C.F.R. Part 464 & UK CMA upfront all-in total price disclosure */
+  requireAllInUpfrontPricing: z.boolean().default(true),
+  /** EU PSD2 / UK Strong Customer Authentication (3DS2) requirement */
+  requireStrongCustomerAuth: z.boolean().default(true),
+  /** EU / UK GDPR Art. 17 right-to-erasure pseudonymization enabled */
+  gdprErasureEnabled: z.boolean().default(false),
+  /** Statutory legal notice displayed on ticket stub (e.g. Japan Ticket Resale Prohibition Act) */
+  mandatoryAntiScalpNotice: z.string().max(280).optional()
 });
 
 export type PolicyConfig = z.infer<typeof PolicyConfigSchema>;

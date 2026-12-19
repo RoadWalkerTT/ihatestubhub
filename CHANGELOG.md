@@ -4,6 +4,19 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Global Multi-Country Compliance Engine (`packages/core/src/policy.ts`, `currency.ts`):**
+  - Added official presets and validators for **United States** (`US-GA` strict + `US-NY`/`CO`/`IL`/`VA`/`CT`/`UT` transfer compliance + FTC 16 C.F.R. Part 464 upfront all-in pricing), **European Union** (`EU-FR` Penal Code Art. 313-6-2, `EU-DE`, `EU-IT` AGCOM nominativo, `EU-IE` Sale of Tickets Act 2021), **United Kingdom** (`UK` face-value cap / CMA), **Japan** (`JP` Ticket Resale Prohibition Act statutory disclosure), and **Taiwan** (`TW` Cultural Creative Act §10-1).
+  - Added ISO-4217 multi-currency minor-unit engine supporting both 2-decimal (`USD`, `EUR`, `GBP`, `AUD`) and 0-decimal (`TWD`, `JPY`) currencies with regional acquiring fee schedules.
+- **European Adyen Checkout v71 Adapter (`apps/api/src/adapters/adyen.ts`):**
+  - Implements EU PSD2 / UK Strong Customer Authentication (`attemptAuthentication: always`), zero-escrow `UnscheduledCardOnFile` / `ContAuth` waitlist auto-buy, and native original-method refunds (`PAYMENT_PROVIDER=adyen`).
+- **EU & UK GDPR Article 17 Right-to-Erasure (`apps/api/src/services/privacy.service.ts`):**
+  - `POST /api/privacy/gdpr-erase` scrubs personal identifiers and revokes active sessions while preserving pseudonymized immutable financial audit trails per GDPR Art. 17(3)(b).
+- **5-Language Internationalized Web Console & 6-Country Seed (`apps/web/src/lib/i18n.ts`, `seed.ts`):**
+  - Added live language switcher (`EN`, `繁中`, `FR`, `DE`, `日本語`), regional statutory legal disclosures, GDPR erasure action, and 6 seeded showcase events across USA, France (EU), UK, Taiwan, and Japan.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

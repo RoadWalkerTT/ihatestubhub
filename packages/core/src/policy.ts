@@ -1,3 +1,4 @@
+import { getCurrencySpec } from "./currency.js";
 import {
   PolicyConfigSchema,
   type FeeAbsorptionPolicy,
@@ -19,8 +20,13 @@ export const US_MANDATORY_TRANSFER_STATES = [
   "US-UT"
 ] as const;
 
+/**
+ * European & UK jurisdictions governed by GDPR (Art. 17 erasure) and PSD2 SCA.
+ */
+export const GDPR_SCA_JURISDICTION_PREFIXES = ["EU-", "UK"] as const;
+
 export const POLICY_PRESETS = {
-  /** Savannah Bananas / Taiwan Cultural Creative Act §10-1 style strict closed-loop */
+  /** US Closed-Loop (Savannah Bananas mode) + FTC 16 C.F.R. Part 464 All-In Pricing */
   STRICT_FACE_VALUE: PolicyConfigSchema.parse({
     jurisdictionCode: "US-GA",
     transferMode: "EXCHANGE_POOL_ONLY",
@@ -35,10 +41,14 @@ export const POLICY_PRESETS = {
     exchangeCloseMinutesAfterStart: 30,
     nativeRefundWindowDays: 170,
     delaySellerRefundUntilEventComplete: false,
-    estimatedSecondaryMarkupMultiplierBps: 45000
+    estimatedSecondaryMarkupMultiplierBps: 45000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: false,
+    mandatoryAntiScalpNotice: "All-in face-value price. Zero hidden junk fees (FTC 16 C.F.R. Part 464)."
   }),
 
-  /** Compliant preset for NY / CO / IL / VA / CT / UT where transfers must remain permitted */
+  /** US Mandatory-Transfer States (NY, CO, IL, VA, CT, UT) + FTC All-In Pricing */
   US_TRANSFER_COMPLIANT: PolicyConfigSchema.parse({
     jurisdictionCode: "US-NY",
     transferMode: "DIRECT_TRANSFER_ALLOWED",
@@ -54,10 +64,153 @@ export const POLICY_PRESETS = {
     exchangeCloseMinutesAfterStart: 30,
     nativeRefundWindowDays: 170,
     delaySellerRefundUntilEventComplete: false,
-    estimatedSecondaryMarkupMultiplierBps: 45000
+    estimatedSecondaryMarkupMultiplierBps: 45000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: false,
+    mandatoryAntiScalpNotice:
+      "State transferability protected. Official zero-fee face-value exchange available."
   }),
 
-  /** Taiwan real-name strict preset (文創法 §10-1 零黃牛溢價) */
+  /** France (Penal Code Art. 313-6-2) + EU PSD2 SCA + GDPR Art. 17 */
+  EU_FRANCE_STRICT: PolicyConfigSchema.parse({
+    jurisdictionCode: "EU-FR",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "ORGANIZER_ABSORBS",
+    identityVerificationLevel: "SMS_CARRIER_VERIFIED",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 4,
+    credentialTokenTtlSeconds: 300,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 30,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 38000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: true,
+    mandatoryAntiScalpNotice:
+      "Revente non autorisée interdite (Code pénal art. 313-6-2). Échange officiel au prix facial uniquement."
+  }),
+
+  /** Germany (Ticketschutzgesetz / ATGB face-value strict) + EU PSD2 SCA + GDPR */
+  EU_GERMANY_FAIR: PolicyConfigSchema.parse({
+    jurisdictionCode: "EU-DE",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "AT_COST_PASSTHROUGH",
+    identityVerificationLevel: "SMS_CARRIER_VERIFIED",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 4,
+    credentialTokenTtlSeconds: 300,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 30,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 35000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: true,
+    mandatoryAntiScalpNotice:
+      "Offizieller Zweitmarkt zum Originalpreis (0% Aufschlag). DSGVO-konforme Pseudonymisierung aktiv."
+  }),
+
+  /** Italy (AGCOM Nominativo Real-Name Mandate) + EU PSD2 SCA + GDPR */
+  EU_ITALY_NOMINATIVO: PolicyConfigSchema.parse({
+    jurisdictionCode: "EU-IT",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "AT_COST_PASSTHROUGH",
+    identityVerificationLevel: "GOV_ID_KYC",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 3,
+    credentialTokenTtlSeconds: 180,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 30,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 40000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: true,
+    mandatoryAntiScalpNotice:
+      "Biglietto nominativo (AGCOM). Rivendita consentita esclusivamente al valore nominale."
+  }),
+
+  /** Ireland (Sale of Tickets Act 2021) + EU PSD2 SCA + GDPR */
+  EU_IRELAND_STRICT: PolicyConfigSchema.parse({
+    jurisdictionCode: "EU-IE",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "ORGANIZER_ABSORBS",
+    identityVerificationLevel: "SMS_CARRIER_VERIFIED",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 4,
+    credentialTokenTtlSeconds: 300,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 30,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 40000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: true,
+    mandatoryAntiScalpNotice:
+      "Resale above face value is unlawful under Ireland's Sale of Tickets Act 2021."
+  }),
+
+  /** United Kingdom (Face-Value Resale Cap / CMA Enforcement) + UK GDPR + SCA */
+  UK_FACE_VALUE_CAP: PolicyConfigSchema.parse({
+    jurisdictionCode: "UK",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "ORGANIZER_ABSORBS",
+    identityVerificationLevel: "SMS_CARRIER_VERIFIED",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 4,
+    credentialTokenTtlSeconds: 300,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 30,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 42000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: true,
+    mandatoryAntiScalpNotice:
+      "UK Face-Value Cap enforced: resale strictly limited to original face value with zero platform profit."
+  }),
+
+  /** Japan (Act on Prohibiting Unauthorized Resale of Specified Tickets / チケット不正転売禁止法) */
+  JP_ANTI_SCALP_ACT: PolicyConfigSchema.parse({
+    jurisdictionCode: "JP",
+    transferMode: "EXCHANGE_POOL_ONLY",
+    resalePriceCapBps: 10000,
+    feeAbsorptionPolicy: "AT_COST_PASSTHROUGH",
+    identityVerificationLevel: "SMS_CARRIER_VERIFIED",
+    maxTicketsPerIdentity: 4,
+    maxTransferHops: 0,
+    credentialRevealHoursBeforeStart: 3,
+    credentialTokenTtlSeconds: 180,
+    exchangeOpenDaysBeforeStart: 14,
+    exchangeCloseMinutesAfterStart: 15,
+    nativeRefundWindowDays: 170,
+    delaySellerRefundUntilEventComplete: false,
+    estimatedSecondaryMarkupMultiplierBps: 45000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: false,
+    mandatoryAntiScalpNotice:
+      "特定興行入場券：興行主の同意のない有償譲渡は禁止されています（チケット不正転売禁止法対象）。"
+  }),
+
+  /** Taiwan real-name strict preset (文化創意產業發展法 §10-1 零黃牛溢價) */
   TW_REAL_NAME_STRICT: PolicyConfigSchema.parse({
     jurisdictionCode: "TW",
     transferMode: "EXCHANGE_POOL_ONLY",
@@ -72,7 +225,12 @@ export const POLICY_PRESETS = {
     exchangeCloseMinutesAfterStart: 15,
     nativeRefundWindowDays: 170,
     delaySellerRefundUntilEventComplete: false,
-    estimatedSecondaryMarkupMultiplierBps: 50000
+    estimatedSecondaryMarkupMultiplierBps: 50000,
+    requireAllInUpfrontPricing: true,
+    requireStrongCustomerAuth: true,
+    gdprErasureEnabled: false,
+    mandatoryAntiScalpNotice:
+      "依文化創意產業發展法第 10-1 條，嚴禁加價轉售；本場次僅限官方實名原價交換池。"
   })
 } as const;
 
@@ -82,20 +240,57 @@ export interface JurisdictionComplianceResult {
   errors: string[];
 }
 
+export function isGdprScaJurisdiction(jurisdictionCode: string): boolean {
+  const upper = jurisdictionCode.toUpperCase();
+  return GDPR_SCA_JURISDICTION_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
+
 export function validatePolicyForJurisdiction(
   rawPolicy: PolicyConfig
 ): JurisdictionComplianceResult {
   const policy = PolicyConfigSchema.parse(rawPolicy);
   const warnings: string[] = [];
   const errors: string[] = [];
+  const code = policy.jurisdictionCode.toUpperCase();
 
   const isMandatoryTransferState = (
     US_MANDATORY_TRANSFER_STATES as readonly string[]
-  ).includes(policy.jurisdictionCode.toUpperCase());
+  ).includes(code);
 
   if (isMandatoryTransferState && policy.transferMode !== "DIRECT_TRANSFER_ALLOWED") {
     errors.push(
       `Jurisdiction ${policy.jurisdictionCode} protects consumer ticket transferability; transferMode must be DIRECT_TRANSFER_ALLOWED instead of ${policy.transferMode}.`
+    );
+  }
+
+  if (code.startsWith("US-") && !policy.requireAllInUpfrontPricing) {
+    errors.push(
+      `Jurisdiction ${policy.jurisdictionCode} requires all-in upfront pricing under US FTC 16 C.F.R. Part 464.`
+    );
+  }
+
+  if (isGdprScaJurisdiction(code)) {
+    if (!policy.gdprErasureEnabled) {
+      errors.push(
+        `Jurisdiction ${policy.jurisdictionCode} requires GDPR Article 17 erasure support (gdprErasureEnabled must be true).`
+      );
+    }
+    if (!policy.requireStrongCustomerAuth) {
+      errors.push(
+        `Jurisdiction ${policy.jurisdictionCode} requires PSD2/UK Strong Customer Authentication (requireStrongCustomerAuth must be true).`
+      );
+    }
+  }
+
+  if (code === "JP" && !policy.mandatoryAntiScalpNotice?.trim()) {
+    errors.push(
+      "Jurisdiction JP requires mandatoryAntiScalpNotice on the ticket to qualify under Japan's Ticket Resale Prohibition Act."
+    );
+  }
+
+  if (code === "EU-IT" && policy.identityVerificationLevel !== "GOV_ID_KYC") {
+    warnings.push(
+      "Italy (EU-IT) AGCOM nominativo rules typically mandate GOV_ID_KYC identity verification for venues over 5,000 seats."
     );
   }
 
@@ -141,46 +336,46 @@ export function assertResalePriceAllowed(
   const maxAllowed = computeMaxAllowedResaleCents(faceValueCents, policy);
   if (requestedPriceCents > maxAllowed) {
     throw new Error(
-      `Anti-scalping violation: requested resale price (${requestedPriceCents} cents) exceeds face-value cap (${maxAllowed} cents).`
+      `Anti-scalping violation: requested resale price (${requestedPriceCents} minor units) exceeds face-value cap (${maxAllowed} minor units).`
     );
   }
 }
 
 /**
- * Estimates single-leg card processing fee in integer cents (default Stripe US: 2.9% + $0.30).
+ * Estimates single-leg card processing fee in integer minor units.
  */
 export function estimateGatewayFeeCents(
-  amountCents: number,
+  amountMinorUnits: number,
   gatewayRateBps = 290,
-  gatewayFixedCents = 30
+  gatewayFixedMinor = 30
 ): number {
-  if (amountCents <= 0) return 0;
-  return Math.round((amountCents * gatewayRateBps) / 10000) + gatewayFixedCents;
+  if (amountMinorUnits <= 0) return 0;
+  return Math.round((amountMinorUnits * gatewayRateBps) / 10000) + gatewayFixedMinor;
 }
 
 /**
- * Calculates exact integer-cent breakdown for an atomic Refund-and-Reissue exchange cycle.
- * Remember: payment processors do NOT return original processing fees when refunding the seller,
- * AND they charge a new processing fee on the buyer's checkout.
+ * Calculates exact integer minor-unit breakdown for an atomic Refund-and-Reissue exchange cycle.
+ * Supports regional currency fee profiles (USD, EUR, GBP, TWD, JPY, AUD).
  */
 export function calculateResaleBreakdown(
   faceValueCents: number,
   feePolicy: FeeAbsorptionPolicy,
-  gatewayRateBps = 290,
-  gatewayFixedCents = 30
+  gatewayRateBps?: number,
+  gatewayFixedCents?: number,
+  currency = "USD"
 ): ResalePriceBreakdown {
   if (!Number.isInteger(faceValueCents) || faceValueCents <= 0) {
     throw new Error("faceValueCents must be a positive integer.");
   }
 
-  const originalUnreturnedFee = estimateGatewayFeeCents(
-    faceValueCents,
-    gatewayRateBps,
-    gatewayFixedCents
-  );
+  const currencySpec = getCurrencySpec(currency);
+  const rateBps = gatewayRateBps ?? currencySpec.defaultGatewayRateBps;
+  const fixedMinor = gatewayFixedCents ?? currencySpec.defaultGatewayFixedMinor;
+
+  const originalUnreturnedFee = estimateGatewayFeeCents(faceValueCents, rateBps, fixedMinor);
 
   if (feePolicy === "ORGANIZER_ABSORBS") {
-    const newLegFee = estimateGatewayFeeCents(faceValueCents, gatewayRateBps, gatewayFixedCents);
+    const newLegFee = estimateGatewayFeeCents(faceValueCents, rateBps, fixedMinor);
     const totalGatewayCost = originalUnreturnedFee + newLegFee;
     return {
       faceValueCents,
@@ -195,14 +390,9 @@ export function calculateResaleBreakdown(
   }
 
   if (feePolicy === "AT_COST_PASSTHROUGH") {
-    // Buyer pays exact new-leg PSP fee; seller receives 100% face value; organizer absorbs only unreturned original fee
-    const newLegFee = estimateGatewayFeeCents(faceValueCents, gatewayRateBps, gatewayFixedCents);
+    const newLegFee = estimateGatewayFeeCents(faceValueCents, rateBps, fixedMinor);
     const buyerPaysCents = faceValueCents + newLegFee;
-    const actualNewLegFee = estimateGatewayFeeCents(
-      buyerPaysCents,
-      gatewayRateBps,
-      gatewayFixedCents
-    );
+    const actualNewLegFee = estimateGatewayFeeCents(buyerPaysCents, rateBps, fixedMinor);
     const totalGatewayCost = originalUnreturnedFee + actualNewLegFee;
     return {
       faceValueCents,
@@ -216,8 +406,7 @@ export function calculateResaleBreakdown(
     };
   }
 
-  // SPLIT_AT_COST: seller absorbs original non-refundable fee, buyer absorbs new checkout fee
-  const newLegFee = estimateGatewayFeeCents(faceValueCents, gatewayRateBps, gatewayFixedCents);
+  const newLegFee = estimateGatewayFeeCents(faceValueCents, rateBps, fixedMinor);
   const buyerPaysCents = faceValueCents + newLegFee;
   const sellerDeductionCents = Math.min(originalUnreturnedFee, faceValueCents);
   const sellerReceivesCents = faceValueCents - sellerDeductionCents;
@@ -235,9 +424,6 @@ export function calculateResaleBreakdown(
   };
 }
 
-/**
- * Routes seller settlement around card-network 180-day refund cliffs.
- */
 export function selectSettlementRoute(
   originalPaidAt: Date,
   now: Date,
@@ -259,7 +445,7 @@ export function isExchangeWindowOpen(
   const openAtMs =
     eventStartsAt.getTime() - policy.exchangeOpenDaysBeforeStart * 24 * 60 * 60 * 1000;
   const closeAtMs =
-    eventStartsAt.getTime() + policy.exchangeCloseMinutesAfterStart * 60 * 1000;
+    eventStartsAt.getTime() + policy.exchangeCloseMinutesAfterStart * 60 * 60 * 1000 / 60;
   const nowMs = now.getTime();
   return nowMs >= openAtMs && nowMs <= closeAtMs;
 }

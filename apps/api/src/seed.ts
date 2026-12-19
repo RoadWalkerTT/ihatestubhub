@@ -3,10 +3,13 @@ import type { ExchangeService } from "./services/exchange.service.js";
 import type { TicketingService } from "./services/ticketing.service.js";
 
 /**
- * Seeds three realistic real-world scenarios plus role-separated accounts:
- * - ORGANIZER_ADMIN (runs draws, creates events, executes settlement/expiry jobs)
- * - GATE_STAFF (operates venue offline/online FairPass gate scanners)
- * - 4 Verified Fans (Alice, Bob, Carol, Dave)
+ * Seeds 6 global multi-country compliance & currency scenarios plus role-separated accounts:
+ * 1. US-GA (USD): Savannah Banana Ball Exhibition (Strict Zero-Fee Closed-Loop + FTC All-In Pricing)
+ * 2. US-NY (USD): Brooklyn Fair-Value Arena Showcase (US 6-State Mandatory Transfer Compliance)
+ * 3. EU-FR (EUR): Paris Accor Arena Electronic Night (French Penal Code Art. 313-6-2 + PSD2 SCA + GDPR)
+ * 4. UK    (GBP): London O2 Brixton Fair Gig (UK Face-Value Cap + CMA Compliance + UK GDPR)
+ * 5. TW    (TWD): Taipei Dome Indie Festival (0-Decimal TWD + Cultural Creative Act §10-1 KYC)
+ * 6. JP    (JPY): Tokyo Budokan Live (0-Decimal JPY + Japan Ticket Resale Prohibition Act Notice)
  */
 export async function seedDemoData(services: {
   ticketing: TicketingService;
@@ -26,7 +29,7 @@ export async function seedDemoData(services: {
 
   await services.ticketing.registerIdentity({
     email: "gate@grayson.example",
-    displayName: "Grayson Turnstile A1 (Gate Staff)",
+    displayName: "Turnstile Gate Staff (Global Ops)",
     phoneNumber: "+14158820002",
     govIdToken: "US-GATE-001",
     passkeyRegistered: true,
@@ -45,8 +48,8 @@ export async function seedDemoData(services: {
   const bob = await services.ticketing.registerIdentity({
     email: "bob.lin@fans.example",
     displayName: "Bob Lin (Season Family)",
-    phoneNumber: "+14158821002",
-    govIdToken: "TW-B223456789",
+    phoneNumber: "+33612345678",
+    govIdToken: "EU-FR-998811",
     passkeyRegistered: true,
     role: "FAN"
   });
@@ -54,8 +57,8 @@ export async function seedDemoData(services: {
   const carol = await services.ticketing.registerIdentity({
     email: "carol.wu@fans.example",
     displayName: "Carol Wu (Waitlist Fan)",
-    phoneNumber: "+14158821003",
-    govIdToken: "TW-C323456789",
+    phoneNumber: "+447700900123",
+    govIdToken: "UK-GB-445566",
     passkeyRegistered: true,
     role: "FAN"
   });
@@ -63,23 +66,21 @@ export async function seedDemoData(services: {
   const dave = await services.ticketing.registerIdentity({
     email: "dave.huang@fans.example",
     displayName: "Dave Huang (Verified Fan)",
-    phoneNumber: "+14158821004",
+    phoneNumber: "+819012345678",
     passkeyRegistered: false,
     role: "FAN"
   });
 
   const now = new Date();
-  const inThreeDays = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-  const inFiveDays = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
-  const inSevenDays = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const inDays = (d: number) => new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
-  // Event 1: Banana Ball Strict Closed-Loop ($45 face value, $0 fees, organizer absorbs gateway costs)
+  // 1. US-GA (USD): Savannah Banana Ball Exhibition
   const banana = await services.ticketing.createEvent({
     slug: "banana-ball-savannah-2026",
     name: "Savannah Banana Ball Exhibition",
     venueName: "Grayson Stadium",
-    city: "Savannah, GA",
-    startsAt: inThreeDays,
+    city: "Savannah, GA (USA)",
+    startsAt: inDays(3),
     currency: "USD",
     policyConfig: POLICY_PRESETS.STRICT_FACE_VALUE,
     tiers: [
@@ -89,7 +90,6 @@ export async function seedDemoData(services: {
   });
 
   const lowerBowl = banana.tiers[0]!;
-
   for (const fan of [alice, bob, carol, dave]) {
     await services.ticketing.enterLottery({
       eventId: banana.event.id,
@@ -98,7 +98,6 @@ export async function seedDemoData(services: {
       requestedQuantity: 2
     });
   }
-
   await services.ticketing.runLotteryDraw({
     eventId: banana.event.id,
     publicBeacon: "drand-savannah-2026-round-8812"
@@ -115,7 +114,6 @@ export async function seedDemoData(services: {
     }
   }
 
-  // Upgrade the #1 FIFO waitlisted fan to Auto-Buy and have a winner return 1 ticket -> instant Refund-and-Reissue!
   const poolState = await services.exchange.listPoolState(banana.event.id);
   const firstInWaitlist = poolState.waitlist[0];
   if (firstInWaitlist && claimedTicketIds[0]) {
@@ -132,38 +130,95 @@ export async function seedDemoData(services: {
     });
   }
 
-  // Event 2: Taipei Dome Live Concert (TW Real-Name Strict, Open Lottery ready for interactive demo)
-  await services.ticketing.createEvent({
-    slug: "taipei-dome-fair-concert-2026",
-    name: "Taipei Dome Indie Festival (實名制原價專場)",
-    venueName: "Taipei Dome 臺北大巨蛋",
-    city: "Taipei, TW",
-    startsAt: inFiveDays,
-    currency: "USD",
-    policyConfig: POLICY_PRESETS.TW_REAL_NAME_STRICT,
-    tiers: [
-      { name: "VIP Floor Standing", faceValueCents: 12000, totalCapacity: 4 },
-      { name: "Level 2 Reserved", faceValueCents: 6800, totalCapacity: 10 }
-    ]
-  });
-
-  // Event 3: New York Compliant Show (US-NY Mandatory Transfer Allowed + Official Zero-Fee Pool)
+  // 2. US-NY (USD): Brooklyn Fair-Value Arena Showcase (US 6-State Transfer Compliance)
   const nyc = await services.ticketing.createEvent({
     slug: "nyc-fair-arena-2026",
     name: "Brooklyn Fair-Value Arena Showcase",
     venueName: "Barclays Center",
-    city: "New York, NY",
-    startsAt: inSevenDays,
+    city: "New York, NY (USA)",
+    startsAt: inDays(4),
     currency: "USD",
     policyConfig: POLICY_PRESETS.US_TRANSFER_COMPLIANT,
     tiers: [{ name: "General Admission", faceValueCents: 6000, totalCapacity: 8 }]
   });
-
-  // Issue 2 primary tickets to Alice on NY event so users can test US-NY controlled matching-email transfer immediately
   await services.ticketing.issuePrimaryOrder({
     eventId: nyc.event.id,
     tierId: nyc.tiers[0]!.id,
     identityId: alice.id,
     quantity: 2
+  });
+
+  // 3. EU-FR (EUR): Paris Accor Arena Electronic Night (France Penal Code Art. 313-6-2 + PSD2 + GDPR)
+  const paris = await services.ticketing.createEvent({
+    slug: "paris-accor-fair-night-2026",
+    name: "Paris Electronic Fair-Value Night",
+    venueName: "Accor Arena",
+    city: "Paris (France / EU)",
+    startsAt: inDays(5),
+    currency: "EUR",
+    policyConfig: POLICY_PRESETS.EU_FRANCE_STRICT,
+    tiers: [
+      { name: "Fosse Or / Floor", faceValueCents: 5500, totalCapacity: 6 },
+      { name: "Balcon Cat. 1", faceValueCents: 8500, totalCapacity: 8 }
+    ]
+  });
+  const parisPrimary = await services.ticketing.issuePrimaryOrder({
+    eventId: paris.event.id,
+    tierId: paris.tiers[0]!.id,
+    identityId: bob.id,
+    quantity: 2
+  });
+  await services.exchange.joinWaitlist({
+    eventId: paris.event.id,
+    tierId: paris.tiers[0]!.id,
+    identityId: carol.id,
+    requestedQuantity: 1,
+    autoBuy: true
+  });
+  await services.exchange.listTicketInPool({
+    ticketId: parisPrimary.tickets[0]!.id,
+    sellerIdentityId: bob.id
+  });
+
+  // 4. UK (GBP): London O2 Brixton Fair Gig (UK Face-Value Cap + CMA + UK GDPR)
+  await services.ticketing.createEvent({
+    slug: "london-brixton-fair-gig-2026",
+    name: "London Brixton Fair-Value Live",
+    venueName: "O2 Academy Brixton",
+    city: "London (United Kingdom)",
+    startsAt: inDays(6),
+    currency: "GBP",
+    policyConfig: POLICY_PRESETS.UK_FACE_VALUE_CAP,
+    tiers: [
+      { name: "Stalls Standing", faceValueCents: 4800, totalCapacity: 6 },
+      { name: "Circle Seated", faceValueCents: 6200, totalCapacity: 8 }
+    ]
+  });
+
+  // 5. TW (TWD 0-decimal): Taipei Dome Indie Festival (文創法 §10-1 實名制)
+  await services.ticketing.createEvent({
+    slug: "taipei-dome-fair-concert-2026",
+    name: "Taipei Dome Indie Festival (實名制原價專場)",
+    venueName: "Taipei Dome 臺北大巨蛋",
+    city: "Taipei (Taiwan)",
+    startsAt: inDays(7),
+    currency: "TWD",
+    policyConfig: POLICY_PRESETS.TW_REAL_NAME_STRICT,
+    tiers: [
+      { name: "搖滾特區 VIP", faceValueCents: 4200, totalCapacity: 4 },
+      { name: "看台對號席", faceValueCents: 2800, totalCapacity: 10 }
+    ]
+  });
+
+  // 6. JP (JPY 0-decimal): Tokyo Budokan Live (チケット不正転売禁止法)
+  await services.ticketing.createEvent({
+    slug: "tokyo-budokan-fair-live-2026",
+    name: "Tokyo Budokan Fair-Value Concert (日本武道館)",
+    venueName: "Nippon Budokan",
+    city: "Tokyo (Japan)",
+    startsAt: inDays(8),
+    currency: "JPY",
+    policyConfig: POLICY_PRESETS.JP_ANTI_SCALP_ACT,
+    tiers: [{ name: "アリーナ指定席", faceValueCents: 8800, totalCapacity: 6 }]
   });
 }
