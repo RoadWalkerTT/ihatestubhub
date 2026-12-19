@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **OpenAPI 3.1 Specification & Public Browser Lottery Auditor:**
   - Live OpenAPI 3.1 machine-readable contract served at `GET /openapi.json`.
   - 1-click client-side SHA-256 Commit-Reveal fairness verifier inside the Next.js Lottery tab.
+- **Zero-Rebuild Cloud Deployment & Release Packaging:**
+  - Runtime same-origin Next.js proxy (`/api-proxy/[...path]`) eliminating build-time API URL baking and cross-domain cookie issues across Docker Compose, Render, Fly.io, and Railway.
+  - Added `render.yaml`, `fly.api.toml`, `fly.web.toml`, `railway.json`, `docs/DEPLOYMENT.md`, and `docs/releases/v0.3.0.md`.
 
 ## [0.2.0] - 2026-12-20
 
