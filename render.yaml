@@ -1,0 +1,45 @@
+# Render Blueprint: One-Click Fair-Value Ticketing Sandbox / Starter Stack
+# Docs: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: ihatestubhub-db
+    plan: free
+    databaseName: fairticket
+    user: fairticket
+
+services:
+  - type: web
+    name: ihatestubhub-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ihatestubhub-db
+          property: connectionString
+      - key: PAYMENT_PROVIDER
+        value: mock
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: IDENTITY_PEPPER
+        generateValue: true
+      - key: STRIPE_WEBHOOK_SECRET
+        generateValue: true
+      - key: EXTERNAL_ISSUER_WEBHOOK_SECRET
+        generateValue: true
+
+  - type: web
+    name: ihatestubhub-web
+    runtime: docker
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    plan: free
+    envVars:
+      - key: API_INTERNAL_URL
+        fromService:
+          type: web
+          name: ihatestubhub-api
+          property: hostport

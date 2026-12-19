@@ -78,6 +78,8 @@ npm run dev:web
 docker compose up --build
 ```
 
+雲端一鍵部署範本（Render `render.yaml`、Fly.io 私有網路組態、Railway 與 Next.js 同源執行期代理設定）詳見 [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)。
+
 ---
 
 ## 參與貢獻與治理規範

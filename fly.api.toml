@@ -1,0 +1,27 @@
+# Fly.io configuration for @ihatestubhub/api
+# Deploy: fly launch --config fly.api.toml --copy-config
+
+app = "ihatestubhub-api"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "apps/api/Dockerfile"
+
+[env]
+  PORT = "4000"
+  PAYMENT_PROVIDER = "mock"
+  SEED_DEMO_DATA = "true"
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  timeout = "5s"
+  path = "/health"

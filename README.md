@@ -101,11 +101,13 @@ In a second terminal, start the Web portal on `http://localhost:3000`:
 npm run dev:web
 ```
 
-### Docker Compose (PostgreSQL 16 + Redis 7)
+### Docker Compose & Cloud One-Click Deploy
 
 ```bash
 docker compose up --build
 ```
+
+Production cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` / `fly.web.toml`, Railway `railway.json`) and same-origin runtime proxy details are documented in [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
 
 ---
 

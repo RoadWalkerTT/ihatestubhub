@@ -1,0 +1,73 @@
+# Cloud & Self-Hosting Deployment Guide
+
+`ihatestubhub` ships with a **runtime same-origin API proxy** (`/api-proxy/[...path]`) inside `@ihatestubhub/web`. That means:
+
+1. You never need to rebuild the Next.js Docker image when changing the backend API URL.
+2. First-party `HttpOnly` session cookies (`fth_session`) work cleanly over HTTPS without cross-origin cookie blocking.
+3. Internal cluster networking (Docker Compose, Fly.io 6PN, Kubernetes Services) works directly via `API_INTERNAL_URL`.
+
+---
+
+## Option 1: Render Blueprint (1-Click Full Stack)
+
+This repository includes [`render.yaml`](../render.yaml), which provisions:
+- `ihatestubhub-db` (managed PostgreSQL)
+- `ihatestubhub-api` (Hono API with `/health` check and auto-generated secrets)
+- `ihatestubhub-web` (Next.js portal proxying to `ihatestubhub-api`)
+
+Steps:
+1. Fork or push this repository to GitHub.
+2. In Render Dashboard, select **New -> Blueprint**, choose your repository, and apply `render.yaml`.
+3. `/api-proxy/[...path]` automatically normalizes Render's `host:port` internal address into `http://<host>:<port>` with zero manual configuration required.
+
+---
+
+## Option 2: Fly.io (Private 6PN Networking)
+
+Deploy the API first, attach managed Postgres (or keep embedded PGlite for ephemeral demos), then deploy the Web portal:
+
+```bash
+# 1. Deploy API
+fly launch --config fly.api.toml --copy-config --no-deploy
+fly secrets set IDENTITY_PEPPER="$(openssl rand -hex 32)" STRIPE_WEBHOOK_SECRET="$(openssl rand -hex 24)"
+fly deploy --config fly.api.toml
+
+# 2. Deploy Web Portal (talks to API over Fly private network)
+fly launch --config fly.web.toml --copy-config --no-deploy
+fly deploy --config fly.web.toml
+```
+
+---
+
+## Option 3: Railway
+
+1. Create a new Railway project with two services pointing at this repository plus a Railway PostgreSQL plugin (and optional Redis plugin):
+   - **API Service:** Dockerfile `apps/api/Dockerfile`, attach `DATABASE_URL` and optional `REDIS_URL`.
+   - **Web Service:** Dockerfile `apps/web/Dockerfile`, set `API_INTERNAL_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:4000`.
+
+---
+
+## Option 4: Self-Hosted Docker Compose
+
+```bash
+docker compose up --build -d
+```
+
+Services:
+- Web Portal: `http://localhost:3000`
+- API + OpenAPI 3.1 Spec: `http://localhost:4000/openapi.json`
+- PostgreSQL 16 + Redis 7 pre-wired with health checks.
+
+---
+
+## Production Go-Live Checklist
+
+Before accepting live fan payments for a real event:
+
+1. Set `NODE_ENV=production` on `@ihatestubhub/api` (disables `devPreviewCode` in OTP responses and requires an external SMS/Email OTP delivery integration).
+2. Set `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
+3. Provision managed PostgreSQL 16+ (`DATABASE_URL`) and Redis 7+ (`REDIS_URL`).
+4. Configure your payment provider:
+   - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.
+   - **Taiwan (文創法 §10-1):** `PAYMENT_PROVIDER=tappay`, `TAPPAY_PARTNER_KEY`, `TAPPAY_MERCHANT_ID`, `TAPPAY_SANDBOX=false`.
+5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
