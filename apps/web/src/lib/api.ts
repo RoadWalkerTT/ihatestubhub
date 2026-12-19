@@ -3,13 +3,29 @@ import type { PolicyConfig, RevocationListBundle } from "@ihatestubhub/core";
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 
+let activeSessionToken: string | null = null;
+
+export function setSessionToken(token: string | null) {
+  activeSessionToken = token;
+}
+
+export function getSessionToken(): string | null {
+  return activeSessionToken;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    ...((init?.headers as Record<string, string>) ?? {})
+  };
+  if (activeSessionToken) {
+    headers.authorization = `Bearer ${activeSessionToken}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: {
-      "content-type": "application/json",
-      ...(init?.headers ?? {})
-    },
+    headers,
+    credentials: "include",
     cache: "no-store"
   });
   const data = (await res.json()) as T & { error?: string };
@@ -23,9 +39,11 @@ export interface IdentityRecord {
   id: string;
   email: string;
   displayName: string;
+  role: "FAN" | "ORGANIZER_ADMIN" | "GATE_STAFF";
   verificationLevel: string;
   passkeyRegistered: boolean;
   storeCreditCents: number;
+  riskScore?: number;
 }
 
 export interface TicketTierRecord {
@@ -102,6 +120,16 @@ export interface WaitlistEntryRecord {
   fifoPosition: number;
 }
 
+export interface TransferRecord {
+  id: string;
+  ticketId: string;
+  seatLabel: string;
+  fromIdentityId: string;
+  toEmail: string;
+  status: string;
+  expiresAt: string;
+}
+
 export interface OfflineGateBundle {
   eventId: string;
   eventName: string;
@@ -139,6 +167,26 @@ export interface TelemetryResponse {
 }
 
 export const api = {
+  // --- Auth ---
+  requestOtp: (email: string) =>
+    request<{ challengeId: string; expiresAt: string; devPreviewCode?: string }>(
+      "/api/auth/otp/request",
+      {
+        method: "POST",
+        body: JSON.stringify({ email })
+      }
+    ),
+  verifyOtp: (challengeId: string, code: string) =>
+    request<{ sessionToken: string; expiresAt: string; identity: IdentityRecord }>(
+      "/api/auth/otp/verify",
+      {
+        method: "POST",
+        body: JSON.stringify({ challengeId, code })
+      }
+    ),
+  logout: () => request<{ loggedOut: boolean }>("/api/auth/logout", { method: "POST" }),
+
+  // --- Identities & Events ---
   listIdentities: () => request<{ identities: IdentityRecord[] }>("/api/identities"),
   registerIdentity: (payload: {
     email: string;
@@ -154,10 +202,7 @@ export const api = {
   listEvents: () => request<{ events: EventRecord[] }>("/api/events"),
   listLotteryEntries: (eventId: string) =>
     request<{ entries: LotteryEntryRecord[] }>(`/api/events/${eventId}/lottery`),
-  enterLottery: (
-    eventId: string,
-    payload: { tierId: string; identityId: string; requestedQuantity: number }
-  ) =>
+  enterLottery: (eventId: string, payload: { tierId: string; requestedQuantity: number }) =>
     request<{ entry: LotteryEntryRecord }>(`/api/events/${eventId}/lottery/entries`, {
       method: "POST",
       body: JSON.stringify(payload)
@@ -180,11 +225,7 @@ export const api = {
     request<{ listings: ExchangeListingRecord[]; waitlist: WaitlistEntryRecord[] }>(
       `/api/events/${eventId}/exchange`
     ),
-  listTicketInPool: (payload: {
-    ticketId: string;
-    sellerIdentityId: string;
-    requestedPriceCents?: number;
-  }) =>
+  listTicketInPool: (payload: { ticketId: string; requestedPriceCents?: number }) =>
     request<{ listing: ExchangeListingRecord; matchOutcome: Record<string, unknown> }>(
       "/api/exchange/listings",
       {
@@ -192,14 +233,14 @@ export const api = {
         body: JSON.stringify(payload)
       }
     ),
-  withdrawListing: (listingId: string, sellerIdentityId: string) =>
+  withdrawListing: (listingId: string) =>
     request<{ withdrawn: boolean }>(`/api/exchange/listings/${listingId}/withdraw`, {
       method: "POST",
-      body: JSON.stringify({ sellerIdentityId })
+      body: JSON.stringify({})
     }),
   joinWaitlist: (
     eventId: string,
-    payload: { tierId: string; identityId: string; requestedQuantity: number; autoBuy: boolean }
+    payload: { tierId: string; requestedQuantity: number; autoBuy: boolean }
   ) =>
     request<{ waitlistEntry: WaitlistEntryRecord; matchOutcome: Record<string, unknown> }>(
       `/api/events/${eventId}/waitlist`,
@@ -208,12 +249,31 @@ export const api = {
         body: JSON.stringify(payload)
       }
     ),
-  claimWaitlistOffer: (entryId: string, buyerIdentityId: string) =>
+  claimWaitlistOffer: (entryId: string) =>
     request<{ outcome: Record<string, unknown> }>(`/api/waitlist/${entryId}/claim`, {
       method: "POST",
-      body: JSON.stringify({ buyerIdentityId })
+      body: JSON.stringify({})
     }),
-  issueFairPass: (ticketId: string, ownerIdentityId: string, bypassDelayForDemo: boolean) =>
+
+  // --- Controlled Direct Transfers (US-NY Compliance) ---
+  listTransfers: (eventId: string) =>
+    request<{ transfers: TransferRecord[] }>(`/api/events/${eventId}/transfers`),
+  initiateTransfer: (ticketId: string, toEmail: string) =>
+    request<{ transfer: TransferRecord }>("/api/transfers", {
+      method: "POST",
+      body: JSON.stringify({ ticketId, toEmail })
+    }),
+  acceptTransfer: (transferId: string) =>
+    request<{ revokedTicketId: string; newTicket: TicketRecord }>(
+      `/api/transfers/${transferId}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify({})
+      }
+    ),
+
+  // --- Open FairPass & Offline Gate ---
+  issueFairPass: (ticketId: string, bypassDelayForDemo: boolean) =>
     request<{
       token: string;
       payload: Record<string, unknown>;
@@ -221,7 +281,7 @@ export const api = {
       delayedRevealBypassed: boolean;
     }>(`/api/tickets/${ticketId}/fairpass`, {
       method: "POST",
-      body: JSON.stringify({ ownerIdentityId, bypassDelayForDemo })
+      body: JSON.stringify({ bypassDelayForDemo })
     }),
   getGateBundle: (eventId: string) =>
     request<OfflineGateBundle>(`/api/events/${eventId}/gate/bundle`),
@@ -236,6 +296,29 @@ export const api = {
     }>(`/api/events/${eventId}/gate/checkin`, {
       method: "POST",
       body: JSON.stringify({ token, gateId })
+    }),
+  syncOfflineGateBatch: (
+    eventId: string,
+    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>
+  ) =>
+    request<{
+      syncedCount: number;
+      conflictCount: number;
+      rejectedCount: number;
+      results: Array<{ gateId: string; status: string; ticketId?: string; reasonCode?: string }>;
+    }>(`/api/events/${eventId}/gate/sync-batch`, {
+      method: "POST",
+      body: JSON.stringify({ scans })
+    }),
+
+  // --- Admin Maintenance & Telemetry ---
+  runExpireOffersJob: () =>
+    request<{ expiredCount: number; rematchedCount: number }>("/api/admin/jobs/expire-offers", {
+      method: "POST"
+    }),
+  runReleaseSettlementsJob: () =>
+    request<{ releasedCount: number }>("/api/admin/jobs/release-settlements", {
+      method: "POST"
     }),
   getTelemetry: (eventId: string) =>
     request<TelemetryResponse>(`/api/events/${eventId}/telemetry`)

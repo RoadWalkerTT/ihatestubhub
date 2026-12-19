@@ -3,13 +3,34 @@ CREATE TABLE IF NOT EXISTS identities (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'FAN',
   phone_hash TEXT NOT NULL UNIQUE,
   identity_dedup_hash TEXT NOT NULL UNIQUE,
   verification_level TEXT NOT NULL,
   passkey_registered BOOLEAN NOT NULL DEFAULT FALSE,
+  passkey_public_key_hex TEXT,
   store_credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (store_credit_cents >= 0),
   risk_score INTEGER NOT NULL DEFAULT 0,
   is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  id TEXT PRIMARY KEY,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id TEXT PRIMARY KEY,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -138,6 +159,22 @@ CREATE TABLE IF NOT EXISTS ticket_audit_events (
   actor_identity_id TEXT,
   action TEXT NOT NULL,
   metadata JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pending_settlements (
+  id TEXT PRIMARY KEY,
+  listing_id TEXT NOT NULL UNIQUE REFERENCES exchange_listings(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  seller_identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  buyer_order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  original_payment_intent_id TEXT NOT NULL,
+  settlement_route TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+  currency TEXT NOT NULL DEFAULT 'USD',
+  release_at TIMESTAMPTZ NOT NULL,
+  status TEXT NOT NULL DEFAULT 'HELD',
+  settlement_ref_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;

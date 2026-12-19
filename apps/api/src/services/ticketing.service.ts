@@ -38,7 +38,9 @@ export class TicketingService {
     private readonly identityAdapter: IdentityVerificationAdapter
   ) {}
 
-  async registerIdentity(input: VerifiedIdentityInput) {
+  async registerIdentity(
+    input: VerifiedIdentityInput & { role?: "FAN" | "ORGANIZER_ADMIN" | "GATE_STAFF" }
+  ) {
     const verified = await this.identityAdapter.verifyAndHash(input);
     const id = uid("ident");
 
@@ -58,6 +60,7 @@ export class TicketingService {
         id,
         email: input.email.trim().toLowerCase(),
         displayName: input.displayName.trim(),
+        role: input.role ?? "FAN",
         phoneHash: verified.phoneHash,
         identityDedupHash: verified.identityDedupHash,
         verificationLevel: verified.verificationLevel,

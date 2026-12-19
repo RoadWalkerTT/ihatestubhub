@@ -202,4 +202,115 @@ export class GateService {
       receipt
     };
   }
+
+  /**
+   * Reconciles batched offline check-ins uploaded by venue gate scanners after
+   * connectivity returns, flagging any cross-gate pass-back collision in the audit ledger.
+   */
+  async syncOfflineCheckInBatch(input: {
+    eventId: string;
+    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>;
+  }) {
+    const bundle = await this.getOfflineGateBundle(input.eventId);
+    const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
+    if (!ev) throw new Error("Event not found.");
+
+    const scannedSet = new Set(bundle.checkedInTicketIds);
+    const results: Array<{
+      gateId: string;
+      status: "SYNCED" | "CONFLICT_DUPLICATE" | "REJECTED";
+      ticketId?: string;
+      reasonCode?: string;
+    }> = [];
+
+    for (const scan of input.scans) {
+      const verified = verifyFairPassOffline(scan.token, {
+        eventPublicKeyHex: bundle.eventPublicKeyHex,
+        expectedEventId: input.eventId,
+        revocationList: bundle.revocationList,
+        scannedTicketIds: scannedSet,
+        nowUnixSec: scan.scannedAtUnixSec
+      });
+
+      if (!verified.valid || !verified.payload) {
+        if (verified.reasonCode === "DUPLICATE_SCAN" && verified.payload) {
+          await this.db.insert(ticketAuditEvents).values({
+            id: uid("aud"),
+            ticketId: verified.payload.tid,
+            eventId: input.eventId,
+            actorIdentityId: null,
+            action: "OFFLINE_GATE_CROSS_CONFLICT",
+            metadata: {
+              gateId: scan.gateId,
+              scannedAtUnixSec: scan.scannedAtUnixSec
+            }
+          });
+          results.push({
+            gateId: scan.gateId,
+            status: "CONFLICT_DUPLICATE",
+            ticketId: verified.payload.tid,
+            reasonCode: verified.reasonCode
+          });
+        } else {
+          results.push({
+            gateId: scan.gateId,
+            status: "REJECTED",
+            reasonCode: verified.reasonCode
+          });
+        }
+        continue;
+      }
+
+      const ticketId = verified.payload.tid;
+      const scannedAt = new Date(scan.scannedAtUnixSec * 1000);
+      const receipt = createGateCheckInReceipt(
+        {
+          ticketId,
+          eventId: ev.id,
+          gateId: scan.gateId,
+          checkedInAtUnixSec: scan.scannedAtUnixSec,
+          ownerHash: verified.payload.oh
+        },
+        ev.ed25519PrivateKeyHex
+      );
+
+      await this.db.transaction(async (tx) => {
+        await tx.insert(gateCheckins).values({
+          id: uid("chk"),
+          ticketId,
+          eventId: ev.id,
+          gateId: scan.gateId,
+          ownerHash: verified.payload!.oh,
+          receiptSignatureHex: receipt.signatureHex,
+          checkedInAt: scannedAt
+        });
+        await tx
+          .update(tickets)
+          .set({ status: "CHECKED_IN", updatedAt: scannedAt })
+          .where(eq(tickets.id, ticketId));
+        await tx.insert(ticketAuditEvents).values({
+          id: uid("aud"),
+          ticketId,
+          eventId: ev.id,
+          actorIdentityId: null,
+          action: "GATE_OFFLINE_BATCH_SYNCED",
+          metadata: {
+            gateId: scan.gateId,
+            scannedAtUnixSec: scan.scannedAtUnixSec,
+            receiptSignatureHex: receipt.signatureHex
+          }
+        });
+      });
+
+      scannedSet.add(ticketId);
+      results.push({ gateId: scan.gateId, status: "SYNCED", ticketId });
+    }
+
+    return {
+      syncedCount: results.filter((r) => r.status === "SYNCED").length,
+      conflictCount: results.filter((r) => r.status === "CONFLICT_DUPLICATE").length,
+      rejectedCount: results.filter((r) => r.status === "REJECTED").length,
+      results
+    };
+  }
 }

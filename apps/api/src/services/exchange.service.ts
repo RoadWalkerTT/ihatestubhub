@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
   assertResalePriceAllowed,
   assertValidTicketTransition,
@@ -15,6 +15,7 @@ import {
   exchangeListings,
   identities,
   orders,
+  pendingSettlements,
   ticketAuditEvents,
   tickets,
   ticketTransfers,
@@ -502,9 +503,15 @@ export class ExchangeService {
       ev.policyConfig.nativeRefundWindowDays
     );
 
-    // Phase D-prep: Execute seller settlement (Native Refund < 170d vs Fallback Credit/Payout >= 170d)
+    const deferSettlement = ev.policyConfig.delaySellerRefundUntilEventComplete;
+    const pendingSettlementId = deferSettlement ? uid("pset") : null;
+    const deferredReleaseAt = new Date(ev.startsAt.getTime() + 24 * 60 * 60 * 1000);
+
+    // Phase D-prep: Execute seller settlement immediately OR defer until event+24h for chargeback defense
     let settlementRefId: string;
-    if (settlementRoute === "NATIVE_REFUND") {
+    if (deferSettlement) {
+      settlementRefId = `deferred:${pendingSettlementId}`;
+    } else if (settlementRoute === "NATIVE_REFUND") {
       const refund = await this.paymentAdapter.refundOriginalCharge({
         originalPaymentIntentId: originalOrder.paymentIntentId,
         amountCents: breakdown.sellerReceivesCents,
@@ -577,7 +584,21 @@ export class ExchangeService {
         .set({ status: "FULFILLED" })
         .where(eq(waitlistEntries.id, buyerEntry.id));
 
-      if (settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
+      if (deferSettlement && pendingSettlementId) {
+        await tx.insert(pendingSettlements).values({
+          id: pendingSettlementId,
+          listingId: listing.id,
+          eventId: ev.id,
+          sellerIdentityId: sellerTicket.ownerIdentityId,
+          buyerOrderId,
+          originalPaymentIntentId: originalOrder.paymentIntentId,
+          settlementRoute,
+          amountCents: breakdown.sellerReceivesCents,
+          currency: ev.currency,
+          releaseAt: deferredReleaseAt,
+          status: "HELD"
+        });
+      } else if (settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
         await tx
           .update(identities)
           .set({
@@ -805,6 +826,151 @@ export class ExchangeService {
       .orderBy(asc(waitlistEntries.fifoPosition));
 
     return { listings, waitlist };
+  }
+
+  async listTransfers(eventId: string) {
+    const eventTickets = await this.db
+      .select({ id: tickets.id, seatLabel: tickets.seatLabel })
+      .from(tickets)
+      .where(eq(tickets.eventId, eventId));
+    if (eventTickets.length === 0) return [];
+    const ticketIds = eventTickets.map((t) => t.id);
+    const seatMap = new Map(eventTickets.map((t) => [t.id, t.seatLabel]));
+
+    const rows = await this.db
+      .select()
+      .from(ticketTransfers)
+      .where(inArray(ticketTransfers.ticketId, ticketIds))
+      .orderBy(desc(ticketTransfers.createdAt));
+
+    return rows.map((r) => ({
+      ...r,
+      seatLabel: seatMap.get(r.ticketId) ?? r.ticketId
+    }));
+  }
+
+  /**
+   * Background worker method: releases stale manual waitlist holds past their 15-min TTL
+   * and immediately re-runs FIFO matching so the next fan in line gets the ticket.
+   */
+  async expireStaleOffers(now = new Date()) {
+    const expiredListings = await this.db
+      .select()
+      .from(exchangeListings)
+      .where(and(eq(exchangeListings.status, "LOCKED"), lte(exchangeListings.lockExpiresAt, now)));
+
+    let expiredCount = 0;
+    let rematchedCount = 0;
+
+    for (const listing of expiredListings) {
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(exchangeListings)
+          .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
+          .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED")));
+
+        await tx
+          .update(tickets)
+          .set({ status: "LISTED_IN_POOL", updatedAt: now })
+          .where(eq(tickets.id, listing.ticketId));
+
+        if (listing.lockedByWaitlistId) {
+          await tx
+            .update(waitlistEntries)
+            .set({ status: "EXPIRED" })
+            .where(eq(waitlistEntries.id, listing.lockedByWaitlistId));
+        }
+
+        await tx.insert(ticketAuditEvents).values({
+          id: uid("aud"),
+          ticketId: listing.ticketId,
+          eventId: listing.eventId,
+          actorIdentityId: null,
+          action: "WAITLIST_OFFER_EXPIRED_RECYCLED",
+          metadata: {
+            listingId: listing.id,
+            expiredWaitlistEntryId: listing.lockedByWaitlistId
+          }
+        });
+      });
+
+      expiredCount++;
+      const rematch = await this.tryMatchPool(listing.eventId, listing.tierId, now);
+      if (rematch.matched) rematchedCount++;
+    }
+
+    return { expiredCount, rematchedCount };
+  }
+
+  /**
+   * Background worker method: releases post-event deferred seller refunds once releaseAt passes
+   * and no chargeback dispute froze the settlement.
+   */
+  async processDueSettlements(now = new Date()) {
+    const due = await this.db
+      .select()
+      .from(pendingSettlements)
+      .where(and(eq(pendingSettlements.status, "HELD"), lte(pendingSettlements.releaseAt, now)));
+
+    let releasedCount = 0;
+    for (const item of due) {
+      let settlementRefId: string;
+      if (item.settlementRoute === "NATIVE_REFUND") {
+        const refund = await this.paymentAdapter.refundOriginalCharge({
+          originalPaymentIntentId: item.originalPaymentIntentId,
+          amountCents: item.amountCents,
+          idempotencyKey: `deferred-refund:${item.id}`
+        });
+        settlementRefId = refund.refundId;
+      } else {
+        const payout = await this.paymentAdapter.issueFallbackPayout({
+          identityId: item.sellerIdentityId,
+          amountCents: item.amountCents,
+          currency: item.currency,
+          reason: "Post-event deferred fallback settlement release"
+        });
+        settlementRefId = payout.payoutId;
+      }
+
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(pendingSettlements)
+          .set({ status: "RELEASED", settlementRefId })
+          .where(eq(pendingSettlements.id, item.id));
+
+        await tx
+          .update(exchangeListings)
+          .set({ settlementRefId })
+          .where(eq(exchangeListings.id, item.listingId));
+
+        if (item.settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
+          await tx
+            .update(identities)
+            .set({
+              storeCreditCents: sql`${identities.storeCreditCents} + ${item.amountCents}`
+            })
+            .where(eq(identities.id, item.sellerIdentityId));
+        }
+
+        await tx.insert(ticketAuditEvents).values({
+          id: uid("aud"),
+          ticketId: null,
+          eventId: item.eventId,
+          actorIdentityId: item.sellerIdentityId,
+          action: "DEFERRED_SETTLEMENT_RELEASED",
+          metadata: {
+            pendingSettlementId: item.id,
+            settlementRoute: item.settlementRoute,
+            settlementRefId,
+            amountCents: item.amountCents
+          }
+        });
+      });
+
+      releasedCount++;
+    }
+
+    return { releasedCount };
   }
 
   private async countHeldTickets(eventId: string, identityId: string): Promise<number> {

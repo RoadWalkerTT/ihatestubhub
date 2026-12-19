@@ -38,11 +38,35 @@ async function main() {
     });
   }
 
-  serve({ fetch: app.fetch, port }, (info) => {
+  // Background maintenance worker: recycles expired 15-min manual waitlist holds & releases due post-event refunds
+  const maintenanceTimer = setInterval(async () => {
+    try {
+      const expired = await services.exchange.expireStaleOffers();
+      const settled = await services.exchange.processDueSettlements();
+      if (expired.expiredCount > 0 || settled.releasedCount > 0) {
+        console.log(
+          `[ihatestubhub-worker] expiredOffers=${expired.expiredCount} rematched=${expired.rematchedCount} releasedSettlements=${settled.releasedCount}`
+        );
+      }
+    } catch (err) {
+      console.error("[ihatestubhub-worker] maintenance cycle error:", err);
+    }
+  }, 30_000);
+
+  const server = serve({ fetch: app.fetch, port }, (info) => {
     console.log(
       `[ihatestubhub-api] listening on http://localhost:${info.port} (db=${dbHandle.driver}, psp=${paymentAdapter.providerName})`
     );
   });
+
+  const shutdown = async () => {
+    clearInterval(maintenanceTimer);
+    server.close();
+    await dbHandle.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
 main().catch((err) => {

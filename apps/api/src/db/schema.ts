@@ -13,13 +13,38 @@ export const identities = pgTable("identities", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
   displayName: text("display_name").notNull(),
+  role: text("role").notNull().default("FAN"),
   phoneHash: text("phone_hash").notNull().unique(),
   identityDedupHash: text("identity_dedup_hash").notNull().unique(),
   verificationLevel: text("verification_level").notNull(),
   passkeyRegistered: boolean("passkey_registered").notNull().default(false),
+  passkeyPublicKeyHex: text("passkey_public_key_hex"),
   storeCreditCents: integer("store_credit_cents").notNull().default(0),
   riskScore: integer("risk_score").notNull().default(0),
   isBanned: boolean("is_banned").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const authChallenges = pgTable("auth_challenges", {
+  id: text("id").primaryKey(),
+  identityId: text("identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // OTP | PASSKEY
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const authSessions = pgTable("auth_sessions", {
+  id: text("id").primaryKey(),
+  identityId: text("identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -195,5 +220,30 @@ export const ticketAuditEvents = pgTable("ticket_audit_events", {
   actorIdentityId: text("actor_identity_id"),
   action: text("action").notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const pendingSettlements = pgTable("pending_settlements", {
+  id: text("id").primaryKey(),
+  listingId: text("listing_id")
+    .notNull()
+    .unique()
+    .references(() => exchangeListings.id, { onDelete: "cascade" }),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  sellerIdentityId: text("seller_identity_id")
+    .notNull()
+    .references(() => identities.id, { onDelete: "cascade" }),
+  buyerOrderId: text("buyer_order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  originalPaymentIntentId: text("original_payment_intent_id").notNull(),
+  settlementRoute: text("settlement_route").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull().default("USD"),
+  releaseAt: timestamp("release_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("HELD"), // HELD | RELEASED | FROZEN_DISPUTE
+  settlementRefId: text("settlement_ref_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
