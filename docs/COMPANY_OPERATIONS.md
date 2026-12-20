@@ -2,7 +2,7 @@
 
 A platform operator can run a dedicated API, PostgreSQL database and Redis instance for each company on one Docker host. The shared web process runs on the same host and reaches each API through its own loopback port. The [routing guide](COMPANIES.md) explains hostname matching, private API origins and the managed registry.
 
-This workflow uses mock payments, production-mode authentication and persistent data. It disables demo seeding, preview codes and sandbox resets. It does not create cloud infrastructure, change public DNS or send invitation emails.
+This workflow uses production-mode authentication and persistent data. It defaults to free tickets with simulated charges disabled. It disables demo seeding, preview codes and sandbox resets. It does not create cloud infrastructure, change public DNS or send invitation emails.
 
 ## Rehearse locally
 
@@ -46,6 +46,8 @@ Each company has a directory such as `$COMPANY_STATE_DIR/harbor`. Keep the state
 | `site.local.json` | Optional [public site defaults](CUSTOMIZATION.md) in the format of `site.example.json`. Published settings take precedence. |
 | `settings.private.json` | Optional private JSON object at mode `0600`. Use the keys `ORGANIZER_EMAIL`, `OTP_DELIVERY_URL` and `OTP_DELIVERY_TOKEN` from the [sign-in guide](ORGANIZER.md#configure-a-real-deployment). Supply both relay values together. Real sign-in requires a working relay. |
 | `instance.private.json` | Generated secrets, project identity and database selection. Protect this file and retain a separate secure backup. Do not edit it or distribute it to the web process. |
+
+For a [primary checkout pilot](DEPLOYMENT.md#customer-sign-in-and-primary-checkout), add `PAYMENT_PROVIDER` set to `stripe`, `STRIPE_SECRET_KEY` and the endpoint's `STRIPE_WEBHOOK_SECRET` together in that company's `settings.private.json`. The CLI derives `WEB_ORIGIN` from the registered HTTPS hostname. Each company should use its own account and webhook endpoint. Apply private changes with `npm run company -- start harbor`, replacing `harbor` with the company ID. Reconcile outstanding attempts before changing accounts or switching databases.
 
 Use the same `COMPANY_ROUTES_FILE` for the web service and leave `NEXT_PUBLIC_API_BASE_URL` empty. A web process in a separate network namespace cannot use these loopback addresses. For an independently hosted API, use [manual registration](COMPANIES.md#register-and-activate). The stack and database commands apply only to companies created with `provision`.
 

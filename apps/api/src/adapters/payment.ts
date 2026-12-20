@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import Stripe from "stripe";
+import { StripeCheckout, type HostedCheckout } from "./stripe-checkout.js";
 import { estimateGatewayFeeCents } from "@ihatestubhub/core";
 
 export interface ChargeResult {
@@ -20,6 +21,7 @@ export interface FallbackPayoutResult {
 }
 
 export interface PaymentAdapter {
+  readonly hostedCheckout?: HostedCheckout;
   readonly providerName: string;
   createPrimaryCharge(input: {
     amountCents: number;
@@ -65,6 +67,14 @@ export class MockPaymentAdapter implements PaymentAdapter {
   public readonly fallbackPayouts: Array<{ payoutId: string; identityId: string; amountCents: number }> = [];
   public failNextOffSessionCharge = false;
 
+  constructor(private readonly options: { sandbox?: boolean } = {}) {}
+
+  private requireSimulation() {
+    if (process.env.NODE_ENV === "production" && !this.options.sandbox) {
+      throw new Error("Simulated charges are disabled. Configure a payment provider for paid tickets.");
+    }
+  }
+
   async createPrimaryCharge(input: {
     amountCents: number;
     currency: string;
@@ -72,6 +82,7 @@ export class MockPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
+    this.requireSimulation();
     const paymentIntentId = `pi_mock_${crypto.randomBytes(8).toString("hex")}`;
     this.charges.set(paymentIntentId, { amountCents: input.amountCents, refundedCents: 0 });
     return {
@@ -85,6 +96,7 @@ export class MockPaymentAdapter implements PaymentAdapter {
     identityId: string;
     eventId: string;
   }): Promise<{ setupIntentId: string }> {
+    this.requireSimulation();
     const setupIntentId = `seti_mock_${crypto.randomBytes(8).toString("hex")}`;
     this.setupIntents.set(setupIntentId, input);
     return { setupIntentId };
@@ -98,6 +110,7 @@ export class MockPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
+    this.requireSimulation();
     if (this.failNextOffSessionCharge) {
       this.failNextOffSessionCharge = false;
       throw new Error("Mock off-session card authorization declined.");
@@ -150,45 +163,21 @@ export class MockPaymentAdapter implements PaymentAdapter {
 }
 
 /**
- * Production Stripe Payment Adapter using direct organizer merchant charges,
- * 3DS2 fraud liability shift, SetupIntent zero-escrow Waitlist Auto-Buy,
- * and native original-card refunds.
+ * Hosted Stripe Checkout for primary orders. Exchange purchases remain
+ * disabled until saved payment consent and expiring offers are supported.
  */
 export class StripePaymentAdapter implements PaymentAdapter {
   readonly providerName = "stripe";
   private readonly stripe: Stripe;
+  readonly hostedCheckout: HostedCheckout;
 
-  constructor(secretKey: string) {
+  constructor(secretKey: string, origin = process.env.WEB_ORIGIN) {
     this.stripe = new Stripe(secretKey);
+    this.hostedCheckout = new StripeCheckout(this.stripe, origin);
   }
 
-  async createPrimaryCharge(input: {
-    amountCents: number;
-    currency: string;
-    identityId: string;
-    eventId: string;
-    idempotencyKey: string;
-  }): Promise<ChargeResult> {
-    const pi = await this.stripe.paymentIntents.create(
-      {
-        amount: input.amountCents,
-        currency: input.currency.toLowerCase(),
-        payment_method_options: {
-          card: { request_three_d_secure: "any" }
-        },
-        metadata: {
-          identityId: input.identityId,
-          eventId: input.eventId,
-          flow: "PRIMARY_ISSUANCE"
-        }
-      },
-      { idempotencyKey: input.idempotencyKey }
-    );
-    return {
-      paymentIntentId: pi.id,
-      paidAt: new Date(pi.created * 1000),
-      gatewayFeeCents: estimateGatewayFeeCents(input.amountCents)
-    };
+  async createPrimaryCharge(): Promise<ChargeResult> {
+    throw new Error("Stripe requires a verified hosted checkout.");
   }
 
   async createWaitlistSetupIntent(input: {
@@ -224,7 +213,8 @@ export class StripePaymentAdapter implements PaymentAdapter {
         ? setupIntent.customer
         : setupIntent.customer?.id;
 
-    if (!paymentMethod || !customer) {
+    if (setupIntent.status !== "succeeded" || !paymentMethod || !customer ||
+        setupIntent.metadata?.identityId !== input.identityId || setupIntent.metadata.eventId !== input.eventId) {
       throw new Error("SetupIntent has no attached confirmed payment_method or customer.");
     }
 
@@ -245,6 +235,10 @@ export class StripePaymentAdapter implements PaymentAdapter {
       { idempotencyKey: input.idempotencyKey }
     );
 
+    if (pi.status !== "succeeded" || pi.amount_received !== input.amountCents ||
+        pi.currency !== input.currency.toLowerCase()) {
+      throw new Error("Stripe has not confirmed this payment.");
+    }
     return {
       paymentIntentId: pi.id,
       paidAt: new Date(pi.created * 1000),

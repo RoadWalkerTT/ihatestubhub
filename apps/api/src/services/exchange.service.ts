@@ -62,6 +62,9 @@ export class ExchangeService {
     requestedPriceCents?: number;
     now?: Date;
   }) {
+    if (this.paymentAdapter.hostedCheckout) {
+      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
+    }
     const now = input.now ?? new Date();
     const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
     if (!tkt) throw new Error("Ticket not found.");
@@ -186,6 +189,9 @@ export class ExchangeService {
     autoBuy?: boolean;
     now?: Date;
   }) {
+    if (this.paymentAdapter.hostedCheckout) {
+      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
+    }
     const now = input.now ?? new Date();
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
     if (!ev) throw new Error("Event not found.");
@@ -405,6 +411,9 @@ export class ExchangeService {
     buyerIdentityId: string;
     now?: Date;
   }): Promise<ExchangeMatchOutcome> {
+    if (this.paymentAdapter.hostedCheckout) {
+      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
+    }
     const now = input.now ?? new Date();
     const [buyerEntry] = await this.db
       .select()

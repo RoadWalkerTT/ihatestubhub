@@ -37,7 +37,9 @@ services:
       CLOUD_DEPLOYMENT: "true"
       DEMO_SANDBOX_MODE: "false"
       SEED_DEMO_DATA: "false"
-      PAYMENT_PROVIDER: mock
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      WEB_ORIGIN: ${WEB_ORIGIN:-}
       REDIS_URL: redis://redis:6379
       COMPANY_ID: ${COMPANY_ID:?Run the company CLI}
       DATABASE_URL: ${DATABASE_URL:?Run the company CLI}

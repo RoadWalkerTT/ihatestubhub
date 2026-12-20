@@ -32,6 +32,7 @@ export type TicketsSubMode = "pass" | "manage";
 interface TicketsViewProps {
   t: UiStrings;
   subMode: TicketsSubMode;
+  exchangeEnabled: boolean;
   onChangeSubMode: (mode: TicketsSubMode) => void;
   events: EventRecord[];
   myTickets: TicketRecord[];
@@ -53,6 +54,7 @@ interface TicketsViewProps {
 export function TicketsView({
   t,
   subMode,
+  exchangeEnabled,
   onChangeSubMode,
   events,
   myTickets,
@@ -324,7 +326,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
+                  onIssued={onPassTokenIssued} onSell={features.marketplace && exchangeEnabled ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -531,7 +533,7 @@ export function TicketsView({
                           <div className="row-wrap">
                             {isActive && (
                               <>
-                                {features.marketplace && (
+                                {features.marketplace && exchangeEnabled && (
                                   <button
                                     type="button"
                                     className="pill-btn gold sm"
@@ -578,7 +580,7 @@ export function TicketsView({
                 : t.selectTicketsPrompt}
             </div>
             <div className="row-wrap">
-              {features.marketplace && (
+              {features.marketplace && exchangeEnabled && (
                 <button
                   type="button"
                   className="pill-btn gold sm"
@@ -604,7 +606,7 @@ export function TicketsView({
       {/* ======================================================
           MODAL 1: SELL ON OFFICIAL MARKETPLACE (100% FACE VALUE)
           ====================================================== */}
-      {features.marketplace && sellModalTicket && (() => {
+      {features.marketplace && exchangeEnabled && sellModalTicket && (() => {
         const ev = eventMap.get(sellModalTicket.eventId);
         if (!ev) return null;
         const scalperMinor = Math.round(sellModalTicket.faceValueCents * 2.5);
@@ -812,7 +814,7 @@ export function TicketsView({
                     <div className="anti-scalp-alert">
                       {t.transferBlockedExplain}
                     </div>
-                    {features.marketplace && (
+                    {features.marketplace && exchangeEnabled && (
                       <button
                         type="button"
                         className="pill-btn gold full"

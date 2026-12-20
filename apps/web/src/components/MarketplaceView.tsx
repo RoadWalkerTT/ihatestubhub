@@ -22,6 +22,7 @@ interface MarketplaceViewProps {
   t: UiStrings;
   events: EventRecord[];
   selectedSlug: string | null;
+  exchangeWarning?: string;
   loading: boolean;
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
@@ -55,6 +56,7 @@ export function MarketplaceView({
   t,
   events,
   selectedSlug,
+  exchangeWarning,
   loading,
   sessionIdentity,
   busy,
@@ -405,7 +407,8 @@ export function MarketplaceView({
                     )}
                   </div>
 
-                  {isDrawn && (
+                  {isDrawn && exchangeWarning && <p role="status">{exchangeWarning}</p>}
+                  {isDrawn && !exchangeWarning && (
                     <label
                       style={{
                         display: "flex",
@@ -436,7 +439,7 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn green"
-                      disabled={busy || !sessionIdentity}
+                      disabled={busy || !sessionIdentity || (isDrawn && Boolean(exchangeWarning))}
                       onClick={() => void handleConfirmOrder()}
                     >
                       {t.confirmOrderBtn}

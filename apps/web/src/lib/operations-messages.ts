@@ -3,6 +3,41 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  paymentPending: [
+    "Payment is pending. Check your tickets again shortly.",
+    "正在等待付款確認，請稍後再查看票券。",
+    "Paiement en attente. Consultez vos billets dans quelques instants.",
+    "Zahlung ausstehend. Prüfe deine Tickets in Kürze erneut.",
+    "決済の確認待ちです。しばらくしてからチケットをご確認ください。"
+  ],
+  paymentRetry: [
+    "Checkout was not completed. You can try again from your tickets.",
+    "尚未完成付款，可從票券頁面重試。",
+    "Paiement non finalisé. Vous pouvez réessayer depuis vos billets.",
+    "Zahlung nicht abgeschlossen. Versuche es unter Tickets erneut.",
+    "決済が完了していません。チケット画面からやり直せます。"
+  ],
+  exchangeUnavailable: [
+    "Ticket exchange is unavailable with this payment provider.",
+    "此付款服務暫不支援票券交換。",
+    "L’échange est indisponible avec ce prestataire de paiement.",
+    "Dieser Zahlungsanbieter unterstützt den Tickettausch derzeit nicht.",
+    "この決済サービスではチケット交換を利用できません。"
+  ],
+  fanEnrollment: [
+    "First visit? Verify your email to create a fan account.",
+    "第一次來嗎？驗證電子郵件即可建立粉絲帳戶。",
+    "Première visite ? Vérifiez votre adresse pour créer un compte fan.",
+    "Neu hier? Bestätige deine E-Mail-Adresse, um ein Fankonto anzulegen.",
+    "初めての方は、メールアドレスを確認するとファンアカウントが作成されます。"
+  ],
+  emailOnly: [
+    "Allow entry with email verification alone (no SMS check)",
+    "允許只驗證電子郵件（不驗證簡訊）",
+    "Accepter la vérification par e-mail sans SMS",
+    "Bestätigung per E-Mail ohne SMS zulassen",
+    "メール認証のみでの参加を許可する（SMS 認証なし）"
+  ],
   teamAccess: ["Team access", "團隊權限", "Accès de l’équipe", "Teamzugriff", "チーム権限"],
   role: ["Role", "角色", "Rôle", "Rolle", "役割"],
   SITE_DESIGNER: ["Website designer", "網站設計師", "Conception du site", "Webdesign", "サイトデザイナー"],

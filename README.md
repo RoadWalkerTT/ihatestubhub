@@ -9,6 +9,10 @@ Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
 ---
 
+## Small-team hosting
+
+Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of any future managed service. The current preview adds customer email sign-in and hosted Stripe Checkout for primary lottery wins. Stripe resale and Auto-Buy are disabled. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
+
 ## Why This Project Exists
 
 Secondary ticketing platforms such as StubHub, Viagogo, and Vivid Seats profit directly from artificial scarcity. Every time automated bots sweep primary box-office drops and resell a USD 45 ticket for USD 500, secondary intermediaries extract percentage commissions from both buyer and seller while fans absorb inflated prices, counterfeit risk, and lost trust.
@@ -121,7 +125,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-To check organizer and staff sign-in locally, run `npm run test:signin` after building. It uses OpenSSL, disposable HTTPS services and a simulated inbox. See the [sign-in checks](./docs/ORGANIZER.md#verify-email-sign-in).
+To check customer, organizer and staff sign-in locally, run `npm run test:signin` after building. It uses OpenSSL, disposable HTTPS services and a simulated inbox. See the [sign-in checks](./docs/ORGANIZER.md#verify-email-sign-in).
 
 Start the interactive demo on `http://localhost:4000` with six sample events.
 

@@ -49,6 +49,12 @@ To change what customers see, set **Language** in the site editor, check the pre
 4. Follow the [gate checklist](VENUE_SCANNING.md). **Refresh** shows the latest device reports. Unreported or disconnected devices can have additional scans. Check each physical device before closing.
 5. After a shift, sync the queues and review rejected scans before revoking access. **Revoke** ends the specific invitation or assignment. Other gates remain available. An offline device can hold older verification data until it reconnects. If access was revoked with scans outstanding, secure the device for supervisor reconciliation.
 
+## Customer access
+
+Customers use **Account** on your site to request a six-digit code and verify their inbox. First-time verification creates a fan account. Keep staff addresses separate. Customers who only verify an inbox have the `EMAIL_ONLY` level. They cannot enter a lottery requiring SMS or government ID verification.
+
+When creating an event, presets requiring SMS show an unchecked **Allow entry with email verification alone** option. Select it only if your event permits email-only verification. One mailbox per account cannot enforce one ticket allocation per person. Government ID presets keep the stricter requirement. Arrange independent verification for stronger checks before opening registration.
+
 ## Configure a real deployment
 
 Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup adds `access_revision` to identities, sessions and sign-in challenges with a default of zero for existing records. Upgrade all API replicas before assigning roles. Startup also creates missing tables and adds the OTP attempt column and optional `offline_scan_id` and `operator_id` columns on `gate_checkins`. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Sync old queues before upgrading. Scans queued without an ID still follow the original duplicate review process.
@@ -67,7 +73,7 @@ Prefer the built-in web proxy for same-origin sessions and uploaded images. If a
 
 ## Verify email sign-in
 
-Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies administrator access, all four delegated roles, gate staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
+Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies customer enrollment, administrator access, all four delegated roles, gate staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
 
 Before a public rollout, use the intended HTTPS origin with an authorized test inbox for each role. Check delivery time, redeem the code once, confirm the assigned role and sign out. In a staging environment, simulate provider failure and verify that the browser receives no code or provider details. Restore the relay and request a fresh code. Keep addresses, credentials and codes out of logs and issue reports.
 

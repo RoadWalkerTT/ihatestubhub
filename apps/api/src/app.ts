@@ -21,6 +21,7 @@ import { ExchangeService } from "./services/exchange.service.js";
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
+import { CheckoutService } from "./services/checkout.service.js";
 import { WebhookService } from "./services/webhook.service.js";
 import { readWallet } from "./services/wallet.js";
 import { resetDemoSandbox } from "./seed.js";
@@ -70,7 +71,10 @@ export function createApp(deps: AppDependencies) {
   }
   const privateVenue = !demoSandboxMode;
   const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode, deliverCode: deps.deliverCode });
-  const webhooks = new WebhookService(deps.db, deps.webhookSecret);
+  const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
+    deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
+  );
+  const webhooks = new WebhookService(deps.db, deps.webhookSecret, checkout?.webhook.bind(checkout));
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
   const app = new Hono();
@@ -239,6 +243,11 @@ export function createApp(deps: AppDependencies) {
   }
 
   // --- Authentication (OTP & Passkey Sessions) ---
+  app.post("/api/auth/fan/request", async (c) => {
+    const body = z.strictObject({ email: z.string().trim().email().max(254) }).parse(await c.req.json());
+    return c.json(await auth.requestFanCode(body.email), 201);
+  });
+
   app.post("/api/auth/otp/request", async (c) => {
     const body = z.object({ email: z.string().email() }).parse(await c.req.json());
     const challenge = await auth.requestOtp(body.email);
@@ -317,6 +326,9 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/identities", async (c) => {
+    if (privateVenue && process.env.NODE_ENV === "production") {
+      return c.json({ error: "Request a customer sign-in code to enroll." }, 403);
+    }
     const body = z
       .object({
         email: z.string().email(),
@@ -328,7 +340,7 @@ export function createApp(deps: AppDependencies) {
       .parse(await c.req.json());
 
     // Public self-registration ALWAYS creates role="FAN" (prevents privilege escalation)
-    const identity = await ticketing.registerIdentity({ ...body, role: "FAN" });
+    const identity = await ticketing.registerIdentity({ ...body, role: "FAN", passkeyRegistered: false });
     return c.json({ identity: sanitizeIdentity(identity) }, 201);
   });
 
@@ -406,11 +418,21 @@ export function createApp(deps: AppDependencies) {
   app.post("/api/lottery/:entryId/claim", async (c) => {
     const actor = await requireAuth(c);
     const entryId = c.req.param("entryId");
+    if (checkout) {
+      const result = await checkout.start(entryId, actor.id);
+      return c.json(result, "tickets" in result ? 201 : 202);
+    }
     const result = await ticketing.claimLotteryWin({
       lotteryEntryId: entryId,
       identityId: actor.role === "ORGANIZER_ADMIN" ? undefined : actor.id
     });
     return c.json(result, 201);
+  });
+
+  app.post("/api/checkout/:id/status", async (c) => {
+    const actor = await requireAuth(c);
+    if (!checkout) throw new HttpError(404, "Hosted checkout unavailable.");
+    return c.json(await checkout.status(c.req.param("id"), actor.id));
   });
 
   app.get("/api/wallet", async (c) => {

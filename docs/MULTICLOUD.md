@@ -95,8 +95,11 @@ Create one secret per row in the target's [Google Secret Manager](https://docs.c
 | `<name>-stripe-webhook-secret` | `STRIPE_WEBHOOK_SECRET` | Webhook signing secret, or an independent random value for mock payments |
 | `<name>-external-issuer-webhook-secret` | `EXTERNAL_ISSUER_WEBHOOK_SECRET` | Independent issuer signing secret |
 | `<name>-stripe-secret-key` | `STRIPE_SECRET_KEY` | Required only when `payment_provider` is `stripe` |
+| `<name>-web-origin` | `WEB_ORIGIN` | Exact public HTTPS site origin for Stripe returns, with no path or trailing slash. Required with `stripe`. |
 
-To enable [organizer and staff sign-in](ORGANIZER.md#configure-a-real-deployment), set `staff_login = true` and supply the following additional secrets. The flag is off by default. Permit outbound HTTPS from the API to your transactional email relay.
+The default mock configuration rejects paid orders in production. These private endpoints alone cannot receive public Stripe callbacks. Plan a controlled HTTPS route for [payment notifications](DEPLOYMENT.md#customer-sign-in-and-primary-checkout) and outbound access from the API to Stripe.
+
+To enable [customer, organizer and staff sign-in](ORGANIZER.md#configure-a-real-deployment), set `staff_login = true` and supply the following additional secrets. The flag is off by default. Permit outbound HTTPS from the API to your transactional email relay.
 
 | Secret ID | API variable | Contents |
 | --- | --- | --- |

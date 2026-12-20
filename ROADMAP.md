@@ -1,6 +1,29 @@
 # Product roadmap
 
-Organizer self-service awaits live email and equipment checks. The v0.8 preview supports independently managed companies and delegated roles. The first platform administration tools are available for local testing. Milestones describe the intended order. They have no committed delivery dates.
+Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 self-hosted edition independent of the hosted service, including sign-in, ticket issuance, scanning, branding and data export. Offer managed hosting for teams that prefer to delegate operations. Both editions use the same ticketing code. The priorities below set the order of new work. The release sections track existing work and outstanding checks.
+
+## Small-team priorities
+
+| Priority | Outcome | Acceptance criteria |
+| --- | --- | --- |
+| **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
+| **P1** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
+| **P2** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
+| **P3** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
+| **P4** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
+| **P5** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
+
+### P0 launch checks
+
+The completed checks below use local simulations. See the [customer and payment setup guide](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before configuring a pilot.
+
+- [x] Complete customer email enrollment, sign-in, sign-out and session recovery without an on-screen code. Require explicit organizer opt-in for email-only entry and preserve stricter event presets.
+- [x] For primary lottery wins, send buyers to Stripe Checkout and verify the provider session and payment before issuing tickets. Reuse open attempts and issue once across concurrent returns and webhooks.
+- [x] Exercise failed, incomplete, duplicate and delayed payments, mismatched amounts, wrong owners, independent companies and invalid callbacks. Block simulated charges on private production sites.
+- [ ] **Next** · Handle Stripe resale reservations, expiration, payment consent and Auto-Buy. Keep Stripe exchange disabled until the system can release holds safely and reconcile buyer charges with seller refunds.
+- [ ] Add operator recovery for stuck payments and failed fulfillment. Track unresolved attempts and verify recovery after provider or database outages. Verify Adyen and TapPay customer payment flows before enabling them for sales.
+- [ ] Rehearse cancellations, refunds, disputes, webhook recovery and off-session purchases with each enabled payment provider. Verify email delivery and required identity checks with the organizer's chosen providers.
+- [ ] Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
 
 ## Available in v0.6.0
 
@@ -49,11 +72,11 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [ ] Automate cloud provisioning and registry distribution across web replicas. Verify DNS and certificate renewal on an authorized live domain.
 - [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse recovery after loss of an entire host.
 
-## v0.9.0 · Themes and integrations
+## v0.9.0 · Themes and integrations (P2 and later)
 
 Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers. Test upgrades against older themes and widgets.
 
-## v1.0.0 · Production readiness
+## v1.0.0 · Production readiness for self-hosting and optional hosting
 
 Validate production staff and customer sign-in, payment and refund flows, webhook recovery, DNS and HTTPS. Run authorized live smoke tests on all three clouds, security review, peak-sale and gate load tests, backup restoration and disaster recovery exercises. Publish measured results and operator runbooks before claiming production readiness.
 

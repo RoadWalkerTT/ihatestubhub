@@ -17,12 +17,12 @@ function webServer(port: number, config: object = {}, upstream = api, registry =
   };
 }
 
-function sandbox(port: number, company = "") {
+function sandbox(port: number, company = "", demo = true) {
   return {
     command: "node apps/api/dist/index.js",
     env: {
       HOST: host, PORT: String(port), COMPANY_ID:company, NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
-      SEED_DEMO_DATA: "true", DEMO_SANDBOX_MODE: "true",
+      SEED_DEMO_DATA: String(demo), DEMO_SANDBOX_MODE: String(demo),
       SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
     },
     url: `http://${host}:${port}/health`,
@@ -45,6 +45,8 @@ export default defineConfig({
     sandbox(4426, "hall"),
     sandbox(4427, "other"),
     webServer(3426, {}, api, resolve("test-results/companies.local.json")),
+    sandbox(4428, "", false),
+    webServer(3428, {}, `http://${host}:4428`),
     sandbox(4417),
     sandbox(4422),
     // Run translated sign-in flows against an independent rate-limit bucket.

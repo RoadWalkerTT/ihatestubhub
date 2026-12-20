@@ -73,7 +73,7 @@ output "secret_names" {
     for key in concat([
       "DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER",
       "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"
-      ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY"] : [],
+      ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY", "WEB_ORIGIN"] : [],
     var.staff_login ? ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] : []) :
     key => "${var.name}-${replace(lower(key), "_", "-")}"
   }

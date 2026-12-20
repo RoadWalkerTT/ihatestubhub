@@ -93,18 +93,29 @@ async function prove(id) {
 
 try {
   await run("init");
+  const checkout = {
+    PAYMENT_PROVIDER: "stripe",
+    STRIPE_SECRET_KEY: randomBytes(32).toString("hex"),
+    STRIPE_WEBHOOK_SECRET: randomBytes(32).toString("hex")
+  };
   for (const id of companies) {
     mkdirSync(join(state, id), { mode: 0o700 });
     writeFileSync(join(state, id, "site.local.json"), JSON.stringify({ site: { title: "Venue " + id } }));
     writeFileSync(
       join(state, id, "settings.private.json"),
-      JSON.stringify({ ORGANIZER_EMAIL: id + "@example.invalid" }),
+      JSON.stringify({ ORGANIZER_EMAIL: id + "@example.invalid", ...(id === "south" ? checkout : {}) }),
       { mode: 0o600 }
     );
     console.log("Provisioning " + id);
     await run("provision", id, id + ".example.invalid", await newPort());
     assert.equal(statSync(join(state, id, "instance.private.json")).mode & 0o077, 0);
     assert.equal((await readSite(id)).defaults.site.title, "Venue " + id);
+    const health = await (await fetch(info(id).api + "/health")).json();
+    assert.equal(health.paymentProvider, id === "south" ? "stripe" : "mock-psp");
+    for (const key of [checkout.STRIPE_SECRET_KEY, checkout.STRIPE_WEBHOOK_SECRET]) {
+      assert.ok(!readFileSync(registry, "utf8").includes(key));
+      assert.ok(!JSON.stringify(health).includes(key));
+    }
     assert.equal(sql(id, "SELECT company_id FROM installation_scope"), id);
     assert.equal(sql(id, "SELECT rolsuper FROM pg_roles WHERE rolname='ticket_app'"), "f");
     assert.equal(sql(id, "SELECT count(*) FROM identities"), "1");
@@ -145,7 +156,7 @@ try {
       const guest=await ticketing.registerIdentity({email:"guest@example.invalid",displayName:"Guest",phoneNumber:"+14155550017"});
       const {event,tiers}=await ticketing.createEvent({
         name:"Local rehearsal",city:"London",venueName:"Test hall",slug:"rehearsal",startsAt:new Date(Date.now()+3600000),policyConfig:{},
-        tiers:[{name:"General",faceValueCents:1200,totalCapacity:10}]
+        tiers:[{name:"General",faceValueCents:0,totalCapacity:10}]
       });
       const {tickets}=await ticketing.issuePrimaryOrder({eventId:event.id,tierId:tiers[0].id,identityId:guest.id,quantity:1});
       const pass=await gate.issueLiveFairPass({ticketId:tickets[0].id,ownerIdentityId:guest.id,bypassDelayForDemo:true});

@@ -109,8 +109,11 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
       input.idempotencyKey
     );
 
+    if (data.resultCode !== "Authorised" || !data.pspReference?.trim()) {
+      throw new Error("Payment authorization was not confirmed.");
+    }
     return {
-      paymentIntentId: data.pspReference ?? `adyen_${crypto.randomBytes(6).toString("hex")}`,
+      paymentIntentId: data.pspReference,
       paidAt: new Date(),
       gatewayFeeCents: estimateGatewayFeeCents(
         input.amountCents,
@@ -164,8 +167,11 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
       input.idempotencyKey
     );
 
+    if (data.resultCode !== "Authorised" || !data.pspReference?.trim()) {
+      throw new Error("Payment authorization was not confirmed.");
+    }
     return {
-      paymentIntentId: data.pspReference ?? `adyen_reissue_${crypto.randomBytes(6).toString("hex")}`,
+      paymentIntentId: data.pspReference,
       paidAt: new Date(),
       gatewayFeeCents: estimateGatewayFeeCents(
         input.amountCents,

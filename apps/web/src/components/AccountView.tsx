@@ -2,6 +2,7 @@
 
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
+import { FanSignIn } from "./FanSignIn";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { messagesFor } from "@/lib/operations-messages";
 import { verificationLabel, type LocaleKey, type UiStrings } from "@/lib/i18n";
@@ -15,6 +16,8 @@ interface AccountViewProps {
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
   resetting: boolean;
+  onSessionChange: (identity: IdentityRecord) => void;
+  onLogout: () => void;
   onSwitchIdentity: (email: string) => void;
   onRegisterFan: (payload: {
     displayName: string;
@@ -34,6 +37,8 @@ export function AccountView({
   sessionIdentity,
   busy,
   resetting,
+  onSessionChange,
+  onLogout,
   onSwitchIdentity,
   onRegisterFan,
   onGdprErase,
@@ -47,6 +52,9 @@ export function AccountView({
   const [govId, setGovId] = useState("");
 
   const work = messagesFor(locale);
+  if (health && !health.demoSandboxMode && !sessionIdentity) {
+    return <FanSignIn t={t} work={work} onSessionChange={onSessionChange} />;
+  }
   function roleLabel(role?: IdentityRecord["role"]) {
     if (!role || role === "FAN") return t.fan;
     if (role === "GATE_STAFF") return t.staff;
@@ -96,7 +104,7 @@ export function AccountView({
               </span>
             </div>
 
-            <div className="account-row">
+            {health?.demoSandboxMode && sessionIdentity?.verificationLevel !== "EMAIL_ONLY" && <div className="account-row">
               <div>
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
                   {t.phoneLabel}
@@ -107,7 +115,7 @@ export function AccountView({
                 <CheckCircleIcon size={16} />
                 <span>{t.verifiedLabel}</span>
               </span>
-            </div>
+            </div>}
 
             <div className="account-row">
               <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
@@ -125,9 +133,10 @@ export function AccountView({
               <button
                 type="button"
                 className="pill-btn navy full sm"
-                onClick={() => setShowRegister(true)}
+                disabled={busy || !health}
+                onClick={health?.demoSandboxMode ? () => setShowRegister(true) : onLogout}
               >
-                {t.registerNewFanBtn}
+                {health?.demoSandboxMode ? t.registerNewFanBtn : work.signOut}
               </button>
 
               {sessionIdentity?.role === "FAN" && (
@@ -145,8 +154,7 @@ export function AccountView({
           </div>
         </div>
 
-        {/* CARD 2: MANAGE PAYMENTS (Matches Fans First Screenshot #6 Bottom Card!) */}
-        <div className="navy-cap-card">
+        {health?.demoSandboxMode && <div className="navy-cap-card">
           <div className="navy-cap-header">
             <span>{t.managePaymentsTitle}</span>
             <WalletIcon size={20} />
@@ -191,7 +199,7 @@ export function AccountView({
               </span>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* LIVE DEMO PERSONA & SANDBOX SWITCHER */}
@@ -253,7 +261,7 @@ export function AccountView({
       </div>}
 
       {/* REGISTER NEW FAN MODAL */}
-      {showRegister && (
+      {health?.demoSandboxMode && showRegister && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.registerModalTitle}>
           <div className="modal-sheet">
             <div className="modal-header">

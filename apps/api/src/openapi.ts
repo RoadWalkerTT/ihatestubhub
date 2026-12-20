@@ -89,6 +89,15 @@ export const OPENAPI_SPEC = {
         summary: "Reset seeded 6-country sandbox state (only enabled when DEMO_SANDBOX_MODE=true; returns 404 otherwise)"
       }
     },
+    "/api/auth/fan/request": {
+      post: {
+        summary: "Send a customer email code. Verification creates a FAN account only for an unclaimed address.",
+        requestBody: { required: true, content: { "application/json": {
+          schema: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }
+        } } },
+        responses: { "201": { description: "Challenge ID and expiry for OTP verification" } }
+      }
+    },
     "/api/auth/otp/request": {
       post: { summary: "Request time-limited 6-digit OTP verification challenge" }
     },
@@ -115,7 +124,7 @@ export const OPENAPI_SPEC = {
     },
     "/api/identities": {
       get: { summary: "Local demo identities. Empty outside the sandbox in production." },
-      post: { summary: "Register verified fan identity (VoIP blocked, salted hash dedup)" }
+      post: { summary: "Create a test identity in development or the sandbox" }
     },
     "/api/events": {
       get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
@@ -138,8 +147,21 @@ export const OPENAPI_SPEC = {
     },
     "/api/lottery/{entryId}/claim": {
       post: {
-        summary: "Pay face value and mint primary tickets for a winning lottery allocation",
-        security: [{ bearerAuth: [] }]
+        summary: "Claim a winning allocation or start or resume its hosted checkout",
+        parameters: [{ in: "path", name: "entryId", required: true, schema: { type: "string" } }],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "201": { description: "Issued order and tickets" },
+          "202": { description: "Checkout ID, status and an optional URL for an open session" }
+        }
+      }
+    },
+    "/api/checkout/{id}/status": {
+      post: {
+        summary: "Recheck the signed-in customer's payment and issue confirmed tickets once",
+        parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED or PAID" } }
       }
     },
     "/api/exchange/listings": {
@@ -212,7 +234,7 @@ export const OPENAPI_SPEC = {
       }
     },
     "/webhooks/stripe": {
-      post: { summary: "HMAC-SHA256 verified Stripe webhook receiver for chargeback dispute freeze" }
+      post: { summary: "Verify Stripe Checkout updates and freeze disputed transactions" }
     },
     "/api/privacy/gdpr-erase": {
       post: {

@@ -70,15 +70,31 @@ Services:
 
 ---
 
+## Customer sign-in and primary checkout
+
+**Pilot scope** · Customer email sign-in and primary lottery purchases have local regression coverage. No live payment or email provider has been verified. Keep Stripe resale and Auto-Buy disabled until the [remaining P0 checks](../ROADMAP.md#p0-launch-checks) are complete. The Adyen and TapPay adapters also need end-to-end customer authorization and settlement testing.
+
+### Prepare an isolated pilot
+
+1. Back up the database. Upgrade all web and API replicas together. Startup adds a pending signup email to `auth_challenges` and creates the `hosted_checkouts` table. Reconcile existing orders with provider records before upgrading. This change cannot establish that earlier orders were paid.
+2. Disable seeding and sandbox access. Configure the [private mail relay](ORGANIZER.md#configure-a-real-deployment). Customers request a code from **Account**. A verified address creates a fan account with email access only. Confirm that the [event identity requirements](ORGANIZER.md#customer-access) match the checks your team can perform.
+3. For Stripe test mode, set the API's `PAYMENT_PROVIDER` to `stripe`. Supply the test API credential as `STRIPE_SECRET_KEY` and the endpoint signing secret as `STRIPE_WEBHOOK_SECRET` using private runtime settings. Set `WEB_ORIGIN` to the exact customer-facing HTTPS origin, without a path or trailing slash. The [company CLI](COMPANY_OPERATIONS.md#provision-a-persistent-company) derives it from the registered hostname. Keep the wallet enabled. The default mock provider supports free claims in private production mode and refuses simulated charges.
+4. Configure a Stripe webhook destination at `/api-proxy/webhooks/stripe` on that company's HTTPS site. A direct API endpoint uses `/webhooks/stripe` with its company prefix when applicable. Preserve the raw body and `Stripe-Signature` header. Subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `charge.dispute.created`. See [Stripe's fulfillment guidance](https://docs.stripe.com/checkout/fulfillment).
+5. Run a test lottery and claim a winning allocation from **Tickets**. Close checkout before paying, resume the same session, complete payment, replay the webhook and confirm one order and the expected number of tickets. Scan a ticket twice and confirm only one admission. Also test a declined or delayed payment and confirm the wallet stays empty until payment succeeds.
+
+### Recover an interrupted checkout
+
+A paid lottery claim starts or resumes Checkout. The server calculates the amount from the winning quantity and tier. A browser return or signed notification triggers a provider lookup. Issuance requires a matching reservation, amount, currency and successful payment. Both paths share one database transaction for the order, tickets and claim status.
+
+For a pending payment, revisit the wallet and select the winning claim again. A still-open session can resume. A delayed payment waits for confirmation. An expired or failed attempt permits a new checkout. If the provider has collected payment but the wallet stays empty, verify the destination, signing secret and company routing. Resend the original event after correcting the cause. Keep the reservation intact and reconcile the provider charge before attempting another sale. Unresolved attempts block account erasure.
+
 ## Production Go-Live Checklist
 
 Before accepting live fan payments for a real event:
 
-1. Set `NODE_ENV=production` on `@ihatestubhub/api` (disables `devPreviewCode` in OTP responses and requires an external SMS/Email OTP delivery integration).
+1. Set `NODE_ENV=production` on `@ihatestubhub/api` (requires a mail relay and hides code previews when sandbox mode is off).
 2. Set `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
 3. Provision managed PostgreSQL 16+ (`DATABASE_URL`) and Redis 7+ (`REDIS_URL`).
-4. Configure your payment provider:
-   - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.
-   - **Taiwan (文創法 §10-1):** `PAYMENT_PROVIDER=tappay`, `TAPPAY_PARTNER_KEY`, `TAPPAY_MERCHANT_ID`, `TAPPAY_SANDBOX=false`.
+4. Complete the [checkout pilot](#customer-sign-in-and-primary-checkout). Rehearse cancellations, refunds, delayed payments, dispute handling and recovery for every enabled provider. Keep unverified flows disabled.
 5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
 6. [Configure the organizer and delivery relay](ORGANIZER.md#configure-a-real-deployment), invite staff for each gate, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.

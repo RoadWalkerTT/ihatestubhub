@@ -24,7 +24,7 @@ import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
-import type { OperationsText } from "@/lib/operations-messages";
+import { messagesFor, type OperationsText } from "@/lib/operations-messages";
 import { VenueOpsView } from "./VenueOpsView";
 
 export function FairTicketingConsole({ config, initialEvent, initialLocale, lane }: {
@@ -104,6 +104,24 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
     return map;
   }, [identities]);
 
+  const afterSignIn = useRef<AppView>("account");
+  const changeCustomer = useCallback((identity: IdentityRecord | null) => {
+    // Private sessions use the company's HttpOnly cookie.
+    setSessionToken(null);
+    walletRequest.current++;
+    opsRequest.current++;
+    setWallet(null);
+    setTelemetry(null);
+    setGateBundleState(null);
+    setScannerToken("");
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+    setNotice(null);
+    setSessionIdentity(identity);
+    setActiveView(identity ? afterSignIn.current : "account");
+    afterSignIn.current = "account";
+  }, []);
+
   const authenticateWithOtp = useCallback(async (email: string) => {
     const challenge = await api.requestOtp(email);
     if (!challenge.devPreviewCode) {
@@ -119,9 +137,15 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
 
   const refreshWallet = useCallback(async () => {
     const requestId = ++walletRequest.current;
-    const next = await api.getWallet();
-    if (requestId === walletRequest.current) setWallet(next);
-  }, []);
+    try {
+      const next = await api.getWallet();
+      if (requestId === walletRequest.current) setWallet(next);
+    } catch (err) {
+      if (requestId !== walletRequest.current) return;
+      if (err instanceof ApiError && err.status === 401) changeCustomer(null);
+      throw err;
+    }
+  }, [changeCustomer]);
 
   const loadBootstrap = useCallback(async () => {
     if (staffLane) return [];
@@ -184,6 +208,38 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
     }
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
   }, [activeView, marketSlug, locale]);
+
+  // A return URL identifies an attempt. Only the API can confirm payment.
+  useEffect(() => {
+    if (staffLane || !health || !features.wallet) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("checkout");
+    if (!id || !/^[a-f0-9-]{36}$/i.test(id)) return;
+    if (!sessionIdentity) {
+      afterSignIn.current = "tickets";
+      setActiveView("account");
+      return;
+    }
+    let current = true;
+    setActiveView("tickets");
+    void api.checkoutStatus(id).then(result => {
+      if (!current) return;
+      const paid = result.status === "PAID";
+      const work = messagesFor(locale);
+      const pending = result.status === "PENDING" && !result.checkoutUrl;
+      setNotice({ type: paid || pending ? "ok" : "err",
+        text: paid ? t.claimSuccess : pending ? work.paymentPending : work.paymentRetry });
+      url.searchParams.delete("checkout");
+      url.searchParams.delete("cancelled");
+      window.history.replaceState(null, "", url);
+      return refreshWallet();
+    }).catch(err => {
+      if (!current) return;
+      if (err instanceof ApiError && err.status === 401) changeCustomer(null);
+      setNotice({ type: "err", text: t.refreshFailed });
+    });
+    return () => { current = false; };
+  }, [staffLane, health, features.wallet, sessionIdentity, locale, t, refreshWallet, changeCustomer]);
 
   // Refresh incoming offers even if a different browser triggered the match.
   useEffect(() => {
@@ -263,6 +319,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
       return true;
     } catch (err) {
       checkLaneAccess(err);
+      if (!lane && err instanceof ApiError && err.status === 401) changeCustomer(null);
       setNotice({
         type: "err",
         text: lane ? lane.errorFor(err) : err instanceof Error ? err.message : t.actionFailed
@@ -355,6 +412,15 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         </div>
       )}
 
+      {health && !health.demoSandboxMode && !sessionIdentity && (activeView === "marketplace" || activeView === "tickets") && (
+        <div className="page-container">
+          <button type="button" className="pill-btn navy" onClick={() => {
+            afterSignIn.current = activeView;
+            setActiveView("account");
+          }}>{messagesFor(locale).signIn}</button>
+        </div>
+      )}
+
       {activeView === "home" && (
         <HomeView
           t={t}
@@ -378,6 +444,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           t={t}
           events={visibleEvents}
           selectedSlug={marketSlug}
+          exchangeWarning={health?.paymentProvider === "stripe" ? messagesFor(locale).exchangeUnavailable : undefined}
           loading={loadingEvents}
           sessionIdentity={sessionIdentity}
           busy={busy}
@@ -416,6 +483,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         <TicketsView
           t={t}
           subMode={ticketsSubMode}
+          exchangeEnabled={health?.paymentProvider !== "stripe"}
           onChangeSubMode={setTicketsSubMode}
           events={events}
           myTickets={myTickets}
@@ -424,8 +492,17 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           wallet={wallet}
           demo={health?.demoSandboxMode === true}
           onClaim={(kind, id) => void runAction(async () => {
-            if (kind === "lottery") await api.claimLotteryWin(id);
-            else await api.claimWaitlistOffer(id);
+            if (kind === "lottery") {
+              const result = await api.claimLotteryWin(id);
+              if ("status" in result && result.status !== "PAID") {
+                if (result.status !== "PENDING") throw new Error(messagesFor(locale).paymentRetry);
+                if (!result.checkoutUrl) return messagesFor(locale).paymentPending;
+                const destination = new URL(result.checkoutUrl);
+                if (destination.protocol !== "https:") throw new Error(t.actionFailed);
+                window.location.assign(destination.href);
+                return;
+              }
+            } else await api.claimWaitlistOffer(id);
             return t.claimSuccess;
           })}
           identityMap={identityMap}
@@ -487,6 +564,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           sessionIdentity={sessionIdentity}
           busy={busy}
           resetting={resetting}
+          onSessionChange={changeCustomer}
+          onLogout={() => void runAction(async () => {
+            await api.logout();
+            changeCustomer(null);
+          }, false)}
           onSwitchIdentity={(email) =>
             void runAction(async () => {
               const ident = await authenticateWithOtp(email);
@@ -495,7 +577,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           }
           onRegisterFan={(payload) =>
             runAction(async () => {
-              const res = await api.registerIdentity({ ...payload, passkeyRegistered: true });
+              const res = await api.registerIdentity(payload);
               await authenticateWithOtp(res.identity.email);
               return `${t.msgFanRegistered}: ${res.identity.displayName}`;
             })

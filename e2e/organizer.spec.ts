@@ -172,7 +172,12 @@ test("an organizer creates an event for gate assignment with the selected curren
   await form.getByLabel("City", { exact: true }).fill("London");
   await form.getByLabel("Venue").fill("South Bank");
   await form.getByLabel(/Start in/).fill("2090-09-05T12:00");
+  const emailVerification = form.getByLabel(/Allow entry with email verification/);
+  await form.getByLabel("Policy preset").selectOption("EU_ITALY_NOMINATIVO");
+  await expect(emailVerification).toHaveCount(0);
   await form.getByLabel("Policy preset").selectOption("UK_FACE_VALUE_CAP");
+  await expect(emailVerification).not.toBeChecked();
+  await emailVerification.check();
   await form.getByLabel("Currency").selectOption("GBP");
   await form.getByLabel("Capacity").fill("100");
   await form.getByLabel(/Face value/).fill("19.95");
@@ -182,6 +187,7 @@ test("an organizer creates an event for gate assignment with the selected curren
   const { events } = await (await page.request.get(api + "/events")).json();
   expect(events.find((e: { slug: string }) => e.slug === "test-show")).toMatchObject({
     currency: "GBP",
+    policyConfig: { identityVerificationLevel: "EMAIL_ONLY" },
     tiers: [{ faceValueCents: 1995 }]
   });
 });

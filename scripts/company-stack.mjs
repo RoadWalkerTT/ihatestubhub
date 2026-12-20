@@ -122,7 +122,10 @@ function openState(dir, entry, create) {
 function settings(dir) {
   const path = join(dir, "settings.private.json");
   const config = existsSync(path) ? readPrivate(path) : {};
-  const allowed = ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"];
+  const allowed = [
+    "ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN",
+    "PAYMENT_PROVIDER", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"
+  ];
   if (
     !config ||
     typeof config !== "object" ||
@@ -138,11 +141,17 @@ function settings(dir) {
   };
   for (const key of allowed) {
     if (Object.hasOwn(config, key) && (typeof config[key] !== "string" || !config[key].trim()))
-      throw new Error("Invalid private sign-in settings.");
+      throw new Error("Invalid private company settings.");
     env[key] = config[key] ?? "";
   }
   if (!!env.OTP_DELIVERY_URL !== !!env.OTP_DELIVERY_TOKEN)
     throw new Error("Supply both email relay settings.");
+  const stripe = env.PAYMENT_PROVIDER === "stripe";
+  if (env.PAYMENT_PROVIDER && !stripe && env.PAYMENT_PROVIDER !== "mock")
+    throw new Error("Choose mock or stripe for this company.");
+  if (stripe !== Boolean(env.STRIPE_SECRET_KEY) || stripe !== Boolean(env.STRIPE_WEBHOOK_SECRET))
+    throw new Error("Stripe requires an explicit provider, API key and webhook signing secret together.");
+  if (!stripe) delete env.STRIPE_WEBHOOK_SECRET;
   return env;
 }
 
@@ -165,8 +174,9 @@ function dockerFor(state, dir) {
     throw new Error("Select a local Docker socket.");
   const env = {
     ...dockerEnv,
-    ...settings(dir),
     ...state.credentials,
+    ...settings(dir),
+    WEB_ORIGIN: "https://" + state.host,
     COMPANY_ID: state.id,
     COMPANY_PORT: new URL(state.api).port,
     DATABASE_URL: `postgres://ticket_app:${state.credentials.APP_PASSWORD}@postgres:5432/${state.current}`

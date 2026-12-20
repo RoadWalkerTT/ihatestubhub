@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Customer sign-in and primary checkout
+- Customers enroll by verifying their email and can sign out or resume a session. Event organizers can explicitly accept email verification in place of SMS on eligible presets.
+- Stripe lottery claims now use hosted Checkout. The server verifies payment before issuing tickets and handles repeated delivery. Stripe exchange and Auto-Buy remain disabled pending a separate payment flow.
+- Private production deployments reject simulated charges and direct registration with self-reported identity data. Stripe installations require a public HTTPS `WEB_ORIGIN` and updated webhook subscriptions. See the [upgrade and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout).
+
 ### Changed
 - Only administrators can configure issuer webhooks. Event responses omit webhook URLs. Event creation records the signed-in operator in the audit log.
 

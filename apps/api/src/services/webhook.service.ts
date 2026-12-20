@@ -16,9 +16,12 @@ function uid(prefix: string): string {
 
 export interface StripeWebhookPayload {
   id: string;
-  type: "payment_intent.succeeded" | "payment_intent.payment_failed" | "charge.dispute.created";
+  type: "payment_intent.succeeded" | "payment_intent.payment_failed" | "charge.dispute.created"
+    | "checkout.session.completed" | "checkout.session.expired"
+    | "checkout.session.async_payment_succeeded" | "checkout.session.async_payment_failed";
   data: {
     object: {
+      client_reference_id?: string;
       payment_intent?: string;
       id?: string;
       reason?: string;
@@ -79,7 +82,8 @@ export class WebhookService {
 
   constructor(
     private readonly db: AppDb,
-    webhookSecret?: string
+    webhookSecret?: string,
+    private readonly onCheckout?: (sessionId: string, reference: string | undefined, failed: boolean) => Promise<void>
   ) {
     const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
     if (!resolved) {
@@ -99,6 +103,15 @@ export class WebhookService {
     }
 
     const event = JSON.parse(rawBody) as StripeWebhookPayload;
+    if (this.onCheckout && [
+      "checkout.session.completed", "checkout.session.expired",
+      "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed"
+    ].includes(event.type)) {
+      const session = event.data.object;
+      if (!session.id) throw new Error("Missing Checkout session.");
+      await this.onCheckout(session.id, session.client_reference_id, event.type === "checkout.session.async_payment_failed");
+      return { processed: true, action: "CHECKOUT_CHECKED" };
+    }
     const paymentIntentId = event.data.object.payment_intent ?? event.data.object.id;
 
     if (event.type === "charge.dispute.created" && paymentIntentId) {

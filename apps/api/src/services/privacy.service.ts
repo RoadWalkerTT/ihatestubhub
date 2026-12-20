@@ -4,6 +4,7 @@ import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
   authSessions,
+  hostedCheckouts,
   identities,
   ticketAuditEvents,
   tickets
@@ -26,41 +27,48 @@ export class PrivacyService {
 
   async eraseIdentityGdpr(input: { identityId: string; now?: Date }) {
     const now = input.now ?? new Date();
-    const [ident] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, input.identityId));
-    if (!ident) throw new Error("Identity not found.");
-
-    // Block erasure if fan holds unsettled active tickets (must return to pool or attend first)
-    const liveTickets = await this.db
-      .select({ id: tickets.id, status: tickets.status })
-      .from(tickets)
-      .where(
-        and(
-          eq(tickets.ownerIdentityId, ident.id),
-          inArray(tickets.status, [
-            "RESERVED",
-            "ACTIVE",
-            "LISTED_IN_POOL",
-            "MATCHING_LOCKED",
-            "TRANSFER_PENDING"
-          ])
-        )
-      );
-
-    if (liveTickets.length > 0) {
-      throw new Error(
-        `GDPR erasure deferred: account still holds ${liveTickets.length} active/unsettled ticket(s). Return them to the exchange pool or complete attendance first.`
-      );
-    }
-
-    const anonToken = crypto.randomBytes(12).toString("hex");
-    const scrubbedEmail = `erased+${anonToken}@anonymized.invalid`;
-    const scrubbedPhoneHash = crypto.randomBytes(32).toString("hex");
-    const scrubbedDedupHash = crypto.randomBytes(32).toString("hex");
-
     await this.db.transaction(async (tx) => {
+      const [ident] = await tx
+        .select()
+        .from(identities)
+        .where(eq(identities.id, input.identityId))
+        .for("update");
+      if (!ident) throw new Error("Identity not found.");
+
+      // Block erasure if fan holds unsettled active tickets (must return to pool or attend first)
+      const liveTickets = await tx
+        .select({ id: tickets.id, status: tickets.status })
+        .from(tickets)
+        .where(
+          and(
+            eq(tickets.ownerIdentityId, ident.id),
+            inArray(tickets.status, [
+              "RESERVED",
+              "ACTIVE",
+              "LISTED_IN_POOL",
+              "MATCHING_LOCKED",
+              "TRANSFER_PENDING"
+            ])
+          )
+        );
+
+      if (liveTickets.length > 0) {
+        throw new Error(
+          `GDPR erasure deferred: account still holds ${liveTickets.length} active/unsettled ticket(s). Return them to the exchange pool or complete attendance first.`
+        );
+      }
+
+      const anonToken = crypto.randomBytes(12).toString("hex");
+      const scrubbedEmail = `erased+${anonToken}@anonymized.invalid`;
+      const scrubbedPhoneHash = crypto.randomBytes(32).toString("hex");
+      const scrubbedDedupHash = crypto.randomBytes(32).toString("hex");
+
+      const [pending] = await tx
+        .select({ id: hostedCheckouts.id })
+        .from(hostedCheckouts)
+        .where(and(eq(hostedCheckouts.identityId, ident.id), eq(hostedCheckouts.status, "PENDING")));
+      if (pending) throw new Error("Erasure deferred while payment is pending.");
+      await tx.delete(authChallenges).where(eq(authChallenges.signupEmail, ident.email));
       await tx
         .update(identities)
         .set({
@@ -74,15 +82,9 @@ export class PrivacyService {
         })
         .where(eq(identities.id, ident.id));
 
-      await tx
-        .update(authSessions)
-        .set({ revokedAt: now })
-        .where(eq(authSessions.identityId, ident.id));
+      await tx.update(authSessions).set({ revokedAt: now }).where(eq(authSessions.identityId, ident.id));
 
-      await tx
-        .update(authChallenges)
-        .set({ consumedAt: now })
-        .where(eq(authChallenges.identityId, ident.id));
+      await tx.update(authChallenges).set({ consumedAt: now }).where(eq(authChallenges.identityId, ident.id));
 
       await tx.insert(ticketAuditEvents).values({
         id: uid("aud"),
@@ -100,8 +102,9 @@ export class PrivacyService {
 
     return {
       erased: true,
-      identityId: ident.id,
-      legalBasis: "GDPR Art. 17 (PII scrubbed; immutable financial audit ledger pseudonymized per Art. 17(3)(b))"
+      identityId: input.identityId,
+      legalBasis:
+        "GDPR Art. 17 (PII scrubbed; immutable financial audit ledger pseudonymized per Art. 17(3)(b))"
     };
   }
 }

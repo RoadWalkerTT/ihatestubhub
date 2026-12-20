@@ -44,7 +44,8 @@ run "stripe_opt_in" {
   assert {
     condition = (
       module.runtime.api_env.PAYMENT_PROVIDER == "stripe" &&
-      contains([for s in azurerm_container_app.app.secret : s.name], "stripe-secret-key")
+      contains([for s in azurerm_container_app.app.secret : s.name], "stripe-secret-key") &&
+      contains([for s in azurerm_container_app.app.secret : s.name], "web-origin")
     )
     error_message = "Stripe requires an additional Key Vault reference."
   }

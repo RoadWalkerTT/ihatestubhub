@@ -25,10 +25,19 @@ import {
   type IdentityVerificationAdapter,
   type VerifiedIdentityInput
 } from "../adapters/identity.js";
-import type { PaymentAdapter } from "../adapters/payment.js";
+import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+interface PrimaryOrderInput {
+  eventId: string;
+  tierId: string;
+  identityId: string;
+  quantity: number;
+  lotteryEntryId?: string;
+  paidAtOverride?: Date;
 }
 
 export class TicketingService {
@@ -353,40 +362,67 @@ export class TicketingService {
     };
   }
 
+  // Call within a transaction. Both checkout preparation and issuance
+  // serialize on the winning entry before checking ownership and price.
+  async lotteryQuote(input: { lotteryEntryId: string; identityId?: string }) {
+    const [entry] = await this.db
+      .select()
+      .from(lotteryEntries)
+      .where(eq(lotteryEntries.id, input.lotteryEntryId))
+      .for("update");
+    if (!entry || (input.identityId && input.identityId !== entry.identityId)) {
+      throw new Error("Lottery entry not found for this identity.");
+    }
+    if (entry.status !== "WON" || entry.allocatedQuantity <= 0) {
+      throw new Error(`Lottery entry is not claimable (status=${entry.status}).`);
+    }
+    return {
+      entry,
+      ...(await this.primaryQuote({
+        eventId: entry.eventId,
+        tierId: entry.tierId,
+        identityId: entry.identityId,
+        quantity: entry.allocatedQuantity
+      }))
+    };
+  }
+
   async claimLotteryWin(input: { lotteryEntryId: string; paidAtOverride?: Date; identityId?: string }) {
-    return this.db.transaction(async (tx) => {
-      const [entry] = await tx.select().from(lotteryEntries)
-        .where(eq(lotteryEntries.id, input.lotteryEntryId)).for("update");
-      if (!entry || (input.identityId && input.identityId !== entry.identityId)) {
-        throw new Error("Lottery entry not found for this identity.");
-      }
-      if (entry.status !== "WON" || entry.allocatedQuantity <= 0) {
-        throw new Error(`Lottery entry is not claimable (status=${entry.status}).`);
-      }
-      return new TicketingService(tx, this.paymentAdapter, this.identityAdapter).issuePrimaryOrder({
+    return this.db.transaction(async (tx) =>
+      new TicketingService(tx, this.paymentAdapter, this.identityAdapter).issueLotteryWin(input)
+    );
+  }
+
+  async issueLotteryWin(
+    input: { lotteryEntryId: string; paidAtOverride?: Date; identityId?: string },
+    confirmed?: { amountCents: number; currency: string; charge: ChargeResult }
+  ) {
+    const quote = await this.lotteryQuote(input);
+    const { entry, ev, subtotalCents } = quote;
+    if (confirmed && (confirmed.amountCents !== subtotalCents || confirmed.currency !== ev.currency)) {
+      throw new Error("Reservation price has changed.");
+    }
+    return this.mintPrimaryOrder(
+      {
         eventId: entry.eventId,
         tierId: entry.tierId,
         identityId: entry.identityId,
         quantity: entry.allocatedQuantity,
         lotteryEntryId: entry.id,
         paidAtOverride: input.paidAtOverride
-      });
-    });
+      },
+      quote,
+      confirmed?.charge
+    );
   }
 
-  async issuePrimaryOrder(input: {
-    eventId: string;
-    tierId: string;
-    identityId: string;
-    quantity: number;
-    lotteryEntryId?: string;
-    paidAtOverride?: Date;
-  }) {
+  private async primaryQuote(input: PrimaryOrderInput) {
     const ev = await this.getEventOrThrow(input.eventId);
     const [tier] = await this.db
       .select()
       .from(ticketTiers)
-      .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId)));
+      .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId)))
+      .for("update");
     if (!tier) throw new Error("Tier not found.");
 
     const activeHeld = await this.db
@@ -407,14 +443,30 @@ export class TicketingService {
     }
 
     const subtotalCents = tier.faceValueCents * input.quantity;
+    return { ev, tier, subtotalCents };
+  }
+
+  async issuePrimaryOrder(input: PrimaryOrderInput) {
+    return this.mintPrimaryOrder(input, await this.primaryQuote(input));
+  }
+
+  private async mintPrimaryOrder(
+    input: PrimaryOrderInput,
+    { ev, tier, subtotalCents }: Awaited<ReturnType<TicketingService["primaryQuote"]>>,
+    confirmedCharge?: ChargeResult
+  ) {
     const orderId = uid("ord");
-    const charge = await this.paymentAdapter.createPrimaryCharge({
-      amountCents: subtotalCents,
-      currency: ev.currency,
-      identityId: input.identityId,
-      eventId: ev.id,
-      idempotencyKey: `primary:${input.lotteryEntryId ?? orderId}`
-    });
+    const charge =
+      confirmedCharge ??
+      (subtotalCents === 0
+        ? { paymentIntentId: "free_" + orderId, paidAt: new Date(), gatewayFeeCents: 0 }
+        : await this.paymentAdapter.createPrimaryCharge({
+            amountCents: subtotalCents,
+            currency: ev.currency,
+            identityId: input.identityId,
+            eventId: ev.id,
+            idempotencyKey: `primary:${input.lotteryEntryId ?? orderId}`
+          }));
 
     const paidAt = input.paidAtOverride ?? charge.paidAt;
 

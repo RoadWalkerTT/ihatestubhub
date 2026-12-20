@@ -19,6 +19,7 @@ export interface TapPayConfig {
 interface TapPayApiResponse {
   status: number;
   msg?: string;
+  payment_url?: string;
   rec_trade_id?: string;
   bank_transaction_id?: string;
 }
@@ -87,8 +88,11 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       }
     });
 
+    if (data.payment_url || !data.rec_trade_id?.trim()) {
+      throw new Error("Payment authorization was not confirmed.");
+    }
     return {
-      paymentIntentId: data.rec_trade_id ?? `tp_${crypto.randomBytes(6).toString("hex")}`,
+      paymentIntentId: data.rec_trade_id,
       paidAt: new Date(),
       // Typical Taiwan acquiring fee ~2.2% (220 bps), 0 fixed
       gatewayFeeCents: estimateGatewayFeeCents(input.amountCents, 220, 0)
@@ -128,8 +132,11 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       details: `FairTicket Face-Value Reissue (${input.eventId})`
     });
 
+    if (data.payment_url || !data.rec_trade_id?.trim()) {
+      throw new Error("Payment authorization was not confirmed.");
+    }
     return {
-      paymentIntentId: data.rec_trade_id ?? `tp_reissue_${crypto.randomBytes(6).toString("hex")}`,
+      paymentIntentId: data.rec_trade_id,
       paidAt: new Date(),
       gatewayFeeCents: estimateGatewayFeeCents(input.amountCents, 220, 0)
     };

@@ -50,6 +50,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+export interface CheckoutStatus {
+  checkoutId: string;
+  status: "PENDING" | "PAID" | "EXPIRED" | "FAILED";
+  checkoutUrl?: string;
+}
+
 export interface HealthStatus {
   status: string;
   service: string;
@@ -214,6 +220,10 @@ export const api = {
   session: () => request<{ identity: IdentityRecord | null }>("/api/auth/session"),
 
   // --- Auth ---
+  requestFanCode: (email: string) =>
+    request<{ challengeId: string; expiresAt: string; devPreviewCode?: string }>(
+      "/api/auth/fan/request", { method: "POST", body: JSON.stringify({ email }) }
+    ),
   requestOtp: (email: string) =>
     request<{ challengeId: string; expiresAt: string; devPreviewCode?: string }>(
       "/api/auth/otp/request",
@@ -261,8 +271,10 @@ export const api = {
         body: JSON.stringify({ publicBeacon })
       }
     ),
+  checkoutStatus: (checkoutId: string) =>
+    request<CheckoutStatus>(`/api/checkout/${encodeURIComponent(checkoutId)}/status`, { method: "POST" }),
   claimLotteryWin: (entryId: string) =>
-    request<{ tickets: TicketRecord[] }>(`/api/lottery/${entryId}/claim`, {
+    request<{ tickets: TicketRecord[] } | CheckoutStatus>(`/api/lottery/${entryId}/claim`, {
       method: "POST"
     }),
   listTickets: (eventId?: string, ownerIdentityId?: string) => {

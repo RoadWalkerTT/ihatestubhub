@@ -12,7 +12,7 @@ import { TapPayPaymentAdapter } from "./adapters/tappay.js";
 import { createDatabase } from "./db/client.js";
 import { seedDemoData } from "./seed.js";
 
-function createPaymentAdapter(): PaymentAdapter {
+function createPaymentAdapter(sandbox: boolean): PaymentAdapter {
   const provider = process.env.PAYMENT_PROVIDER ?? "mock";
   if (provider === "stripe" && process.env.STRIPE_SECRET_KEY) {
     return new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY);
@@ -35,7 +35,7 @@ function createPaymentAdapter(): PaymentAdapter {
   if (provider !== "mock") {
     throw new Error("Unsupported or incomplete payment provider configuration.");
   }
-  return new MockPaymentAdapter();
+  return new MockPaymentAdapter({ sandbox });
 }
 
 async function main() {
@@ -65,7 +65,7 @@ async function main() {
     await provisionOperator(dbHandle.db, process.env.ORGANIZER_EMAIL, "ORGANIZER_ADMIN");
   }
   const coordinator = createCoordinator(process.env.REDIS_URL || undefined, company);
-  const paymentAdapter = createPaymentAdapter();
+  const paymentAdapter = createPaymentAdapter(demoSandboxMode);
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 

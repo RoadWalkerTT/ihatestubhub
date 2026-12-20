@@ -158,7 +158,7 @@ async function exerciseSignIn(dir) {
     });
     const origin = await listen(getRequestListener(app.fetch));
     const post = (path, data, source = origin) =>
-      fetch(origin + "/api/auth/otp/" + path, {
+      fetch(origin + "/api/auth/" + (path === "fan" ? "fan/request" : "otp/" + path), {
         method: "POST",
         headers: { origin: source, "content-type": "application/json" },
         body: JSON.stringify(data),
@@ -166,15 +166,15 @@ async function exerciseSignIn(dir) {
       });
     assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
     assert.equal(calls, 0);
-    const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles];
+    const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles, "FAN"];
     const addresses = new Map(
       roles.map((role) => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"])
     );
     for (const role of roles) {
       const address = addresses.get(role);
-      if (!teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
+      if (role !== "FAN" && !teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
       const before = calls;
-      const response = await post("request", { email: address });
+      const response = await post(role === "FAN" ? "fan" : "request", { email: address });
       assert.equal(response.status, 201);
       assert.equal(response.headers.get("cache-control"), "no-store");
       const challenge = await response.json();
@@ -227,7 +227,7 @@ async function exerciseSignIn(dir) {
       assert.equal(await challengeCount(), count);
     }
     console.log(
-      "Local HTTPS sign-in passed for organizer, delegated roles and gate staff. Replay, logout, relay failure and redirect checks passed."
+      "Local HTTPS sign-in passed for organizer, delegated roles, gate staff and customers. Replay, logout, relay failure and redirect checks passed."
     );
   } finally {
     for (const server of servers) {

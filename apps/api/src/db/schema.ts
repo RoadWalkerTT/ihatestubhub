@@ -28,10 +28,9 @@ export const identities = pgTable("identities", {
 
 export const authChallenges = pgTable("auth_challenges", {
   id: text("id").primaryKey(),
-  identityId: text("identity_id")
-    .notNull()
-    .references(() => identities.id, { onDelete: "cascade" }),
-  kind: text("kind").notNull(), // OTP | PASSKEY
+  identityId: text("identity_id").references(() => identities.id, { onDelete: "cascade" }),
+  signupEmail: text("signup_email"),
+  kind: text("kind").notNull(), // OTP | PASSKEY | FAN_SIGNUP
   accessRevision: integer("access_revision").notNull().default(0),
   codeHash: text("code_hash").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -120,6 +119,18 @@ export const orders = pgTable("orders", {
   paymentIntentId: text("payment_intent_id").notNull(),
   paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
   status: text("status").notNull().default("PAID")
+});
+
+export const hostedCheckouts = pgTable("hosted_checkouts", {
+  id: text("id").primaryKey(),
+  entryId: text("entry_id").notNull().unique().references(() => lotteryEntries.id, { onDelete: "cascade" }),
+  identityId: text("identity_id").notNull().references(() => identities.id, { onDelete: "cascade" }),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull(),
+  sessionId: text("session_id").unique(),
+  paymentIntentId: text("payment_intent_id").unique(),
+  status: text("status").notNull().default("PENDING"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
 export const tickets = pgTable("tickets", {

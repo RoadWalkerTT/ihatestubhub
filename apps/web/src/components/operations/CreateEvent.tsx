@@ -17,6 +17,7 @@ export function CreateEvent({
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [currency, setCurrency] = useState(initialCurrency);
+  const [policy, setPolicy] = useState("");
   const decimals = getCurrencySpec(currency).decimals;
 
   async function submit(form: HTMLFormElement) {
@@ -40,11 +41,14 @@ export function CreateEvent({
         slug: text("slug"),
         startsAt: startsAt.toISOString(),
         currency,
-        policyConfig,
+        policyConfig: policyConfig.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && data.has("emailOnly")
+          ? { ...policyConfig, identityVerificationLevel: "EMAIL_ONLY" }
+          : policyConfig,
         tiers: [{ name: text("tier"), totalCapacity: Number(text("capacity")), faceValueCents: amount }]
       };
       await request("/api/events", { method: "POST", body: JSON.stringify(body) });
       form.reset();
+      setPolicy("");
       setResult(t.created);
       await onCreated();
     } catch (e) {
@@ -87,7 +91,7 @@ export function CreateEvent({
           </label>
           <label>
             {t.policy}
-            <select name="policy" required defaultValue="">
+            <select name="policy" required value={policy} onChange={event => setPolicy(event.target.value)}>
               <option value="" disabled>
                 {t.choosePolicy}
               </option>
@@ -105,6 +109,11 @@ export function CreateEvent({
               ))}
             </select>
           </label>
+          {POLICY_PRESETS[policy as keyof typeof POLICY_PRESETS]?.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && (
+            <label key={policy}>
+              <input type="checkbox" name="emailOnly" /> {t.emailOnly}
+            </label>
+          )}
           <label>
             {t.tier}
             <input name="tier" defaultValue={t.general} required />
