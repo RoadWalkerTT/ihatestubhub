@@ -1,5 +1,6 @@
 "use client";
 
+import { PosterArt, useSite } from "./Site";
 import { formatCents, type EventRecord, type TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 import {
@@ -16,8 +17,9 @@ interface HomeViewProps {
   t: UiStrings;
   events: EventRecord[];
   activeTickets: TicketRecord[];
+  ticketEvent?: EventRecord;
   onGoToGamedayPass: () => void;
-  onGoToMarketplace: (eventId?: string) => void;
+  onGoToMarketplace: (slug?: string) => void;
   onGoToOps: () => void;
 }
 
@@ -35,93 +37,98 @@ export function HomeView({
   t,
   events,
   activeTickets,
+  ticketEvent,
   onGoToGamedayPass,
   onGoToMarketplace,
   onGoToOps
 }: HomeViewProps) {
+  const { home, features } = useSite();
   const nextTicket = activeTickets[0] ?? null;
-  const nextEvent = nextTicket
-    ? events.find((e) => e.id === nextTicket.eventId) ?? events[0] ?? null
-    : events[0] ?? null;
+  const nextEvent = nextTicket ? ticketEvent : features.marketplace ? events[0] : undefined;
 
   return (
     <div>
-      {/* Deep Stadium Navy Hero (Directly inspired by Fans First Tickets launch screen) */}
       <section className="home-hero">
+        {home.banner && <img src={home.banner} alt="" className="site-banner" referrerPolicy="no-referrer" />}
         <div className="home-hero-inner">
           <div>
             <div className="hero-crest-badge">
               <StarCrestIcon size={15} />
-              <span>{t.homeKicker}</span>
+              <span>{home.kicker ?? t.homeKicker}</span>
             </div>
 
             <h1 className="home-hero-title">
-              {t.homeTitleLine1} <span>{t.homeTitleHighlight}</span>
+              {home.heading ?? t.homeTitleLine1} <span>{home.highlight ?? (home.heading ? "" : t.homeTitleHighlight)}</span>
             </h1>
 
-            <p className="home-hero-sub">{t.homeSubtitle}</p>
+            <p className="home-hero-sub">{home.subtitle ?? t.homeSubtitle}</p>
 
-            {/* Signature 3-Pill Consumer Action Stack */}
             <div className="hero-action-stack">
-              <button
-                type="button"
-                className="hero-gameday-btn"
-                onClick={onGoToGamedayPass}
-              >
-                <span
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: "50%",
-                    background: "var(--gold-500)",
-                    color: "var(--navy-950)",
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0
-                  }}
+              {features.wallet && (
+                <button
+                  type="button"
+                  className="hero-gameday-btn"
+                  onClick={onGoToGamedayPass}
                 >
-                  <TicketIcon size={18} />
-                </span>
-                <span className="stub-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-                <span style={{ flex: 1, textAlign: "left" }}>{t.ctaGameDayTickets}</span>
-                {activeTickets.length > 0 && (
                   <span
                     style={{
-                      background: "rgba(255,255,255,0.2)",
-                      padding: "2px 9px",
-                      borderRadius: 999,
-                      fontSize: 12
+                      width: 34,
+                      height: 34,
+                      borderRadius: "50%",
+                      background: "var(--gold-500)",
+                      color: "var(--navy-950)",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0
                     }}
                   >
-                    {activeTickets.length}
+                    <TicketIcon size={18} />
                   </span>
-                )}
-              </button>
+                  <span className="stub-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span style={{ flex: 1, textAlign: "left" }}>{t.ctaGameDayTickets}</span>
+                  {activeTickets.length > 0 && (
+                    <span
+                      style={{
+                        background: "rgba(255,255,255,0.2)",
+                        padding: "2px 9px",
+                        borderRadius: 999,
+                        fontSize: 12
+                      }}
+                    >
+                      {activeTickets.length}
+                    </span>
+                  )}
+                </button>
+              )}
 
-              <button
-                type="button"
-                className="pill-btn gold full"
-                onClick={() => onGoToMarketplace()}
-              >
-                {t.ctaBrowseMarketplace}
-              </button>
+              {features.marketplace && (
+                <button
+                  type="button"
+                  className="pill-btn gold full"
+                  onClick={() => onGoToMarketplace()}
+                >
+                  {t.ctaBrowseMarketplace}
+                </button>
+              )}
 
-              <button
-                type="button"
-                className="pill-btn white full"
-                onClick={onGoToOps}
-              >
-                {t.ctaHowFairWorks}
-              </button>
+              {features.venueOps && (
+                <button
+                  type="button"
+                  className="pill-btn white full"
+                  onClick={onGoToOps}
+                >
+                  {t.ctaHowFairWorks}
+                </button>
+              )}
             </div>
           </div>
 
           {/* Floating Mobile Gameday Pass Preview Card */}
-          {nextEvent && (
+          {features.wallet && nextEvent && (
             <div className="hero-pass-preview">
               <div className="hero-pass-cap">
                 <span>{t.homePassPreviewTag}</span>
@@ -245,76 +252,77 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Featured Global Events Preview */}
-      <section className="page-container" style={{ paddingTop: 10 }}>
-        <div className="section-heading">
-          <span>{t.homeUpcomingTitle}</span>
-          <button
-            type="button"
-            className="pill-btn white sm"
-            onClick={() => onGoToMarketplace()}
-          >
-            <span>{t.homeSeeAllEvents}</span>
-            <ChevronRightIcon size={15} />
-          </button>
-        </div>
+      {features.marketplace && events.length > 0 && (
+        <section className="page-container" style={{ paddingTop: 10 }}>
+          <div className="section-heading">
+            <span>{t.homeUpcomingTitle}</span>
+            <button
+              type="button"
+              className="pill-btn white sm"
+              onClick={() => onGoToMarketplace()}
+            >
+              <span>{t.homeSeeAllEvents}</span>
+              <ChevronRightIcon size={15} />
+            </button>
+          </div>
 
-        <div className="featured-grid">
-          {events.slice(0, 4).map((ev) => {
-            const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
-            const scalperEst = Math.round(
-              (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000
-            );
-            return (
-              <button
-                key={ev.id}
-                type="button"
-                className={`event-poster-card ${posterThemeClass(ev.policyConfig.jurisdictionCode)}`}
-                onClick={() => onGoToMarketplace(ev.id)}
-              >
-                <div className="poster-art-col">
-                  <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.8 }}>
-                    {ev.currency}
-                  </span>
-                  <div className="poster-country-emblem">
-                    {ev.policyConfig.jurisdictionCode}
-                  </div>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85 }}>
-                    {ev.lotteryStatus === "DRAWN" ? t.waitlist : t.lottery}
-                  </span>
-                </div>
-
-                <div className="poster-info-col">
-                  <div>
-                    <div className="poster-city">{ev.city}</div>
-                    <div className="poster-title">{ev.name}</div>
-                    <div className="poster-venue">
-                      {ev.venueName} ·{" "}
-                      {new Date(ev.startsAt).toLocaleDateString(t.intlLocale, {
-                        month: "short",
-                        day: "numeric",
-                        weekday: "short"
-                      })}
+          <div className="featured-grid">
+            {events.slice(0, 4).map((ev) => {
+              const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
+              const scalperEst = Math.round(
+                (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000
+              );
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  className={`event-poster-card ${posterThemeClass(ev.policyConfig.jurisdictionCode)}`}
+                  onClick={() => onGoToMarketplace(ev.slug)}
+                >
+                  <PosterArt slug={ev.slug}>
+                    <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.8 }}>
+                      {ev.currency}
+                    </span>
+                    <div className="poster-country-emblem">
+                      {ev.policyConfig.jurisdictionCode}
                     </div>
-                  </div>
+                    <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85 }}>
+                      {ev.lotteryStatus === "DRAWN" ? t.waitlist : t.lottery}
+                    </span>
+                  </PosterArt>
 
-                  <div className="poster-footer">
+                  <div className="poster-info-col">
                     <div>
-                      <span className="poster-price-main">
-                        {formatCents(lowest, ev.currency, t.intlLocale)}
-                      </span>
-                      <span className="poster-price-scalp">
-                        {formatCents(scalperEst, ev.currency, t.intlLocale)}
-                      </span>
+                      <div className="poster-city">{ev.city}</div>
+                      <div className="poster-title">{ev.name}</div>
+                      <div className="poster-venue">
+                        {ev.venueName} ·{" "}
+                        {new Date(ev.startsAt).toLocaleDateString(t.intlLocale, {
+                          month: "short",
+                          day: "numeric",
+                          weekday: "short"
+                        })}
+                      </div>
                     </div>
-                    <span className="poster-cta">{t.viewDetailsBtn}</span>
+
+                    <div className="poster-footer">
+                      <div>
+                        <span className="poster-price-main">
+                          {formatCents(lowest, ev.currency, t.intlLocale)}
+                        </span>
+                        <span className="poster-price-scalp">
+                          {formatCents(scalperEst, ev.currency, t.intlLocale)}
+                        </span>
+                      </div>
+                      <span className="poster-cta">{t.viewDetailsBtn}</span>
+                    </div>
                   </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

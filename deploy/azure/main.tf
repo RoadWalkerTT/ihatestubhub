@@ -1,6 +1,12 @@
 variable "name" { type = string }
 variable "registry" { type = string }
 variable "release" { type = string }
+variable "site_config_json" {
+  type        = string
+  default     = "{}"
+  description = "Public website settings. Never include private values."
+}
+
 variable "payment_provider" {
   type    = string
   default = "mock"
@@ -12,6 +18,7 @@ module "runtime" {
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
+  site_config_json = var.site_config_json
 }
 
 variable "resource_group_name" { type = string }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
+import { SiteContext, SiteFooter } from "./Site";
+import { type SiteConfig, verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   api,
   setSessionToken,
@@ -13,6 +14,7 @@ import {
   type TelemetryResponse,
   getSessionToken
 } from "@/lib/api";
+import { marketEvents } from "@/lib/catalog";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { AccountView } from "./AccountView";
 import { AppShellNav, type AppView } from "./AppShellNav";
@@ -23,21 +25,27 @@ import { TicketsView, type TicketsSubMode } from "./TicketsView";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { VenueOpsView } from "./VenueOpsView";
 
-export function FairTicketingConsole() {
-  const [locale, setLocale] = useState<LocaleKey>("en");
+export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
+  config: SiteConfig;
+  initialEvent: string | null;
+  initialLocale: LocaleKey;
+}) {
+  const { features } = config;
+  const [locale, setLocale] = useState<LocaleKey>(initialLocale);
   const t = LOCALES[locale];
   const strings = useRef(t);
   useEffect(() => { strings.current = t; }, [t]);
 
-  const [activeView, setActiveView] = useState<AppView>("home");
+  const [activeView, setActiveView] = useState<AppView>(initialEvent ? "marketplace" : "home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
-  const [marketSelectedEventId, setMarketSelectedEventId] = useState<string | null>(null);
+  const [marketSlug, setMarketSlug] = useState(initialEvent);
   const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>("");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
   const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
   const [events, setEvents] = useState<EventRecord[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(true);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const walletRequest = useRef(0);
   const opsRequest = useRef(0);
@@ -86,6 +94,7 @@ export function FairTicketingConsole() {
     setHealth(healthRes);
     setIdentities(idRes.identities);
     setEvents(evRes.events);
+    setLoadingEvents(false);
     setOpsSelectedEventId((prev) =>
       evRes.events.some((e) => e.id === prev) ? prev : evRes.events[0]?.id ?? ""
     );
@@ -113,7 +122,10 @@ export function FairTicketingConsole() {
         if (defaultFan) await authenticateWithOtp(defaultFan.email);
       }
     })().catch((err: Error) => {
-      if (!cancelled) setNotice({ type: "err", text: err.message });
+      if (!cancelled) {
+        setLoadingEvents(false);
+        setNotice({ type: "err", text: err.message });
+      }
     });
     return () => { cancelled = true; };
   }, [loadBootstrap, authenticateWithOtp]);
@@ -122,9 +134,22 @@ export function FairTicketingConsole() {
     document.documentElement.lang = locale;
   }, [locale]);
 
+  // Keep refresh and copy-link behavior aligned with the selected event.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (activeView === "marketplace" && marketSlug) {
+      url.searchParams.set("event", marketSlug);
+      url.searchParams.set("locale", locale);
+    } else {
+      url.searchParams.delete("event");
+      url.searchParams.delete("locale");
+    }
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [activeView, marketSlug, locale]);
+
   // Refresh incoming offers even if a different browser triggered the match.
   useEffect(() => {
-    if (!sessionIdentity) return;
+    if (!features.wallet || !sessionIdentity) return;
     const refresh = () => {
       if (document.hidden) return;
       void refreshWallet().catch((err: Error) => setNotice({ type: "err", text: err.message }));
@@ -137,9 +162,11 @@ export function FairTicketingConsole() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet]);
+  }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet, features.wallet]);
 
-  const activeDetailEventId = activeView === "ops" ? opsSelectedEventId : "";
+  const venueAccess = health?.demoSandboxMode || sessionIdentity?.role === "GATE_STAFF" ||
+    sessionIdentity?.role === "ORGANIZER_ADMIN";
+  const activeDetailEventId = venueAccess && activeView === "ops" ? opsSelectedEventId : "";
   useEffect(() => {
     if (activeDetailEventId) {
       void loadOpsData(activeDetailEventId).catch((err: Error) => setNotice({ type: "err", text: err.message }));
@@ -147,6 +174,7 @@ export function FairTicketingConsole() {
   }, [activeDetailEventId, loadOpsData]);
 
   function changeScannerToken(token: string) {
+    setNotice(null);
     setScannerToken(token);
     setOfflineResult(null);
     setOnlineReceipt(null);
@@ -157,7 +185,7 @@ export function FairTicketingConsole() {
     try {
       await Promise.all([
         loadBootstrap(),
-        refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
+        features.wallet && refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
         activeDetailEventId ? loadOpsData(activeDetailEventId) : null
       ]);
     } catch {
@@ -196,7 +224,7 @@ export function FairTicketingConsole() {
       setOfflineResult(null);
       setOnlineReceipt(null);
       setWallet(null);
-      setMarketSelectedEventId(null);
+      setMarketSlug(null);
       const freshIds = await loadBootstrap();
       const defaultFan = freshIds.find((i) => i.email === "alice.chen@fans.example") ?? freshIds[0];
       if (defaultFan) await authenticateWithOtp(defaultFan.email);
@@ -212,17 +240,19 @@ export function FairTicketingConsole() {
   }
 
   const handlePassTokenIssued = useCallback((token: string, eventId: string) => {
+    if (!health?.demoSandboxMode) return;
     setScannerToken(token);
     setOpsSelectedEventId(eventId);
     setOfflineResult(null);
     setOnlineReceipt(null);
-  }, []);
+  }, [health?.demoSandboxMode]);
 
+  const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
   const myTickets = wallet?.tickets ?? [];
   const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
 
   return (
-    <div>
+    <SiteContext.Provider value={config}>
       <AppShellNav
         t={t}
         locale={locale}
@@ -232,7 +262,7 @@ export function FairTicketingConsole() {
         activeTicketsCount={activeMyTickets.length}
         onSelectView={(v) => {
           setActiveView(v);
-          if (v !== "marketplace") setMarketSelectedEventId(null);
+          if (v !== "marketplace") setMarketSlug(null);
         }}
         onChangeLocale={setLocale}
       />
@@ -256,28 +286,30 @@ export function FairTicketingConsole() {
       {activeView === "home" && (
         <HomeView
           t={t}
-          events={events}
+          events={visibleEvents}
           activeTickets={activeMyTickets}
+          ticketEvent={events.find(event => event.id === activeMyTickets[0]?.eventId)}
           onGoToGamedayPass={() => {
             setTicketsSubMode("pass");
             setActiveView("tickets");
           }}
-          onGoToMarketplace={(eventId) => {
-            setMarketSelectedEventId(eventId ?? null);
+          onGoToMarketplace={(slug) => {
+            setMarketSlug(slug ?? null);
             setActiveView("marketplace");
           }}
           onGoToOps={() => setActiveView("ops")}
         />
       )}
 
-      {activeView === "marketplace" && (
+      {features.marketplace && activeView === "marketplace" && (
         <MarketplaceView
           t={t}
-          events={events}
-          selectedEventId={marketSelectedEventId}
+          events={visibleEvents}
+          selectedSlug={marketSlug}
+          loading={loadingEvents}
           sessionIdentity={sessionIdentity}
           busy={busy}
-          onSelectEventForFlow={setMarketSelectedEventId}
+          onSelectEventForFlow={setMarketSlug}
           onJoinWaitlist={(eventId, tierId, quantity, autoBuy) =>
             runAction(async () => {
               const res = await api.joinWaitlist(eventId, {
@@ -297,17 +329,18 @@ export function FairTicketingConsole() {
             })
           }
           onGoToTickets={() => {
+            setMarketSlug(null);
             setTicketsSubMode("pass");
             setActiveView("tickets");
           }}
           onGoHome={() => {
-            setMarketSelectedEventId(null);
+            setMarketSlug(null);
             setActiveView("home");
           }}
         />
       )}
 
-      {activeView === "tickets" && (
+      {features.wallet && activeView === "tickets" && (
         <TicketsView
           t={t}
           subMode={ticketsSubMode}
@@ -326,7 +359,7 @@ export function FairTicketingConsole() {
           identityMap={identityMap}
           busy={busy}
           onBrowseMarketplace={() => {
-            setMarketSelectedEventId(null);
+            setMarketSlug(null);
             setActiveView("marketplace");
           }}
           onPassTokenIssued={handlePassTokenIssued}
@@ -408,7 +441,7 @@ export function FairTicketingConsole() {
         />
       )}
 
-      {activeView === "ops" && (
+      {features.venueOps && activeView === "ops" && (
         <VenueOpsView
           t={t}
           events={events}
@@ -427,6 +460,7 @@ export function FairTicketingConsole() {
           offlineQueue={offlineQueue}
           storageError={storageError}
           busy={busy}
+          demo={health?.demoSandboxMode === true}
           onSwitchRoleEmail={(email) =>
             void runAction(async () => {
               const ident = await authenticateWithOtp(email);
@@ -434,6 +468,8 @@ export function FairTicketingConsole() {
             })
           }
           onOfflineVerify={() => {
+            setNotice(null);
+            setOnlineReceipt(null);
             if (!gateBundle || !scannerToken.trim()) return;
             const scannedSet = new Set([
               ...gateBundle.checkedInTicketIds,
@@ -448,7 +484,7 @@ export function FairTicketingConsole() {
             });
             setOfflineResult(res);
           }}
-          onQueueOfflineScan={() => {
+          onQueueOfflineScan={(gateId) => {
             if (!offlineResult?.valid || !offlineResult.payload) return;
             const now = Math.floor(Date.now() / 1000);
             if (!gateBundle || now >= offlineResult.payload.exp) {
@@ -458,21 +494,27 @@ export function FairTicketingConsole() {
             }
             const saved = enqueue({
               eventId: gateBundle.eventId, token: scannerToken.trim(),
-              gateId: "GATE-OFFLINE-B2", scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
+              gateId, scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
             });
             setOfflineResult(null);
-            if (!saved) return;
+            if (!saved) {
+              setNotice({ type: "err", text: t.queueStorageError });
+              return;
+            }
+            setScannerToken("");
             setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
           }}
-          onCommitGateCheckIn={() => {
+          onCommitGateCheckIn={(gateId) => {
             if (!opsSelectedEventId || !scannerToken.trim()) return;
+            setOnlineReceipt(null);
+            setOfflineResult(null);
             void runAction(async () => {
-              const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), "GATE-MAIN-A1");
-              if (res.admitted) {
-                setOnlineReceipt(
-                  `${t.msgGateAdmitted} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt?.signatureHex.slice(0, 28)}…`
-                );
-              }
+              const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), gateId);
+              if (!res.admitted || !res.receipt?.signatureHex) throw new Error(t.gateDeniedStamp);
+              setScannerToken("");
+              setOnlineReceipt(
+                `${t.msgGateAdmitted} · ${res.receipt.gateId} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt.signatureHex.slice(0, 16)}…`
+              );
               return `${t.msgGateAdmitted} (${res.seatLabel ?? res.ticketId})`;
             });
           }}
@@ -515,6 +557,7 @@ export function FairTicketingConsole() {
           onNotify={(type, text) => setNotice({ type, text })}
         />
       )}
-    </div>
+      <SiteFooter />
+    </SiteContext.Provider>
   );
 }

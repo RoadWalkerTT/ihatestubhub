@@ -1,14 +1,13 @@
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
-  assertValidTicketTransition,
+  type FairPassPayload,
   createGateCheckInReceipt,
   hashIdentityForGate,
   isCredentialRevealed,
   issueFairPassToken,
   verifyFairPassOffline,
-  type RevocationListBundle,
-  type TicketStatus
+  type RevocationListBundle
 } from "@ihatestubhub/core";
 import type { AppDb } from "../db/client.js";
 import { events, gateCheckins, ticketAuditEvents, tickets } from "../db/schema.js";
@@ -116,106 +115,97 @@ export class GateService {
     };
   }
 
+  private async getEvent(eventId: string) {
+    const [event] = await this.db.select().from(events).where(eq(events.id, eventId));
+    if (!event) throw new Error("Event not found.");
+    return event;
+  }
+
+  // All gates must take the same ticket lock before issuing a receipt. Recheck
+  // ownership, version and status here even when a prior offline check passed.
+  private async recordEntry(
+    event: typeof events.$inferSelect,
+    pass: FairPassPayload,
+    gateId: string,
+    at: Date,
+    offline: boolean,
+    staffId?: string
+  ) {
+    return this.db.transaction(async tx => {
+      const [ticket] = await tx.select().from(tickets)
+        .where(and(eq(tickets.id, pass.tid), eq(tickets.eventId, event.id)))
+        .for("update");
+      const actorIdentityId = staffId ?? null;
+      if (ticket?.status === "CHECKED_IN") {
+        if (offline) {
+          await tx.insert(ticketAuditEvents).values({
+            id: uid("aud"), ticketId: ticket.id, eventId: event.id, actorIdentityId,
+            action: "OFFLINE_GATE_CROSS_CONFLICT",
+            metadata: { gateId, scannedAtUnixSec: Math.floor(at.getTime() / 1000) }
+          });
+        }
+        return {
+          admitted: false as const, reasonCode: "DUPLICATE_SCAN" as const,
+          reasonMessage: "Ticket has already been scanned at a venue gate."
+        };
+      }
+      if (!ticket || ticket.status !== "ACTIVE") {
+        return {
+          admitted: false as const, reasonCode: "TICKET_REVOKED" as const,
+          reasonMessage: "Ticket is no longer active."
+        };
+      }
+      if (ticket.credentialVersion !== pass.cv || hashIdentityForGate(ticket.ownerIdentityId, event.id) !== pass.oh) {
+        return {
+          admitted: false as const, reasonCode: "CREDENTIAL_VERSION_SUPERSEDED" as const,
+          reasonMessage: "Please present the current owner's latest pass."
+        };
+      }
+
+      const checkedInAtUnixSec = Math.floor(at.getTime() / 1000);
+      const receipt = createGateCheckInReceipt({
+        ticketId: ticket.id, eventId: event.id, gateId, checkedInAtUnixSec, ownerHash: pass.oh
+      }, event.ed25519PrivateKeyHex);
+      await tx.insert(gateCheckins).values({
+        id: uid("chk"), ticketId: ticket.id, eventId: event.id, gateId,
+        ownerHash: pass.oh, receiptSignatureHex: receipt.signatureHex, checkedInAt: at
+      });
+      await tx.update(tickets).set({ status: "CHECKED_IN", updatedAt: at }).where(eq(tickets.id, ticket.id));
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"), ticketId: ticket.id, eventId: event.id, actorIdentityId,
+        action: offline ? "GATE_OFFLINE_BATCH_SYNCED" : "GATE_CHECKED_IN",
+        metadata: { gateId, scannedAtUnixSec: checkedInAtUnixSec, receiptSignatureHex: receipt.signatureHex }
+      });
+      return { admitted: true as const, ticketId: ticket.id, seatLabel: ticket.seatLabel, receipt };
+    });
+  }
+
   async checkInAtGate(input: {
     eventId: string;
     token: string;
     gateId: string;
+    staffId?: string;
     now?: Date;
   }) {
+    const event = await this.getEvent(input.eventId);
     const now = input.now ?? new Date();
-    const bundle = await this.getOfflineGateBundle(input.eventId);
-    const verification = verifyFairPassOffline(input.token, {
-      eventPublicKeyHex: bundle.eventPublicKeyHex,
-      expectedEventId: input.eventId,
-      revocationList: bundle.revocationList,
-      scannedTicketIds: new Set(bundle.checkedInTicketIds),
+    const verified = verifyFairPassOffline(input.token, {
+      eventPublicKeyHex: event.ed25519PublicKeyHex,
+      expectedEventId: event.id,
       nowUnixSec: Math.floor(now.getTime() / 1000)
     });
-
-    if (!verification.valid || !verification.payload) {
-      return {
-        admitted: false,
-        reasonCode: verification.reasonCode,
-        reasonMessage: verification.reasonMessage
-      };
+    if (!verified.valid || !verified.payload) {
+      return { admitted: false as const, reasonCode: verified.reasonCode, reasonMessage: verified.reasonMessage };
     }
-
-    const ticketId = verification.payload.tid;
-    const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
-    if (!ev) throw new Error("Event not found.");
-
-    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId));
-    if (!tkt) {
-      return {
-        admitted: false,
-        reasonCode: "TICKET_REVOKED" as const,
-        reasonMessage: "Ticket record not found in primary ledger."
-      };
-    }
-
-    assertValidTicketTransition(tkt.status as TicketStatus, "CHECKED_IN");
-
-    const receipt = createGateCheckInReceipt(
-      {
-        ticketId: tkt.id,
-        eventId: ev.id,
-        gateId: input.gateId,
-        checkedInAtUnixSec: Math.floor(now.getTime() / 1000),
-        ownerHash: verification.payload.oh
-      },
-      ev.ed25519PrivateKeyHex
-    );
-
-    await this.db.transaction(async (tx) => {
-      await tx.insert(gateCheckins).values({
-        id: uid("chk"),
-        ticketId: tkt.id,
-        eventId: ev.id,
-        gateId: input.gateId,
-        ownerHash: verification.payload!.oh,
-        receiptSignatureHex: receipt.signatureHex,
-        checkedInAt: now
-      });
-
-      await tx
-        .update(tickets)
-        .set({ status: "CHECKED_IN", updatedAt: now })
-        .where(eq(tickets.id, tkt.id));
-
-      await tx.insert(ticketAuditEvents).values({
-        id: uid("aud"),
-        ticketId: tkt.id,
-        eventId: ev.id,
-        actorIdentityId: tkt.ownerIdentityId,
-        action: "GATE_CHECKED_IN",
-        metadata: {
-          gateId: input.gateId,
-          receiptSignatureHex: receipt.signatureHex
-        }
-      });
-    });
-
-    return {
-      admitted: true,
-      ticketId: tkt.id,
-      seatLabel: tkt.seatLabel,
-      receipt
-    };
+    return this.recordEntry(event, verified.payload, input.gateId, now, false, input.staffId);
   }
 
-  /**
-   * Reconciles batched offline check-ins uploaded by venue gate scanners after
-   * connectivity returns, flagging any cross-gate pass-back collision in the audit ledger.
-   */
   async syncOfflineCheckInBatch(input: {
     eventId: string;
+    staffId?: string;
     scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>;
   }) {
-    const bundle = await this.getOfflineGateBundle(input.eventId);
-    const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
-    if (!ev) throw new Error("Event not found.");
-
-    const scannedSet = new Set(bundle.checkedInTicketIds);
+    const event = await this.getEvent(input.eventId);
     const results: Array<{
       gateId: string;
       status: "SYNCED" | "CONFLICT_DUPLICATE" | "REJECTED";
@@ -225,85 +215,26 @@ export class GateService {
 
     for (const scan of input.scans) {
       const verified = verifyFairPassOffline(scan.token, {
-        eventPublicKeyHex: bundle.eventPublicKeyHex,
-        expectedEventId: input.eventId,
-        revocationList: bundle.revocationList,
-        scannedTicketIds: scannedSet,
+        eventPublicKeyHex: event.ed25519PublicKeyHex,
+        expectedEventId: event.id,
         nowUnixSec: scan.scannedAtUnixSec
       });
-
+      const { gateId } = scan;
       if (!verified.valid || !verified.payload) {
-        if (verified.reasonCode === "DUPLICATE_SCAN" && verified.payload) {
-          await this.db.insert(ticketAuditEvents).values({
-            id: uid("aud"),
-            ticketId: verified.payload.tid,
-            eventId: input.eventId,
-            actorIdentityId: null,
-            action: "OFFLINE_GATE_CROSS_CONFLICT",
-            metadata: {
-              gateId: scan.gateId,
-              scannedAtUnixSec: scan.scannedAtUnixSec
-            }
-          });
-          results.push({
-            gateId: scan.gateId,
-            status: "CONFLICT_DUPLICATE",
-            ticketId: verified.payload.tid,
-            reasonCode: verified.reasonCode
-          });
-        } else {
-          results.push({
-            gateId: scan.gateId,
-            status: "REJECTED",
-            reasonCode: verified.reasonCode
-          });
-        }
+        results.push({ gateId, status: "REJECTED", reasonCode: verified.reasonCode });
         continue;
       }
-
-      const ticketId = verified.payload.tid;
-      const scannedAt = new Date(scan.scannedAtUnixSec * 1000);
-      const receipt = createGateCheckInReceipt(
-        {
-          ticketId,
-          eventId: ev.id,
-          gateId: scan.gateId,
-          checkedInAtUnixSec: scan.scannedAtUnixSec,
-          ownerHash: verified.payload.oh
-        },
-        ev.ed25519PrivateKeyHex
+      const entry = await this.recordEntry(
+        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000), true, input.staffId
       );
-
-      await this.db.transaction(async (tx) => {
-        await tx.insert(gateCheckins).values({
-          id: uid("chk"),
-          ticketId,
-          eventId: ev.id,
-          gateId: scan.gateId,
-          ownerHash: verified.payload!.oh,
-          receiptSignatureHex: receipt.signatureHex,
-          checkedInAt: scannedAt
+      if (entry.admitted) {
+        results.push({ gateId, status: "SYNCED", ticketId: entry.ticketId });
+      } else {
+        results.push({
+          gateId, ticketId: verified.payload.tid, reasonCode: entry.reasonCode,
+          status: entry.reasonCode === "DUPLICATE_SCAN" ? "CONFLICT_DUPLICATE" : "REJECTED"
         });
-        await tx
-          .update(tickets)
-          .set({ status: "CHECKED_IN", updatedAt: scannedAt })
-          .where(eq(tickets.id, ticketId));
-        await tx.insert(ticketAuditEvents).values({
-          id: uid("aud"),
-          ticketId,
-          eventId: ev.id,
-          actorIdentityId: null,
-          action: "GATE_OFFLINE_BATCH_SYNCED",
-          metadata: {
-            gateId: scan.gateId,
-            scannedAtUnixSec: scan.scannedAtUnixSec,
-            receiptSignatureHex: receipt.signatureHex
-          }
-        });
-      });
-
-      scannedSet.add(ticketId);
-      results.push({ gateId: scan.gateId, status: "SYNCED", ticketId });
+      }
     }
 
     return {

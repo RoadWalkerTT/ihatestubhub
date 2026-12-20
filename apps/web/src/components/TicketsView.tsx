@@ -1,5 +1,6 @@
 "use client";
 
+import { useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
 import { LivePass } from "./LivePass";
 import { WalletClaims, type Claim } from "./WalletClaims";
@@ -69,6 +70,7 @@ export function TicketsView({
   onInitiateTransfer,
   onAcceptTransfer
 }: TicketsViewProps) {
+  const { features, site } = useSite();
   const eventMap = useMemo(() => {
     const map = new Map<string, EventRecord>();
     for (const ev of events) map.set(ev.id, ev);
@@ -135,7 +137,7 @@ export function TicketsView({
   function openSellModal(ticket: TicketRecord) {
     const ev = eventMap.get(ticket.eventId);
     setSellModalTicket(ticket);
-    setSellPriceInput(minorUnitsToMajorString(ticket.faceValueCents, ev?.currency ?? "USD"));
+    setSellPriceInput(minorUnitsToMajorString(ticket.faceValueCents, ev?.currency ?? site.currency));
     setSellBlockError(null);
   }
 
@@ -272,14 +274,16 @@ export function TicketsView({
               <p style={{ color: "var(--text-secondary)", marginTop: 6, maxWidth: 420, marginInline: "auto" }}>
                 {t.noActivePassSub}
               </p>
-              <button
-                type="button"
-                className="pill-btn navy"
-                style={{ marginTop: 18 }}
-                onClick={onBrowseMarketplace}
-              >
-                {t.ctaBrowseMarketplace}
-              </button>
+              {features.marketplace && (
+                <button
+                  type="button"
+                  className="pill-btn navy"
+                  style={{ marginTop: 18 }}
+                  onClick={onBrowseMarketplace}
+                >
+                  {t.ctaBrowseMarketplace}
+                </button>
+              )}
             </div>
           ) : (
             <div className="gameday-stage">
@@ -320,7 +324,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  onIssued={onPassTokenIssued} onSell={() => openSellModal(currentPassTicket)} />
+                  onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -527,14 +531,16 @@ export function TicketsView({
                           <div className="row-wrap">
                             {isActive && (
                               <>
-                                <button
-                                  type="button"
-                                  className="pill-btn gold sm"
-                                  disabled={busy}
-                                  onClick={() => openSellModal(tkt)}
-                                >
-                                  {t.sellMarketplaceBtn}
-                                </button>
+                                {features.marketplace && (
+                                  <button
+                                    type="button"
+                                    className="pill-btn gold sm"
+                                    disabled={busy}
+                                    onClick={() => openSellModal(tkt)}
+                                  >
+                                    {t.sellMarketplaceBtn}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="pill-btn white sm"
@@ -572,14 +578,16 @@ export function TicketsView({
                 : t.selectTicketsPrompt}
             </div>
             <div className="row-wrap">
-              <button
-                type="button"
-                className="pill-btn gold sm"
-                disabled={!selected.length || busy}
-                onClick={() => startReview("sell")}
-              >
-                {t.sellMarketplaceBtn}
-              </button>
+              {features.marketplace && (
+                <button
+                  type="button"
+                  className="pill-btn gold sm"
+                  disabled={!selected.length || busy}
+                  onClick={() => startReview("sell")}
+                >
+                  {t.sellMarketplaceBtn}
+                </button>
+              )}
               <button
                 type="button"
                 className="pill-btn navy sm"
@@ -596,7 +604,7 @@ export function TicketsView({
       {/* ======================================================
           MODAL 1: SELL ON OFFICIAL MARKETPLACE (100% FACE VALUE)
           ====================================================== */}
-      {sellModalTicket && (() => {
+      {features.marketplace && sellModalTicket && (() => {
         const ev = eventMap.get(sellModalTicket.eventId);
         if (!ev) return null;
         const scalperMinor = Math.round(sellModalTicket.faceValueCents * 2.5);
@@ -804,18 +812,20 @@ export function TicketsView({
                     <div className="anti-scalp-alert">
                       {t.transferBlockedExplain}
                     </div>
-                    <button
-                      type="button"
-                      className="pill-btn gold full"
-                      onClick={() => {
-                        const target = transferModalTicket;
-                        setTransferModalTicket(null);
-                        setReviewIds([]);
-                        openSellModal(target);
-                      }}
-                    >
-                      {t.sellMarketplaceBtn}
-                    </button>
+                    {features.marketplace && (
+                      <button
+                        type="button"
+                        className="pill-btn gold full"
+                        onClick={() => {
+                          const target = transferModalTicket;
+                          setTransferModalTicket(null);
+                          setReviewIds([]);
+                          openSellModal(target);
+                        }}
+                      >
+                        {t.sellMarketplaceBtn}
+                      </button>
+                    )}
                   </>
                 )}
               </div>

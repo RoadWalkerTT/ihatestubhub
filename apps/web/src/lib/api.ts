@@ -33,8 +33,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     cache: "no-store"
   });
-  const data = (await res.json()) as T & { error?: string };
+  const data = (await res.json()) as T & { error?: string; reasonCode?: string; reasonMessage?: string };
   if (!res.ok) {
+    if (data.reasonCode) throw new Error([data.reasonCode, data.reasonMessage].filter(Boolean).join(" · "));
     throw new Error(data.error ?? `Request failed (${res.status})`);
   }
   return data;

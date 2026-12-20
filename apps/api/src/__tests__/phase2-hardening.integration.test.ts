@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
-import { POLICY_PRESETS } from "@ihatestubhub/core";
+import { POLICY_PRESETS, type SupportedCurrency } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { WebhookExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
@@ -19,7 +19,7 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     }
   });
 
-  async function setup(webhookSecret = "whsec_test_secret") {
+  async function setup(webhookSecret = "whsec_test_secret", defaultCurrency?: SupportedCurrency) {
     const dbHandle = await createDatabase();
     handles.push(dbHandle);
     const paymentAdapter = new MockPaymentAdapter();
@@ -28,9 +28,10 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
       db: dbHandle.db,
       paymentAdapter,
       identityAdapter,
-      webhookSecret
+      webhookSecret,
+      defaultCurrency
     });
-    return { app, services, paymentAdapter, webhookSecret };
+    return { app, services, paymentAdapter, webhookSecret, db: dbHandle.db };
   }
 
   it("checks both dependencies and keeps readiness failures private", async () => {
@@ -81,6 +82,29 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     return sessionToken;
   }
 
+  it("uses the site currency only when the organizer omits the event currency", async () => {
+    const { app, services } = await setup(undefined, "EUR");
+    const email = "box-office@example.invalid";
+    await services.ticketing.registerIdentity({
+      email, displayName: "Box Office", phoneNumber: "+14155550112", role: "ORGANIZER_ADMIN"
+    });
+    const token = await loginViaOtp(app, email);
+    for (const currency of [undefined, "JPY"]) {
+      const response = await app.request("/api/events", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          slug: `show-${currency ?? "default"}`, name: "Show", venueName: "The Hall", city: "Paris",
+          startsAt: new Date(Date.now() + 86400000).toISOString(), currency,
+          policyConfig: POLICY_PRESETS.EU_FRANCE_STRICT,
+          tiers: [{ name: "Floor", totalCapacity: 5, faceValueCents: 1500 }]
+        })
+      });
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ event: { currency: currency ?? "EUR" } });
+    }
+  });
+
   it("enforces OTP/Passkey sessions and strict RBAC across FAN, GATE_STAFF, and ORGANIZER_ADMIN", async () => {
     const { app, services } = await setup();
     await seedDemoData({ ticketing: services.ticketing, exchange: services.exchange });
@@ -88,6 +112,8 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     const eventsRes = await app.request("/api/events");
     const { events } = (await eventsRes.json()) as { events: Array<{ id: string; slug: string }> };
     const taipei = events.find((e) => e.slug === "taipei-dome-fair-concert-2026")!;
+    expect(taipei).toMatchObject({ lotteryEntryCount: 0 });
+    expect(events.find(e => e.slug === "banana-ball-savannah-2026")).toMatchObject({ lotteryEntryCount: 4 });
 
     // 1. Unauthenticated request blocked with 401
     const unauthRes = await app.request(`/api/events/${taipei.id}/lottery/draw`, {
@@ -363,6 +389,25 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     expect(sale2.matchOutcome.matched).toBe(true);
   });
 
+  it("accepts one receipt when two gates check in the same pass concurrently", async () => {
+    const { services } = await setup();
+    await seedDemoData({ ticketing: services.ticketing, exchange: services.exchange });
+    const [event] = await services.ticketing.listEvents();
+    const ticket = (await services.ticketing.listTickets({ eventId: event!.id })).find(t => t.status === "ACTIVE")!;
+    const pass = await services.gate.issueLiveFairPass({
+      ticketId: ticket.id, ownerIdentityId: ticket.ownerIdentityId, bypassDelayForDemo: true
+    });
+    const results = await Promise.all(["NORTH", "SOUTH"].map(gateId =>
+      services.gate.checkInAtGate({ eventId: event!.id, token: pass.token, gateId })
+    ));
+    expect(results.filter(result => result.admitted)).toHaveLength(1);
+    expect(results.find(result => !result.admitted)).toMatchObject({ reasonCode: "DUPLICATE_SCAN" });
+    const offline = await services.gate.syncOfflineCheckInBatch({
+      eventId: event!.id, scans: [{ gateId: "EAST", token: pass.token, scannedAtUnixSec: pass.payload.iat }]
+    });
+    expect(offline).toMatchObject({ syncedCount: 0, conflictCount: 1 });
+  });
+
   it("reconciles offline multi-gate check-in batches and flags cross-gate duplicate collisions", async () => {
     const { services } = await setup();
 
@@ -410,7 +455,7 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
   });
 
   it("enforces production fail-fast for missing secrets and never leaks identity hashes over HTTP", async () => {
-    const { app } = await setup();
+    const { app, db } = await setup();
 
     // Verify HTTP registration & /api/auth/me never leak internal phoneHash or identityDedupHash
     const regRes = await app.request("/api/identities", {
@@ -448,9 +493,7 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
 
       expect(() => new DefaultIdentityAdapter()).toThrow(/IDENTITY_PEPPER/);
       expect(() => new WebhookExternalIssuerAdapter()).toThrow(/EXTERNAL_ISSUER_WEBHOOK_SECRET/);
-      const dbHandle = await createDatabase();
-      handles.push(dbHandle);
-      expect(() => new WebhookService(dbHandle.db)).toThrow(/STRIPE_WEBHOOK_SECRET/);
+      expect(() => new WebhookService(db)).toThrow(/STRIPE_WEBHOOK_SECRET/);
     } finally {
       process.env.NODE_ENV = prevEnv;
       if (prevPepper !== undefined) process.env.IDENTITY_PEPPER = prevPepper;

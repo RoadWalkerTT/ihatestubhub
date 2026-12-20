@@ -104,6 +104,24 @@ SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 npm run dev:web
 ```
 
+### 自訂售票網站
+
+每個部署環境可使用一份公開的 JSON 設定，調整站名、標誌、配色、字型、首頁文案、活動圖片、導覽列、頁尾、預設語言和幣別，並選擇要顯示的功能。請參閱[設定範例](./site.example.json)與[自訂指南](./docs/CUSTOMIZATION.md)。
+
+```sh
+cp site.example.json site.local.json
+export SITE_CONFIG_JSON="$(cat site.local.json)"
+npm run site:check
+```
+
+請在兩個終端機匯出相同的設定，再重新啟動網頁與 API 服務。訪客可以讀取這份設定，請勿填入個人資料、金鑰或權杖。
+
+### 在既有網站嵌入售票功能
+
+可嵌入[活動清單](./examples/tickets.html)或單一活動按鈕，也可使用瀏覽器 SDK 自訂版面。訪客選擇活動後會在售票網站完成選票和結帳。[整合指南](./docs/EMBEDDING.md)包含 HTML 範例、分頁、語言選項與公開活動資料介面。
+
+### Docker Compose 與雲端部署
+
 Google Cloud、AWS 與 Azure 的 Terraform 範本及本機測試請參閱 [部署指南](./docs/MULTICLOUD.md)。
 
 使用 Docker Compose 在本機啟動 PostgreSQL 16 與 Redis 7。首次啟動會在 Git 忽略的 .env 產生密碼。如已有資料庫，請先將原有密碼設為 POSTGRES_PASSWORD。
@@ -116,6 +134,20 @@ docker compose up --build
 雲端一鍵部署範本（Render `render.yaml`、Fly.io 私有網路組態、Railway 與 Next.js 同源執行期代理設定）詳見 [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)。
 
 ---
+
+## 現場如何驗票
+
+工作人員使用手機透過 HTTPS 開啟「場館與營運」→「場館離線驗票閘口」，選擇活動並填寫閘口編號。點選「啟動相機」掃描觀眾的 FairPass 動態 QR 碼，再按「正式核銷入場」。連線時，請核對成功簽發的回執、閘口與座位後再放行。手機版首頁也可進入驗票畫面。
+
+本機沙盒可切換為「驗票員」進行演練。正式環境須先建立工作人員帳號並串接登入服務。斷網時，請依序按「離線驗證」和「暫存離線佇列」，恢復連線後逐台同步。不同閘口在離線期間無法即時偵測重複入場。詳見[場館驗票指南](./docs/VENUE_SCANNING.md)。
+
+## 開發路線圖
+
+- **v0.6.0** 提供品牌網站設定、嵌入式售票元件、瀏覽器 SDK、閘口驗票回執，以及通過本機測試的三大雲端部署範本。
+- **v0.7.0 優先項目** 為視覺化網站編輯器、即時預覽、發布與還原，並加入驗票員邀請、分場次授權及離線衝突處理。
+- **v0.8.0 至 v1.0.0** 依序規劃多公司資料隔離、佈景主題與外掛、正式環境驗證和災難復原演練。原生錢包與 NFC 驗票列入後續規劃。
+
+詳見[完整路線圖與驗收條件](./ROADMAP.md)。
 
 ## 參與貢獻與治理規範
 

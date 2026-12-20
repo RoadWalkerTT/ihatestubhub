@@ -26,6 +26,8 @@ flowchart TB
     gcp --> web
     aws --> web
     azure --> web
+    branding["Public website settings<br/>SITE_CONFIG_JSON"] -.-> web
+    branding -.-> api
     secrets["Cloud secret store<br/>API credentials"] -.->|Inject at startup| api
     api --> db[("PostgreSQL<br/>Tickets and settlements")]
     api --> redis[("Redis<br/>Rate limits and locks")]
@@ -39,10 +41,10 @@ flowchart TB
     class gcp,aws,azure edge
     class web,api app
     class db,redis data
-    class secrets config
+    class secrets,branding config
 ```
 
-The dashed arrow shows how the platform supplies credentials to the API at startup. Both containers run as unprivileged users.
+The dashed arrows show the configuration supplied at startup. Both services receive public website settings. Only the API receives credentials. Both containers run as unprivileged users.
 
 To trace a request, start with `/api-proxy/ready` on the web container. Next.js forwards it to `http://127.0.0.1:4000/ready`. The API checks PostgreSQL and Redis and returns HTTP 503 if either is unavailable.
 
@@ -57,7 +59,7 @@ npm run test:containers
 ```
 
 - `test:cloud` checks formatting and provider schemas and runs [mocked Terraform plans](https://developer.hashicorp.com/terraform/language/tests/mocking) for all targets. It does not apply infrastructure.
-- `test:containers` builds the two `linux/amd64` images. It starts an isolated Compose project with generated credentials, PostgreSQL and Redis. It checks that both images run unprivileged, that API credentials stay out of the web environment, and that the web page and proxy work. It checks the empty event list and readiness through dependency outages and recovery. It removes the disposable project and volumes afterward.
+- `test:containers` builds the two `linux/amd64` images. It starts an isolated Compose project with generated credentials, PostgreSQL and Redis. It checks that both images run unprivileged, that API credentials stay out of the web environment, and that the web page and proxy work. It checks the [embed and SDK](EMBEDDING.md), the empty event list, API unavailability and readiness through dependency outages and recovery. It removes the disposable project and volumes afterward.
 
 These checks cannot verify your account permissions, DNS, networking, quotas, billing or live image pulls.
 
@@ -74,6 +76,10 @@ The API uses production mode, requires PostgreSQL and Redis, disables demo seedi
 - **Google Cloud** uses [Direct VPC egress](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc) for private addresses. Allow the subnet to reach the data services. The [API startup probe](https://docs.cloud.google.com/run/docs/configuring/healthchecks) gates web startup. [Instance-based CPU allocation](https://docs.cloud.google.com/run/docs/configuring/billing-settings) keeps the worker running between requests. Leave invoker authentication enabled.
 - **AWS** uses [task networking](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html). Allow TCP 8080 only from the load balancer security group. Set the target group to HTTP 8080 with health path `/api-proxy/ready`. Provide private endpoints or outbound access for ECR, S3, logs and Secrets Manager. The execution role needs image pull, log write, [secret read](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html) and any required KMS decrypt permissions. The Terraform principal needs secret metadata access and permission to pass the execution role.
 - **Azure** uses [multiple containers](https://learn.microsoft.com/en-us/azure/container-apps/containers) in the same replica. Allow the identity to pull from ACR and read [Key Vault secrets](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets). Ensure the environment can resolve private DNS and reach the vault, registry and data services. Local aliases respect the [20-character secret key limit](https://learn.microsoft.com/en-us/cli/azure/containerapp/secret). Internal ingress is for callers in the same environment.
+
+## Public website settings
+
+To [customize a deployment](CUSTOMIZATION.md), validate the exported `SITE_CONFIG_JSON` with `npm run site:check` after building. Then run `export TF_VAR_site_config_json="$SITE_CONFIG_JSON"` before planning. All three targets pass the JSON to both containers. Leaving this variable unset uses the default website. Use only public values as Terraform can record them in plans and state.
 
 ## Private configuration
 

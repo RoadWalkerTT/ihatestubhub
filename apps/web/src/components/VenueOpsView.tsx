@@ -1,5 +1,6 @@
 "use client";
 
+import { useSite } from "./Site";
 import { useEffect, useRef, useState } from "react";
 import { createPassReader } from "@/lib/passReader";
 import type { FairPassVerificationResult } from "@ihatestubhub/core";
@@ -29,10 +30,11 @@ interface VenueOpsViewProps {
   offlineQueue: QueuedOfflineScan[];
   storageError: boolean;
   busy: boolean;
+  demo: boolean;
   onSwitchRoleEmail: (email: string) => void;
   onOfflineVerify: () => void;
-  onQueueOfflineScan: () => void;
-  onCommitGateCheckIn: () => void;
+  onQueueOfflineScan: (gateId: string) => void;
+  onCommitGateCheckIn: (gateId: string) => void;
   onSyncOfflineQueue: () => void;
   onRunExpireOffers: () => void;
   onRunReleaseSettlements: () => void;
@@ -65,6 +67,7 @@ export function VenueOpsView({
   offlineQueue,
   storageError,
   busy,
+  demo,
   onSwitchRoleEmail,
   onOfflineVerify,
   onQueueOfflineScan,
@@ -75,9 +78,20 @@ export function VenueOpsView({
   onDrawLottery,
   onNotify
 }: VenueOpsViewProps) {
-  const [opsTab, setOpsTab] = useState<"scanner" | "analytics">("analytics");
+  const { features } = useSite();
+  const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "GATE_STAFF" ? "scanner" : "analytics");
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [cameraActive, setCameraActive] = useState(false);
+  const [gateId, setGateId] = useState("GATE-1");
+  const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
+  const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
+  useEffect(() => {
+    try {
+      setGateId(localStorage.getItem("fairfirst.gateId") || "GATE-1");
+    } catch {
+      // The gate label can still be used for this session.
+    }
+  }, []);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const cameraCallbacks = useRef({ onChangeScannerToken, onNotify });
   useEffect(() => {
@@ -90,7 +104,7 @@ export function VenueOpsView({
   // grants as well as active streams when leaving the scanner or switching events.
   useEffect(() => {
     const video = videoRef.current;
-    if (!cameraActive || !video || opsTab !== "scanner") return;
+    if ((!staff && !demo) || !cameraActive || !video || opsTab !== "scanner") return;
     let cancelled = false;
     let stream: MediaStream | undefined;
     let frame = 0;
@@ -138,7 +152,9 @@ export function VenueOpsView({
       setCameraActive(false);
     });
     return stop;
-  }, [cameraActive, opsTab, selectedEventId, t.cameraUnavailable]);
+  }, [cameraActive, opsTab, selectedEventId, t.cameraUnavailable, staff, demo]);
+
+  if (!staff && !demo) return <p role="status" className="page-container">{t.staffRequired}</p>;
 
   return (
     <div className="page-container">
@@ -150,7 +166,7 @@ export function VenueOpsView({
           <p style={{ fontSize: 13.5, color: "var(--text-secondary)", marginTop: 2 }}>{t.opsSub}</p>
         </div>
 
-        <div className="row-wrap">
+        {demo && <div className="row-wrap">
           <button
             type="button"
             className={`pill-btn sm ${sessionIdentity?.role === "GATE_STAFF" ? "green" : "white"}`}
@@ -167,7 +183,7 @@ export function VenueOpsView({
           >
             {t.admin}
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Sub-navigation + Event selector */}
@@ -189,13 +205,14 @@ export function VenueOpsView({
           </button>
         </div>
 
-        <div className="row-wrap" style={{ minWidth: 280 }}>
+        <div className="row-wrap" style={{ maxWidth: "100%" }}>
           <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-muted)" }}>
             {t.opsSelectEventLabel}:
           </span>
           <select
             className="field-select"
-            style={{ width: "auto", minWidth: 240 }}
+            style={{ width: "auto", minWidth: 0, maxWidth: "100%" }}
+            aria-label={t.opsSelectEventLabel}
             value={selectedEvent?.id ?? ""}
             disabled={busy}
             onChange={(e) => { setCameraActive(false); onSelectEventId(e.target.value); }}
@@ -220,6 +237,23 @@ export function VenueOpsView({
             <div className="card-padded stack-md">
               <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{t.scannerDesc}</p>
 
+              {!staff && <strong style={{ fontSize: 13 }}>{t.staffRequired}</strong>}
+              <label className="row-wrap">
+                <strong>{t.gateLabel}</strong>
+                <input
+                  className="field-input" maxLength={64} style={{ flex: 1, minWidth: 100 }}
+                  value={gateId} disabled={busy || cameraActive}
+                  onChange={e => {
+                    setGateId(e.target.value);
+                    onChangeScannerToken("");
+                    try {
+                      localStorage.setItem("fairfirst.gateId", e.target.value.trim());
+                    } catch {
+                      // Storage can be unavailable on a managed device.
+                    }
+                  }}
+                />
+              </label>
               {cameraActive && (
                 <video
                   ref={videoRef}
@@ -232,6 +266,8 @@ export function VenueOpsView({
               <textarea
                 className="field-textarea mono"
                 rows={4}
+                disabled={busy || cameraActive}
+                aria-label={t.scannerInputPlaceholder}
                 style={{ fontSize: 12 }}
                 placeholder={t.scannerInputPlaceholder}
                 value={scannerToken}
@@ -242,13 +278,18 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn white sm"
-                  onClick={() => setCameraActive((active) => !active)}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!cameraActive) onChangeScannerToken("");
+                    setCameraActive(active => !active);
+                  }}
                 >
                   {cameraActive ? t.stopCameraBtn : t.startCameraBtn}
                 </button>
                 <button
                   type="button"
                   className="pill-btn navy sm"
+                  disabled={busy || cameraActive || !gateBundle || !scannerToken.trim()}
                   onClick={onOfflineVerify}
                 >
                   {t.offlineVerifyBtn}
@@ -256,16 +297,16 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn gold sm"
-                  disabled={busy || !offlineResult?.valid}
-                  onClick={onQueueOfflineScan}
+                  disabled={!canRecord || !offlineResult?.valid || storageError}
+                  onClick={() => onQueueOfflineScan(gateId.trim())}
                 >
                   {t.queueOfflineBtn}
                 </button>
                 <button
                   type="button"
                   className="pill-btn green sm"
-                  disabled={busy || !scannerToken.trim()}
-                  onClick={onCommitGateCheckIn}
+                  disabled={!canRecord || !scannerToken.trim()}
+                  onClick={() => onCommitGateCheckIn(gateId.trim())}
                 >
                   {t.commitCheckInBtn}
                 </button>
@@ -279,7 +320,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green full sm"
-                  disabled={busy}
+                  disabled={!staff || busy || cameraActive || storageError}
                   onClick={onSyncOfflineQueue}
                 >
                   {t.syncQueuePrefix} {offlineQueue.length} {t.syncQueueSuffix}
@@ -291,9 +332,9 @@ export function VenueOpsView({
                   style={{
                     borderRadius: 12,
                     padding: 14,
-                    background: offlineResult.valid ? "var(--green-100)" : "var(--crimson-100)",
-                    color: offlineResult.valid ? "#065f2a" : "#991b1b",
-                    border: `1.5px solid ${offlineResult.valid ? "#86efac" : "#fca5a5"}`,
+                    background: offlineResult.valid ? "var(--gold-100)" : "var(--crimson-100)",
+                    color: offlineResult.valid ? "var(--navy-900)" : "#991b1b",
+                    border: `1.5px solid ${offlineResult.valid ? "var(--gold-500)" : "#fca5a5"}`,
                     fontWeight: 700,
                     fontSize: 13
                   }}
@@ -315,10 +356,12 @@ export function VenueOpsView({
 
               {onlineReceipt && (
                 <div
-                  className="mono"
+                  role="status"
                   style={{
-                    fontSize: 11.5,
-                    background: "var(--navy-50)",
+                    fontSize: 16,
+                    fontWeight: 700,
+                    color: "#065f2a",
+                    background: "var(--green-100)",
                     padding: 12,
                     borderRadius: 10,
                     wordBreak: "break-all"
@@ -414,7 +457,7 @@ export function VenueOpsView({
             <div className="row-between" style={{ flexWrap: "wrap" }}>
               <div>
                 <strong style={{ fontSize: 15, color: "var(--navy-900)" }}>{t.opsWorkersTitle}</strong>
-                {selectedEvent.lotteryStatus === "OPEN" && (
+                {features.lottery && selectedEvent.lotteryStatus === "OPEN" && (
                   <div className="row-wrap" style={{ marginTop: 10 }}>
                     <input
                       className="field-input"

@@ -23,6 +23,14 @@ variable "release" {
   }
 }
 
+variable "site_config_json" {
+  type = string
+  validation {
+    condition     = can(keys(jsondecode(var.site_config_json)))
+    error_message = "Use a JSON object for the public site configuration."
+  }
+}
+
 variable "payment_provider" {
   type = string
   validation {
@@ -36,11 +44,15 @@ output "images" {
 }
 
 output "web_env" {
-  value = { API_INTERNAL_URL = "http://127.0.0.1:4000" }
+  value = {
+    API_INTERNAL_URL = "http://127.0.0.1:4000"
+    SITE_CONFIG_JSON = var.site_config_json
+  }
 }
 
 output "api_env" {
   value = {
+    SITE_CONFIG_JSON  = var.site_config_json
     CLOUD_DEPLOYMENT  = "true"
     NODE_ENV          = "production"
     DEMO_SANDBOX_MODE = "false"

@@ -1,0 +1,33 @@
+{
+  "site": {
+    "title": "Harbor Stage",
+    "description": "Concerts and community events by the waterfront.",
+    "locale": "en",
+    "currency": "USD"
+  },
+  "theme": {
+    "primary": "#103E42",
+    "accent": "#FFD49A",
+    "font": "serif",
+    "borderRadius": 12
+  },
+  "home": {
+    "kicker": "Harbor Stage",
+    "heading": "Meet us",
+    "highlight": "by the water.",
+    "subtitle": "Find your next show, buy at face value and bring your tickets to the gate."
+  },
+  "eventArtwork": {},
+  "navigation": ["home", "marketplace", "tickets", "account"],
+  "footer": {
+    "text": "Harbor Stage",
+    "links": [{ "label": "Home", "href": "/" }],
+    "social": []
+  },
+  "features": {
+    "wallet": true,
+    "marketplace": true,
+    "lottery": true,
+    "venueOps": false
+  }
+}

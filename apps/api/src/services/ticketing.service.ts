@@ -157,12 +157,18 @@ export class TicketingService {
   async listEvents() {
     const allEvents = await this.db.select().from(events).orderBy(events.startsAt);
     const allTiers = await this.db.select().from(ticketTiers);
-    const allEntries = await this.db.select().from(lotteryEntries);
+    // The catalog needs totals only. Avoid loading every fan's entry for
+    // each public event list or embedded widget.
+    const counts = await this.db
+      .select({ eventId: lotteryEntries.eventId, total: sql<number>`count(*)::int` })
+      .from(lotteryEntries)
+      .groupBy(lotteryEntries.eventId);
+    const entryCounts = new Map(counts.map(row => [row.eventId, row.total]));
 
     return allEvents.map((ev) => ({
       ...this.sanitizeEvent(ev),
       tiers: allTiers.filter((t) => t.eventId === ev.id),
-      lotteryEntryCount: allEntries.filter((e) => e.eventId === ev.id).length
+      lotteryEntryCount: entryCounts.get(ev.id) ?? 0
     }));
   }
 

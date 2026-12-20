@@ -1,3 +1,4 @@
+import { parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { AdyenPaymentAdapter } from "./adapters/adyen.js";
@@ -36,6 +37,7 @@ function createPaymentAdapter(): PaymentAdapter {
 }
 
 async function main() {
+  const { site } = parseSiteConfig(process.env.SITE_CONFIG_JSON);
   const port = Number(process.env.PORT ?? 4000);
   const databaseUrl = process.env.DATABASE_URL;
   const pgliteDataDir = process.env.PGLITE_DATA_DIR;
@@ -62,6 +64,7 @@ async function main() {
 
   const { app, services } = createApp({
     db: dbHandle.db,
+    defaultCurrency: site.currency,
     paymentAdapter,
     identityAdapter,
     externalIssuerAdapter,

@@ -59,7 +59,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
   event: EventRecord;
   demo: boolean;
   onIssued: (token: string, eventId: string) => void;
-  onSell: () => void;
+  onSell: (() => void) | undefined;
 }) {
   const [now, setNow] = useState(Date.now);
   const [preview, setPreview] = useState(demo);
@@ -155,7 +155,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
           <span>{t.addToWalletBtn}</span>
         </button>
         {saved && <small>{t.walletAddedNote} {new Date(saved).toLocaleTimeString(t.intlLocale)}</small>}
-        <button type="button" className="pill-btn navy full sm" onClick={onSell}>{t.sellMarketplaceBtn}</button>
+        {onSell && <button type="button" className="pill-btn navy full sm" onClick={onSell}>{t.sellMarketplaceBtn}</button>}
       </div>
     </div>
   );

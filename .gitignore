@@ -5,6 +5,8 @@ out/
 next-env.d.ts
 coverage/
 .env
+site.local.json
+apps/web/public/branding/
 .env.*
 !.env.example
 .aws/

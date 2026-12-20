@@ -189,7 +189,7 @@ a:focus-visible {
 }
 
 .nav-item.active {
-  background: rgba(245, 184, 0, 0.18);
+  background: color-mix(in srgb, var(--gold-500) 18%, transparent);
   color: var(--gold-400);
 }
 
@@ -297,7 +297,7 @@ a:focus-visible {
   place-items: center;
 }
 
-/* Mobile 4-tab Bottom Navigation Bar (Matches Native Fans First App) */
+/* Mobile navigation follows visible items. */
 .mobile-bottom-nav {
   display: none;
   position: fixed;
@@ -308,7 +308,9 @@ a:focus-visible {
   background: var(--navy-900);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(72px, 1fr);
+  overflow-x: auto;
 }
 
 .mobile-tab-btn {
@@ -522,7 +524,7 @@ a:focus-visible {
    VIEW 1: HOME LAUNCH HERO (FANS FIRST INSPIRED NAVY STAGE)
    ========================================================= */
 .home-hero {
-  background: radial-gradient(circle at 80% 15%, #233c88 0%, var(--navy-900) 54%, var(--navy-950) 100%);
+  background: radial-gradient(circle at 80% 15%, var(--hero-glow, #233c88) 0%, var(--navy-900) 54%, var(--navy-950) 100%);
   color: #ffffff;
   padding: 44px 20px 56px;
   position: relative;
@@ -693,7 +695,7 @@ a:focus-visible {
    VIEW 2: MARKETPLACE DISCOVERY & 4-STEP TICKET SELECTION
    ========================================================= */
 .market-hero {
-  background: linear-gradient(135deg, #0b163b 0%, #193072 58%, #0f1d4a 100%);
+  background: var(--market-gradient, linear-gradient(135deg, #0b163b 0%, #193072 58%, #0f1d4a 100%));
   color: #ffffff;
   padding: 36px 20px 32px;
   text-align: center;
@@ -1586,17 +1588,75 @@ a:focus-visible {
 }
 
 @media (max-width: 768px) {
-  .nav-links,
-  .live-dot-badge {
-    display: none;
-  }
-  .mobile-bottom-nav {
-    display: grid;
-  }
-  .page-container {
-    padding-bottom: 96px;
-  }
   .event-poster-card {
     grid-template-columns: 108px 1fr;
   }
+}
+
+/* Public site settings */
+.brand-lockup, .home-hero-inner > *, .nav-item, .mobile-tab-btn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.brand-lockup { max-width: 230px; }
+.site-logo { max-width: 140px; height: 40px; object-fit: contain; }
+.site-logo:has(+ .site-title) { max-width: 56px; }
+.site-title { line-height: 1.15; }
+.home-hero-title, .home-hero-sub, .hero-crest-badge { overflow-wrap: anywhere; }
+.nav-links { flex-wrap: wrap; justify-content: center; }
+.nav-item, .mobile-tab-btn { text-decoration: none; }
+.nav-right { flex-shrink: 0; }
+.nav-avatar-btn > span:last-child { max-width: 95px; overflow: hidden; text-overflow: ellipsis; }
+.site-banner {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+  mask-image: linear-gradient(90deg, transparent, black 95%);
+}
+.home-hero-inner:has(> :only-child) { grid-template-columns: minmax(0, 42rem); }
+.poster-art-col { background-position: center; background-size: cover; }
+
+.site-footer { background: var(--navy-950); color: white; }
+.site-footer > div, .site-footer ul {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.site-footer > div {
+  max-width: 1160px;
+  margin: auto;
+  padding: 30px 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.site-footer ul { list-style: none; }
+.site-footer ul:first-of-type { margin-left: auto; }
+.site-footer a { color: var(--gold-400); text-underline-offset: 4px; }
+.site-footer a:hover { color: white; }
+
+@media (min-width: 961px) and (max-width: 1140px) {
+  .app-navbar-inner { padding-inline: 12px; gap: 8px; }
+  .nav-item, .nav-item.ops-pill { padding-inline: 8px; gap: 5px; }
+  .live-dot-badge { display: none; }
+}
+@media (max-width: 960px) {
+  .nav-links, .live-dot-badge { display: none; }
+  .mobile-bottom-nav { display: grid; }
+  .mobile-tab-btn { justify-content: center; }
+  .site-footer { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+  .page-container { padding-bottom: 96px; }
+}
+@media (max-width: 600px) {
+  .app-navbar-inner { padding: 10px 12px; gap: 8px; }
+  .site-title { font-size: 14px; }
+  .nav-avatar-btn { padding: 4px; }
+  .nav-avatar-btn > span:last-child { display: none; }
+  .brand-lockup { gap: 7px; }
+  .lang-select { max-width: 104px; }
+  .site-footer > div { align-items: start; flex-direction: column; }
+  .site-footer ul:first-of-type { margin-left: 0; }
 }

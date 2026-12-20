@@ -1,5 +1,7 @@
 "use client";
 
+import { getInitials, useSite } from "./Site";
+import type { SiteView } from "@ihatestubhub/core";
 import type { HealthStatus, IdentityRecord } from "@/lib/api";
 import { LOCALES, type LocaleKey, type UiStrings } from "@/lib/i18n";
 import {
@@ -11,7 +13,7 @@ import {
   TicketIcon
 } from "./Icons";
 
-export type AppView = "home" | "tickets" | "marketplace" | "account" | "ops";
+export type AppView = SiteView;
 
 interface AppShellNavProps {
   t: UiStrings;
@@ -22,13 +24,6 @@ interface AppShellNavProps {
   activeTicketsCount: number;
   onSelectView: (view: AppView) => void;
   onChangeLocale: (locale: LocaleKey) => void;
-}
-
-function getInitials(name?: string): string {
-  if (!name) return "FF";
-  const clean = name.split("(")[0]?.trim() ?? name;
-  const parts = clean.split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "FF";
 }
 
 export function AppShellNav({
@@ -42,6 +37,34 @@ export function AppShellNav({
   onChangeLocale
 }: AppShellNavProps) {
   const isOnline = health?.status === "ok";
+  const { site, navigation, features } = useSite();
+  const views = {
+    home: { label: t.navHome, Icon: HomeIcon, enabled: true },
+    tickets: { label: t.navTickets, Icon: TicketIcon, enabled: features.wallet },
+    marketplace: { label: t.navMarketplace, Icon: MarketplaceIcon, enabled: features.marketplace },
+    account: { label: t.navAccount, Icon: AccountIcon, enabled: true },
+    ops: { label: t.navVenueOps, Icon: QrScanIcon, enabled: features.venueOps }
+  };
+  function menu(mobile: boolean) {
+    const items = navigation ?? (Object.keys(views) as AppView[]);
+    const base = mobile ? "mobile-tab-btn" : "nav-item";
+    return items.map(item => {
+      if (typeof item !== "string") {
+        return <a key={item.href} className={base} href={item.href} rel="noreferrer">{item.label}</a>;
+      }
+      const { label, Icon, enabled } = views[item];
+      if (!enabled || (mobile && !navigation && item === "ops")) return null;
+      const active = activeView === item;
+      return (
+        <button key={item} type="button" aria-current={active ? "page" : undefined}
+          className={`${base}${item === "ops" && !mobile ? " ops-pill" : ""}${active ? " active" : ""}`}
+          onClick={() => onSelectView(item)}>
+          <Icon size={mobile ? 20 : 16} />
+          <span>{label}{!mobile && item === "tickets" && activeTicketsCount > 0 ? ` (${activeTicketsCount})` : ""}</span>
+        </button>
+      );
+    });
+  }
 
   return (
     <>
@@ -52,60 +75,22 @@ export function AppShellNav({
             className="brand-lockup"
             onClick={() => onSelectView("home")}
           >
-            <span className="brand-crest">
-              <StarCrestIcon size={20} />
-            </span>
-            <span className="brand-wordmark">
-              <span className="brand-name-top">FAIRFIRST</span>
-              <span className="brand-name-ribbon">TICKETS</span>
-            </span>
+            {site.logo ? (
+              <img className="site-logo" src={site.logo} alt={site.title ? "" : t.navHome} referrerPolicy="no-referrer" />
+            ) : (
+              <span className="brand-crest"><StarCrestIcon size={20} /></span>
+            )}
+            {site.title ? (
+              <span className="brand-name-top site-title">{site.title}</span>
+            ) : !site.logo && (
+              <span className="brand-wordmark">
+                <span className="brand-name-top">FAIRFIRST</span>
+                <span className="brand-name-ribbon">TICKETS</span>
+              </span>
+            )}
           </button>
 
-          <nav className="nav-links" aria-label={t.navigation}>
-            <button
-              type="button"
-              className={`nav-item ${activeView === "home" ? "active" : ""}`}
-              onClick={() => onSelectView("home")}
-            >
-              <HomeIcon size={16} />
-              <span>{t.navHome}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${activeView === "tickets" ? "active" : ""}`}
-              onClick={() => onSelectView("tickets")}
-            >
-              <TicketIcon size={16} />
-              <span>
-                {t.navTickets}
-                {activeTicketsCount > 0 ? ` (${activeTicketsCount})` : ""}
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${activeView === "marketplace" ? "active" : ""}`}
-              onClick={() => onSelectView("marketplace")}
-            >
-              <MarketplaceIcon size={16} />
-              <span>{t.navMarketplace}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${activeView === "account" ? "active" : ""}`}
-              onClick={() => onSelectView("account")}
-            >
-              <AccountIcon size={16} />
-              <span>{t.navAccount}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ops-pill ${activeView === "ops" ? "active" : ""}`}
-              onClick={() => onSelectView("ops")}
-            >
-              <QrScanIcon size={15} />
-              <span>{t.navVenueOps}</span>
-            </button>
-          </nav>
+          <nav className="nav-links" aria-label={t.navigation}>{menu(false)}</nav>
 
           <div className="nav-right">
             <span className={`live-dot-badge ${isOnline ? "" : "offline"}`}>
@@ -129,10 +114,11 @@ export function AppShellNav({
             <button
               type="button"
               className="nav-avatar-btn"
+              aria-label={t.navAccount}
               onClick={() => onSelectView("account")}
             >
               <span className="nav-avatar-circle">
-                {getInitials(sessionIdentity?.displayName)}
+                {getInitials(sessionIdentity?.displayName ?? site.title)}
               </span>
               <span>{sessionIdentity?.displayName.split(" ")[0] ?? t.navAccount}</span>
             </button>
@@ -140,40 +126,8 @@ export function AppShellNav({
         </div>
       </header>
 
-      {/* Mobile 4-Tab Sticky Bottom Bar */}
       <nav className="mobile-bottom-nav" aria-label={t.navigation}>
-        <button
-          type="button"
-          className={`mobile-tab-btn ${activeView === "home" ? "active" : ""}`}
-          onClick={() => onSelectView("home")}
-        >
-          <HomeIcon size={20} />
-          <span>{t.navHome}</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab-btn ${activeView === "tickets" ? "active" : ""}`}
-          onClick={() => onSelectView("tickets")}
-        >
-          <TicketIcon size={20} />
-          <span>{t.navTickets}</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab-btn ${activeView === "marketplace" ? "active" : ""}`}
-          onClick={() => onSelectView("marketplace")}
-        >
-          <MarketplaceIcon size={20} />
-          <span>{t.navMarketplace}</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab-btn ${activeView === "account" ? "active" : ""}`}
-          onClick={() => onSelectView("account")}
-        >
-          <AccountIcon size={20} />
-          <span>{t.navAccount}</span>
-        </button>
+        {menu(true)}
       </nav>
     </>
   );

@@ -3,7 +3,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { POLICY_PRESETS, PolicyConfigSchema } from "@ihatestubhub/core";
+import { POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
 import { isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
@@ -23,6 +23,7 @@ import { resetDemoSandbox } from "./seed.js";
 
 export interface AppDependencies {
   db: AppDb;
+  defaultCurrency?: SupportedCurrency;
   paymentAdapter: PaymentAdapter;
   identityAdapter: IdentityVerificationAdapter;
   externalIssuerAdapter?: ExternalIssuerAdapter;
@@ -59,6 +60,7 @@ export function createApp(deps: AppDependencies) {
   if (demoSandboxMode && (!isSandboxDatabase(deps.db) || !(deps.paymentAdapter instanceof MockPaymentAdapter))) {
     throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
   }
+  const privateVenue = process.env.NODE_ENV === "production" && !demoSandboxMode;
   const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode });
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
@@ -125,7 +127,7 @@ export function createApp(deps: AppDependencies) {
     c.json({
       status: "ok",
       service: "ihatestubhub-api",
-      version: "0.5.0",
+      version: OPENAPI_SPEC.info.version,
       authMode: "session-otp-passkey",
       dbDriver: deps.dbDriver ?? "pglite",
       coordinator: deps.coordinatorDriver ?? "memory",
@@ -275,6 +277,8 @@ export function createApp(deps: AppDependencies) {
 
   // --- Identities ---
   app.get("/api/identities", async (c) => {
+    // This directory powers the local persona switcher. Never enumerate real accounts.
+    if (privateVenue) return c.json({ identities: [] });
     const list = await ticketing.listIdentities();
     return c.json({
       identities: list.map(sanitizeIdentity)
@@ -309,7 +313,7 @@ export function createApp(deps: AppDependencies) {
         venueName: z.string().min(2),
         city: z.string().min(2),
         startsAt: z.string().datetime(),
-        currency: z.string().default("USD"),
+        currency: z.string().default(deps.defaultCurrency ?? "USD"),
         policyConfig: PolicyConfigSchema.partial(),
         externalIssuerWebhookUrl: z.string().url().optional(),
         tiers: z
@@ -497,20 +501,22 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/events/:eventId/gate/bundle", async (c) => {
+    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const bundle = await gate.getOfflineGateBundle(c.req.param("eventId"));
     return c.json(bundle);
   });
 
   app.post("/api/events/:eventId/gate/checkin", async (c) => {
-    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const body = z
       .object({
         token: z.string().min(10),
-        gateId: z.string().min(1).default("GATE-NORTH-01")
+        gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
       })
       .parse(await c.req.json());
 
     const result = await gate.checkInAtGate({
+      staffId: staff.id,
       eventId: c.req.param("eventId"),
       token: body.token,
       gateId: body.gateId
@@ -519,14 +525,14 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/events/:eventId/gate/sync-batch", async (c) => {
-    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const body = z
       .object({
         scans: z
           .array(
             z.object({
               token: z.string().min(10),
-              gateId: z.string().min(1),
+              gateId: z.string().trim().min(1).max(64),
               scannedAtUnixSec: z.number().int().positive()
             })
           )
@@ -535,6 +541,7 @@ export function createApp(deps: AppDependencies) {
       .parse(await c.req.json());
 
     const summary = await gate.syncOfflineCheckInBatch({
+      staffId: staff.id,
       eventId: c.req.param("eventId"),
       scans: body.scans
     });
@@ -571,6 +578,7 @@ export function createApp(deps: AppDependencies) {
 
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
+    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
     return c.json(telemetry);
   });

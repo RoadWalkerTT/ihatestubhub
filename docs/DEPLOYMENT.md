@@ -2,6 +2,8 @@
 
 For Google Cloud Run, AWS ECS Fargate and Azure Container Apps, see the [deployment architecture diagram](MULTICLOUD.md#deployment-architecture) and [local verification steps](MULTICLOUD.md#local-verification).
 
+For an organizer-branded website, set `SITE_CONFIG_JSON` on both services and follow the [customization guide](CUSTOMIZATION.md). This setting is public. Keep all credentials separate.
+
 `ihatestubhub` ships with a **runtime same-origin API proxy** (`/api-proxy/[...path]`) inside `@ihatestubhub/web`. That means:
 
 1. You never need to rebuild the Next.js Docker image when changing the backend API URL.
@@ -77,3 +79,4 @@ Before accepting live fan payments for a real event:
    - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.
    - **Taiwan (文創法 §10-1):** `PAYMENT_PROVIDER=tappay`, `TAPPAY_PARTNER_KEY`, `TAPPAY_MERCHANT_ID`, `TAPPAY_SANDBOX=false`.
 5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
+6. Provision individual gate staff accounts, integrate sign-in, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.

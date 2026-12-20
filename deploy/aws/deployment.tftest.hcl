@@ -5,6 +5,7 @@ mock_provider "aws" {
 }
 
 variables {
+  site_config_json   = jsonencode({ site = { locale = "fr", currency = "EUR" } })
   name               = "tickets-stage"
   region             = "us-east-1"
   registry           = "000000000000.dkr.ecr.us-east-1.amazonaws.com"
@@ -29,6 +30,7 @@ run "private_fargate" {
   }
   assert {
     condition = (
+      alltrue([for c in jsondecode(aws_ecs_task_definition.app.container_definitions) : one([for e in c.environment : e.value if e.name == "SITE_CONFIG_JSON"]) == var.site_config_json]) &&
       length(jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets) == 5 &&
       alltrue([for s in jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets : startswith(s.valueFrom, "arn:aws:secretsmanager:")]) &&
       !can(jsondecode(aws_ecs_task_definition.app.container_definitions)[0].portMappings) &&

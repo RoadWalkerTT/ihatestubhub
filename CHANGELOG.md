@@ -4,6 +4,19 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-20
+
+### Added
+- Configurable branding, navigation, feature visibility and localized site defaults with a public JSON validator and sample theme.
+- Embeddable ticket lists, single-event buttons, browser SDK, type declarations and a read-only public catalog.
+- Google Cloud, AWS and Azure deployment templates with local Terraform tests, container recovery checks and architecture diagrams.
+- Configurable gate IDs, staff audit attribution, a [venue scanning guide](docs/VENUE_SCANNING.md) and a [product roadmap](ROADMAP.md).
+
+### Changed
+- Separate local QR verification from confirmed entry. Recheck current ticket ownership, version and status under a database lock for both online and queued scans.
+- In production with the demo sandbox disabled, require venue staff or organizer access for gate data and telemetry and hide the demo identity directory.
+- Extend regression coverage for branding, widgets, camera decoding, repeat scans and concurrent gate requests. Split slow database tests for CI.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

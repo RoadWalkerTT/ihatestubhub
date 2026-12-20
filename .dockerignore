@@ -13,6 +13,8 @@
 !apps/web/package.json
 !apps/web/tsconfig.json
 !apps/web/next.config.ts
+!apps/web/public/tickets.js
+!apps/web/public/tickets.d.ts
 !apps/web/src/**/*.ts
 !apps/web/src/**/*.tsx
 !apps/web/src/**/*.css

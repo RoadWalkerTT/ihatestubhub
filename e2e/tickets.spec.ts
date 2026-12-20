@@ -240,6 +240,9 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
     await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
   };
   await scanner();
+  await page.getByRole("button", { name: "Gate staff", exact: true }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
+  await page.getByLabel("Gate ID").fill("EAST-02");
   const select = page.locator(".field-select");
   const input = page.locator("textarea");
   const queue = page.getByRole("button", { name: "Queue Offline" });
@@ -259,6 +262,7 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
   }
   await page.reload();
   await scanner();
+  await expect(page.getByLabel("Gate ID")).toHaveValue("EAST-02");
   await select.selectOption(second);
   await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
   await select.selectOption(first);
@@ -270,6 +274,7 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
   }));
   const submitted = page.waitForRequest("**/gate/sync-batch");
   await page.getByText("Sync 2 Offline Scans").click();
+  expect((await submitted).postDataJSON().scans.every((scan: { gateId: string }) => scan.gateId === "EAST-02")).toBe(true);
   expect((await submitted).postDataJSON().scans.map((s: { token: string }) => s.token)).toEqual(batch.map((s) => s.token));
   await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
   await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
@@ -277,8 +282,6 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
   await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
   await expect(page.locator(".ops-grid-2").getByRole("alert")).toHaveCount(0);
   await page.unroute("**/gate/sync-batch");
-  await page.getByRole("button", { name: "Gate staff", exact: true }).click();
-  await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
   await page.getByText("Sync 1 Offline Scans").click();
   await expect(page.getByText("Sync 1 Offline Scans")).toHaveCount(0);
   await expect(page.getByText("Checked in: 1")).toBeVisible();
@@ -337,5 +340,30 @@ test("fallback camera decodes a genuine FairPass QR without a native detector", 
   await page.getByRole("button", { name: "Start Camera" }).click();
   await expect(input).toHaveValue(token);
   await page.getByRole("button", { name: /1. Offline Verify/ }).click();
-  await expect(page.getByRole("button", { name: "Queue Offline" })).toBeEnabled();
+  await expect(page.getByText(/Verified locally\. Entry pending/)).toBeVisible();
+  const commit = page.getByRole("button", { name: /Commit Entry/ });
+  await expect(commit).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Queue Offline" })).toBeDisabled();
+  await page.getByRole("button", { name: "Gate staff", exact: true }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
+  await page.getByLabel("Gate ID").fill("NORTH-03");
+  await expect(input).toHaveValue("");
+  await page.getByRole("button", { name: "Start Camera" }).click();
+  await expect(input).toHaveValue(token);
+  const recorded = page.waitForResponse("**/gate/checkin");
+  await commit.click();
+  expect(await (await recorded).json()).toMatchObject({ admitted: true, receipt: { gateId: "NORTH-03" } });
+  await expect(page.locator(".ops-grid-2").getByRole("status")).toContainText("NORTH-03");
+  await expect(input).toHaveValue("");
+  await input.fill(token);
+  await expect(page.locator(".ops-grid-2").getByRole("status")).toHaveCount(0);
+  const duplicate = page.waitForResponse("**/gate/checkin");
+  await commit.click();
+  expect((await duplicate).status()).toBe(409);
+  await expect(page.getByRole("status")).toContainText("DUPLICATE_SCAN");
+  // Chromium logs the expected refusal as a failed resource. Keep any other errors.
+  const messages = errors.get(page)!;
+  const refusal = messages.indexOf("Failed to load resource: the server responded with a status of 409 (Conflict)");
+  if (refusal >= 0) messages.splice(refusal, 1);
+  await expect(page.getByText(/Ticket admitted/)).toHaveCount(0);
 });

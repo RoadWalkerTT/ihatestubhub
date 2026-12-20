@@ -41,7 +41,9 @@ export function useOfflineQueue(eventId: string) {
   // Read at commit time so a response cannot erase scans added during the request.
   function commit(change: (current: QueuedOfflineScan[]) => QueuedOfflineScan[]) {
     try {
-      const next = change(read());
+      const current = read();
+      const next = change(current);
+      if (next === current) return false;
       localStorage.setItem(key, JSON.stringify(next));
       setScans(next);
       setStorageError(false);

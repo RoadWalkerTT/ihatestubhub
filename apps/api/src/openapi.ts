@@ -6,7 +6,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "ihatestubhub Fair-Value Ticketing & Anti-Scalping Engine API",
-    version: "0.5.0",
+    version: "0.6.0",
     license: {
       name: "Apache-2.0",
       url: "https://www.apache.org/licenses/LICENSE-2.0"
@@ -72,7 +72,7 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/identities": {
-      get: { summary: "List non-PII verified identities" },
+      get: { summary: "Local demo identities. Empty outside the sandbox in production." },
       post: { summary: "Register verified fan identity (VoIP blocked, salted hash dedup)" }
     },
     "/api/events": {
@@ -143,17 +143,17 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/events/{eventId}/gate/bundle": {
-      get: { summary: "Download event Ed25519 public key and Certificate Revocation List (CRL)" }
+      get: { summary: "Staff event verification bundle and revocation list", security: [{ bearerAuth: [] }] }
     },
     "/api/events/{eventId}/gate/checkin": {
       post: {
-        summary: "Verify FairPass and commit gate check-in with signed receipt (GATE_STAFF)",
+        summary: "Verify FairPass and commit gate check-in with signed receipt (GATE_STAFF or ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/events/{eventId}/gate/sync-batch": {
       post: {
-        summary: "Reconcile batched offline gate scans and audit cross-gate collisions (GATE_STAFF)",
+        summary: "Reconcile batched offline gate scans and audit cross-gate collisions (GATE_STAFF or ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }]
       }
     },
@@ -179,7 +179,7 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/events/{eventId}/telemetry": {
-      get: { summary: "Organizer anti-scalping telemetry and append-only audit ledger" }
+      get: { summary: "Venue telemetry and audit ledger for staff", security: [{ bearerAuth: [] }] }
     }
   }
 } as const;

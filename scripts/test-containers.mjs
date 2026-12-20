@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { chmodSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const random = () => randomBytes(32).toString("hex");
@@ -8,6 +11,7 @@ const project = "tickets-smoke-" + random().slice(0, 12);
 const password = random();
 const env = {
   ...process.env,
+  SITE_CONFIG_JSON: JSON.stringify({ site: { title: "Example Venue", logo: "/branding/01-consumer-home.png" } }),
   POSTGRES_PASSWORD: password,
   DATABASE_URL: `postgres://postgres:${password}@postgres:5432/postgres`,
   IDENTITY_PEPPER: random(),
@@ -22,7 +26,18 @@ function compose(...args) {
 }
 
 try {
-  compose("up", "--build", "-d");
+  compose("create", "--build");
+  // Copy a public asset before Next.js starts, even on hosts without shared volumes.
+  const temp = mkdtempSync(join(tmpdir(), "branding-"));
+  try {
+    const image = join(temp, "01-consumer-home.png");
+    copyFileSync("docs/assets/01-consumer-home.png", image);
+    chmodSync(image, 0o644);
+    compose("cp", image, "web:/app/apps/web/public/branding/");
+  } finally {
+    rmSync(temp, { recursive: true });
+  }
+  compose("up", "-d", "--no-recreate");
   const address = compose("port", "web", "8080");
   assert.match(address, /^127\.0\.0\.1:\d+$/);
   const get = path => fetch(`http://${address}${path}`, { signal: AbortSignal.timeout(5000) });
@@ -46,6 +61,7 @@ try {
     compose("exec", "-T", service, "node", "-e", `
       const assert = require("node:assert/strict");
       assert.equal(process.arch, "x64");
+      assert.equal(JSON.parse(process.env.SITE_CONFIG_JSON).site.title, "Example Venue");
       assert.notEqual(process.getuid(), 0);
       if (process.argv[1] === "web") {
         const privateKeys = /TOKEN|PASSWORD|PEPPER|SECRET|DATABASE_URL|REDIS_URL|PRIVATE_KEY|API_KEY/;
@@ -55,14 +71,37 @@ try {
   }
   const page = await get("/");
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<html/i);
+  const html = await page.text();
+  assert.ok(html.includes("<title>Example Venue</title>"), "Page must use the runtime site title");
+  for (const secret of [password, env.IDENTITY_PEPPER, env.STRIPE_WEBHOOK_SECRET, env.EXTERNAL_ISSUER_WEBHOOK_SECRET]) {
+    assert.equal(html.includes(secret), false);
+  }
+  const logo = await get("/branding/01-consumer-home.png");
+  assert.equal(logo.status, 200);
+  assert.match(logo.headers.get("content-type"), /^image\/png/);
+  await logo.body.cancel();
+  const sdk = await get("/tickets.js");
+  assert.equal(sdk.status, 200);
+  assert.ok((await sdk.text()).includes("window.FairTickets"));
+  const embed = await get("/embed");
+  assert.equal(embed.status, 200);
+  assert.ok((await embed.text()).includes("No upcoming events."));
+  const catalog = await get("/embed/v1/events");
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(await catalog.json(), { events: [] });
   const health = await (await get("/api-proxy/health")).json();
   assert.equal(health.dbDriver, "postgres");
   assert.equal(health.coordinator, "redis");
   assert.equal(health.demoSandboxMode, false);
   assert.equal(health.paymentProvider, "mock-psp");
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
-  console.log("Web proxy, unseeded PostgreSQL and Redis passed.");
+  assert.equal(health.version, "0.6.0");
+  for (const path of ["gate/bundle", "telemetry"]) {
+    const response = await get(`/api-proxy/api/events/sample/${path}`);
+    assert.equal(response.status, 401);
+    await response.body.cancel();
+  }
+  console.log("Web proxy, private venue operations, unseeded PostgreSQL and Redis passed.");
 
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);
@@ -72,6 +111,14 @@ try {
     await waitForReadiness(200);
     console.log(`Readiness detected ${dependency} failure and recovery.`);
   }
+
+  compose("stop", "api");
+  const unavailable = await get("/embed/v1/events");
+  assert.equal(unavailable.status, 502);
+  assert.deepEqual(await unavailable.json(), { error: "Catalog unavailable" });
+  const fallback = await (await get("/embed")).text();
+  assert.ok(fallback.includes("Could not load events.") && fallback.includes("Try again"));
+  console.log("Widget, SDK and catalog unavailable state passed.");
 } finally {
   compose("down", "-v", "--rmi", "local");
 }

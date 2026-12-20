@@ -1,5 +1,6 @@
 "use client";
 
+import { PosterArt, useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
 import { calculateResaleBreakdown, createLotteryCommitment } from "@ihatestubhub/core";
 import {
@@ -20,10 +21,11 @@ import {
 interface MarketplaceViewProps {
   t: UiStrings;
   events: EventRecord[];
-  selectedEventId: string | null;
+  selectedSlug: string | null;
+  loading: boolean;
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
-  onSelectEventForFlow: (eventId: string | null) => void;
+  onSelectEventForFlow: (slug: string | null) => void;
   onJoinWaitlist: (eventId: string, tierId: string, quantity: number, autoBuy: boolean) => Promise<boolean>;
   onEnterLottery: (eventId: string, tierId: string, quantity: number) => Promise<boolean>;
   onGoToTickets: () => void;
@@ -52,7 +54,8 @@ function matchesRegion(code: string, region: RegionFilter): boolean {
 export function MarketplaceView({
   t,
   events,
-  selectedEventId,
+  selectedSlug,
+  loading,
   sessionIdentity,
   busy,
   onSelectEventForFlow,
@@ -61,6 +64,7 @@ export function MarketplaceView({
   onGoToTickets,
   onGoHome
 }: MarketplaceViewProps) {
+  const { features } = useSite();
   const [searchQuery, setSearchQuery] = useState("");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
 
@@ -72,13 +76,13 @@ export function MarketplaceView({
   const [auditVerifiedEventId, setAuditVerifiedEventId] = useState<string | null>(null);
 
   const selectedEvent = useMemo(
-    () => events.find((e) => e.id === selectedEventId) ?? null,
-    [events, selectedEventId]
+    () => events.find((e) => e.slug === selectedSlug) ?? null,
+    [events, selectedSlug]
   );
 
   useEffect(() => {
-    if (selectedEventId) window.scrollTo({ top: 0, behavior: "instant" });
-  }, [selectedEventId, step]);
+    if (selectedSlug) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [selectedSlug, step]);
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -99,12 +103,13 @@ export function MarketplaceView({
     setQuantity(1);
     setStep(2);
     setAuditVerifiedEventId(null);
-    onSelectEventForFlow(ev.id);
+    onSelectEventForFlow(ev.slug);
   }
 
   // ========================================================
   // 4-STEP TICKET SELECTION FLOW (Matches Screenshot #4!)
   // ========================================================
+  if (loading) return <div className="page-container" role="status">{t.loadingEvents}</div>;
   if (selectedEvent) {
     const activeTier =
       selectedEvent.tiers.find((tier) => tier.id === chosenTierId) ?? selectedEvent.tiers[0]!;
@@ -285,11 +290,13 @@ export function MarketplaceView({
                     </div>
                   </div>
 
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                    {isDrawn ? t.lotteryDrawnInfo : t.lotteryOpenInfo}
-                  </div>
+                  {features.lottery && (
+                    <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                      {isDrawn ? t.lotteryDrawnInfo : t.lotteryOpenInfo}
+                    </div>
+                  )}
 
-                  {isDrawn && selectedEvent.revealedSeedHex && (
+                  {features.lottery && isDrawn && selectedEvent.revealedSeedHex && (
                     <div>
                       <button
                         type="button"
@@ -459,16 +466,18 @@ export function MarketplaceView({
                   </h3>
                   <p style={{ fontSize: 14, color: "var(--text-secondary)" }}>{t.stepDoneSub}</p>
                   <div className="row-wrap" style={{ justifyContent: "center", marginTop: 6 }}>
-                    <button
-                      type="button"
-                      className="pill-btn navy"
-                      onClick={() => {
-                        onSelectEventForFlow(null);
-                        onGoToTickets();
-                      }}
-                    >
-                      {t.viewMyTicketsBtn}
-                    </button>
+                    {features.wallet && (
+                      <button
+                        type="button"
+                        className="pill-btn navy"
+                        onClick={() => {
+                          onSelectEventForFlow(null);
+                          onGoToTickets();
+                        }}
+                      >
+                        {t.viewMyTicketsBtn}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pill-btn white"
@@ -538,6 +547,7 @@ export function MarketplaceView({
       </section>
 
       <section className="page-container">
+        {selectedSlug && <p role="status" className="toast-banner err">{t.eventUnavailable}</p>}
         <div className="section-heading">
           <span>{t.featuredEventsTitle}</span>
           <span className="tag-pill green">{t.trust1Title}</span>
@@ -556,7 +566,7 @@ export function MarketplaceView({
                 className={`event-poster-card ${posterThemeClass(ev.policyConfig.jurisdictionCode)}`}
                 onClick={() => openEventSelection(ev)}
               >
-                <div className="poster-art-col">
+                <PosterArt slug={ev.slug}>
                   <span style={{ fontSize: 11, fontWeight: 800, opacity: 0.85 }}>
                     {ev.currency}
                   </span>
@@ -566,7 +576,7 @@ export function MarketplaceView({
                   <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85 }}>
                     {ev.policyConfig.gdprErasureEnabled ? "GDPR · SCA" : "VERIFIED"}
                   </span>
-                </div>
+                </PosterArt>
 
                 <div className="poster-info-col">
                   <div>

@@ -38,6 +38,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      SITE_CONFIG_JSON: ${SITE_CONFIG_JSON:-}
       NODE_ENV: development
       PORT: "4000"
       DATABASE_URL: postgres://${POSTGRES_USER:-fairticket}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local .env file}@postgres:5432/${POSTGRES_DB:-fairticket}
@@ -55,6 +56,7 @@ services:
     depends_on:
       - api
     environment:
+      SITE_CONFIG_JSON: ${SITE_CONFIG_JSON:-}
       API_INTERNAL_URL: http://api:4000
     ports:
       - "127.0.0.1:3000:3000"

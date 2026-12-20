@@ -1,0 +1,38 @@
+# Product roadmap
+
+The next priority is a visual website editor. In parallel, venue tools need staff onboarding before a company can run its doors without developer help. Milestones describe the intended order. They have no committed delivery dates.
+
+## Available in v0.6.0
+
+- **Company website** — Configure one branded deployment with [public site settings](docs/CUSTOMIZATION.md) or [embed event listings and ticket buttons](docs/EMBEDDING.md) in an existing website.
+- **At the door** — [Scan a FairPass](docs/VENUE_SCANNING.md) by camera, enter a gate ID, record a signed check-in and reconcile offline scans. A company must currently arrange staff provisioning and sign-in. Disconnected gates cannot share duplicate checks in real time.
+- **Hosting** — [Google Cloud, AWS and Azure templates](docs/MULTICLOUD.md) have local mock-plan and container coverage. Live cloud verification remains open.
+
+See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy, lotteries, exchange, global payment adapters and the mobile web wallet.
+
+## v0.7.0 · Visual editor and venue staff onboarding
+
+**First delivery** — An organizer can import a valid `site.local.json`, change the logo, colors and homepage text, preview desktop and mobile layouts and export a file that passes `npm run site:check`. Existing configurations should round-trip without losing other settings.
+
+- Add theme presets, image uploads for logos and banners, drag-to-reorder homepage sections, navigation and footer editing.
+- Save drafts privately, review changes, publish a validated version and roll back to the last working site. Restrict publishing to authorized organizers.
+- Connect production sign-in and code delivery. Let organizers invite, assign and revoke staff for specific events and gates. Give staff a dedicated scanner view with only the information needed at the door.
+- Pilot real phones and keyboard-style QR readers. Test camera permissions, low light, expiring codes, multiple lanes, network loss, restart and reconnect. Add a supervisor view to resolve offline conflicts and count outstanding devices.
+
+**Release checks** — A nontechnical organizer can preview, publish and undo a site change. An invited staff member can scan only the assigned event, a revoked account loses online access, concurrent online submissions issue one receipt and an outage drill accounts for every queued scan.
+
+## v0.8.0 · Multiple companies on one installation
+
+Isolate each company's events, staff, tickets, media, payments and audit records. Add team roles, custom domain routing and platform administration. Verify that one company's users cannot read or modify another company's data, including offline bundles and exported reports.
+
+## v0.9.0 · Themes and integrations
+
+Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers. Test upgrades against older themes and widgets.
+
+## v1.0.0 · Production readiness
+
+Validate production staff and customer sign-in, payment and refund flows, webhook recovery, DNS and HTTPS. Run authorized live smoke tests on all three clouds, security review, peak-sale and gate load tests, backup restoration and disaster recovery exercises. Publish measured results and operator runbooks before claiming production readiness.
+
+## v1.1.0 and beyond
+
+Explore native mobile wallets, hardware-backed credentials, Apple Wallet and Google Wallet NFC entry, dedicated reader integrations and Kubernetes deployment with Helm. QR scanning remains the baseline for ordinary phones.

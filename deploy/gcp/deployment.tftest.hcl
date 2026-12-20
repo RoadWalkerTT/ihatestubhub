@@ -1,13 +1,14 @@
 mock_provider "google" {}
 
 variables {
-  project_id = "example-project"
-  region     = "us-central1"
-  name       = "tickets-stage"
-  registry   = "us-central1-docker.pkg.dev/example-project/tickets"
-  release    = "v1"
-  network    = "example-network"
-  subnetwork = "example-subnet"
+  site_config_json = jsonencode({ site = { locale = "fr", currency = "EUR" } })
+  project_id       = "example-project"
+  region           = "us-central1"
+  name             = "tickets-stage"
+  registry         = "us-central1-docker.pkg.dev/example-project/tickets"
+  release          = "v1"
+  network          = "example-network"
+  subnetwork       = "example-subnet"
 }
 
 run "private_cloud_run" {
@@ -25,7 +26,8 @@ run "private_cloud_run" {
     condition = (
       google_cloud_run_v2_service.app.template[0].containers[0].ports[0].container_port == 8080 &&
       one(google_cloud_run_v2_service.app.template[0].containers[0].depends_on) == "api" &&
-      one(google_cloud_run_v2_service.app.template[0].containers[0].env).value == "http://127.0.0.1:4000" &&
+      one([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value if e.name == "API_INTERNAL_URL"]) == "http://127.0.0.1:4000" &&
+      alltrue([for c in google_cloud_run_v2_service.app.template[0].containers : one([for e in c.env : e.value if e.name == "SITE_CONFIG_JSON"]) == var.site_config_json]) &&
       length(google_cloud_run_v2_service.app.template[0].containers[1].ports) == 0 &&
       google_cloud_run_v2_service.app.template[0].containers[1].startup_probe[0].http_get[0].path == "/ready"
     )

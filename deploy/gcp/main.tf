@@ -1,6 +1,12 @@
 variable "name" { type = string }
 variable "registry" { type = string }
 variable "release" { type = string }
+variable "site_config_json" {
+  type        = string
+  default     = "{}"
+  description = "Public website settings. Never include private values."
+}
+
 variable "payment_provider" {
   type    = string
   default = "mock"
@@ -12,6 +18,7 @@ module "runtime" {
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
+  site_config_json = var.site_config_json
 }
 
 variable "project_id" { type = string }
@@ -62,9 +69,12 @@ resource "google_cloud_run_v2_service" "app" {
       depends_on = ["api"]
       # Cloud Run supplies PORT to the ingress container.
       ports { container_port = 8080 }
-      env {
-        name  = "API_INTERNAL_URL"
-        value = module.runtime.web_env.API_INTERNAL_URL
+      dynamic "env" {
+        for_each = module.runtime.web_env
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }

@@ -129,13 +129,29 @@ SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 
 Reset is disabled by default. The sandbox requires mock payments and dedicated in-memory PGlite storage. Leave `DATABASE_URL` and `PGLITE_DATA_DIR` empty. Seeding by itself does not enable reset. Resale waitlist entries reserve one seat at a time, including waitlist placements after a group lottery entry. Older multi-seat requests keep their position and require the fan to confirm one seat in Marketplace before matching resumes.
 
-The browser suite starts isolated servers on ports 3417 and 4417. Rebuild before running it after source changes. Downloaded FairPass files can be opened offline until the displayed expiry. Reopen Tickets online for a fresh pass.
+The browser suite starts isolated servers on ports 3417, 3418, 3421 and 4417. Rebuild before running it after source changes. Downloaded FairPass files can be opened offline until the displayed expiry. Reopen Tickets online for a fresh pass.
 
 In a second terminal, start the Web portal on `http://localhost:3000`:
 
 ```bash
 npm run dev:web
 ```
+
+### Customize the website
+
+Use one public JSON configuration per deployment to set the site name, logo, colors, typography, homepage, event artwork, navigation, footer, language, currency and visible screens. Start with the [example](./site.example.json) and follow the [customization guide](./docs/CUSTOMIZATION.md).
+
+```sh
+cp site.example.json site.local.json
+export SITE_CONFIG_JSON="$(cat site.local.json)"
+npm run site:check
+```
+
+Export the same value in both terminals and restart the web and API processes. Keep all personal details and credentials out of this public configuration.
+
+### Embed tickets on an existing site
+
+Use a [drop-in event list](./examples/tickets.html), a single-event button or the browser SDK to build your own listing. Visitors select tickets on your ticketing site. The [integration guide](./docs/EMBEDDING.md) covers HTML snippets, pagination, language options and the public catalog.
 
 ### Docker Compose and cloud deployments
 
@@ -152,12 +168,25 @@ Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` /
 
 ---
 
+## Scan tickets at the venue
+
+Staff open **Venue Ops → Gate Scanner (Staff)** on a phone over HTTPS, choose the event, enter a gate ID and tap **Start Camera**. Scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for a signed receipt showing the gate and seat. The default mobile homepage also links to the scanner.
+
+Use the sandbox **Gate staff** button to rehearse. Production requires provisioned staff accounts and a sign-in integration. [The venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans and offline queues. Offline gates cannot detect each other's scans until they synchronize.
+
 ## Roadmap
 
-- **Phase 1 (Completed, v0.1.0):** Core Policy Engine, State Machine, Commit-Reveal Lottery, Atomic Refund-and-Reissue Exchange, 170-day Settlement Router, Open FairPass Ed25519 Offline Protocol, Next.js Console + Offline Browser Verifier, PostgreSQL/PGlite integration test suite.
-- **Phase 2 (Completed, v0.2.0):** OTP & Ed25519 Passkey DB-backed sessions, strict RBAC (`FAN`, `GATE_STAFF`, `ORGANIZER_ADMIN`), HMAC-verified Stripe Webhook dispute freeze + post-event deferred refunds, 15-minute stale waitlist hold recycling worker, offline multi-gate batch reconciliation, US-NY controlled transfer UI, and browser camera QR scanner.
-- **Phase 3 (Completed, v0.3.0):** `@ihatestubhub/bridge-pretix` HMAC external-issuer SDK, Taiwan TapPay regional payment adapter, Redis `ioredis` distributed lock & sliding-window rate limiter, OpenAPI 3.1 specification (`GET /openapi.json`), and client-side Commit-Reveal lottery auditor.
-- **Phase 4 (Community & Native Mobile):** React Native / Swift / Kotlin hardware-backed FairPass wallet (Secure Enclave / StrongBox), Apple/Google Wallet NFC Pass integration, and Helm charts for high-scale stadium clusters.
+| Version | Focus |
+| --- | --- |
+| v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
+| v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
+| **v0.7.0 · Next** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions and offline conflict review |
+| v0.8.0 | Isolated company workspaces, teams, custom domains and payments |
+| v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
+| v1.0.0 | Live provider checks, load tests, security review and recovery drills |
+| v1.1.0+ | Native wallets, NFC readers and Helm deployment |
+
+See the [full roadmap and release checks](./ROADMAP.md) and [release history](./CHANGELOG.md).
 
 ---
 

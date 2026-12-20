@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ticket widget example</title>
+    <style>
+      body { margin: 0; background: #f3f5f9; }
+      main { max-width: 900px; margin: 4vw auto; padding: 0 16px; }
+    </style>
+    <!-- Change both localhost URLs to your ticket site's HTTPS origin. -->
+    <script defer src="http://localhost:3000/tickets.js" referrerpolicy="no-referrer"></script>
+  </head>
+  <body>
+    <main>
+      <div data-fair-tickets data-limit="3" data-title="Upcoming events">
+        <a href="http://localhost:3000/">Browse tickets</a>
+      </div>
+    </main>
+  </body>
+</html>

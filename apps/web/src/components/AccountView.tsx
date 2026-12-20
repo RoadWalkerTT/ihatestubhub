@@ -1,5 +1,6 @@
 "use client";
 
+import { getInitials, useSite } from "./Site";
 import { useState } from "react";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { verificationLabel, type UiStrings } from "@/lib/i18n";
@@ -23,13 +24,6 @@ interface AccountViewProps {
   onResetSandbox: () => void;
 }
 
-function getInitials(name?: string): string {
-  if (!name) return "FF";
-  const clean = name.split("(")[0]?.trim() ?? name;
-  const parts = clean.split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "FF";
-}
-
 export function AccountView({
   t,
   health,
@@ -42,6 +36,7 @@ export function AccountView({
   onGdprErase,
   onResetSandbox
 }: AccountViewProps) {
+  const { site } = useSite();
   const [showRegister, setShowRegister] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -57,7 +52,7 @@ export function AccountView({
         <div className="navy-cap-card">
           <div className="profile-hero-cap">
             <div className="profile-avatar-lg">
-              {getInitials(sessionIdentity?.displayName)}
+              {getInitials(sessionIdentity?.displayName ?? site.title)}
             </div>
             <div>
               <div className="display" style={{ fontSize: 20, fontWeight: 800 }}>
@@ -147,7 +142,7 @@ export function AccountView({
               <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>
                 {t.pendingRefundLabel}
               </span>
-              <strong>{formatCents(0, "USD", t.intlLocale)}</strong>
+              <strong>{formatCents(0, site.currency, t.intlLocale)}</strong>
             </div>
 
             <div className="account-row">
@@ -155,7 +150,7 @@ export function AccountView({
                 {t.walletCreditLabel}
               </span>
               <strong style={{ color: "var(--green-600)", fontSize: 16 }}>
-                {formatCents(sessionIdentity?.storeCreditCents ?? 0, "USD", t.intlLocale)}
+                {formatCents(sessionIdentity?.storeCreditCents ?? 0, site.currency, t.intlLocale)}
               </strong>
             </div>
 
@@ -185,7 +180,7 @@ export function AccountView({
       </div>
 
       {/* LIVE DEMO PERSONA & SANDBOX SWITCHER */}
-      <div className="navy-cap-card" style={{ marginTop: 22 }}>
+      {(health?.demoSandboxMode || visibleIdentities.length > 0) && <div className="navy-cap-card" style={{ marginTop: 22 }}>
         <div className="navy-cap-header">
           <span>{t.sandboxSwitcherTitle}</span>
           <span className="tag-pill gold">
@@ -244,7 +239,7 @@ export function AccountView({
             </a>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* REGISTER NEW FAN MODAL */}
       {showRegister && (

@@ -1,6 +1,7 @@
 mock_provider "azurerm" {}
 
 variables {
+  site_config_json             = jsonencode({ site = { locale = "fr", currency = "EUR" } })
   name                         = "tickets-stage"
   registry                     = "example.azurecr.io"
   release                      = "v1"
@@ -30,7 +31,8 @@ run "private_container_app" {
       alltrue([for key, id in module.runtime.secret_names : one([
         for e in azurerm_container_app.app.template[0].container[1].env : e.secret_name if e.name == key
       ]) == one([for s in azurerm_container_app.app.secret : s.name if s.key_vault_secret_id == "${var.vault_uri}secrets/${id}"])]) &&
-      length(azurerm_container_app.app.template[0].container[0].env) == 2
+      length(azurerm_container_app.app.template[0].container[0].env) == 3 &&
+      alltrue([for c in azurerm_container_app.app.template[0].container : one([for e in c.env : e.value if e.name == "SITE_CONFIG_JSON"]) == var.site_config_json])
     )
     error_message = "Only the API should reference Key Vault secrets using the managed identity."
   }
