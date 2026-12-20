@@ -41,3 +41,24 @@ jobs:
 
       - name: Exercise checkout, wallet and scanner
         run: npm run test:e2e
+
+  deployment:
+    name: Local cloud deployment checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.12.2"
+          terraform_wrapper: false
+      - name: Validate and mock-plan Google Cloud, AWS and Azure
+        run: npm run test:cloud
+      - name: Exercise Linux containers and dependency recovery
+        run: npm run test:containers

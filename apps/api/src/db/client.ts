@@ -33,8 +33,12 @@ export async function createDatabase(options?: {
     throw new Error("Demo sandbox requires a dedicated in-memory database. Remove DATABASE_URL and PGLITE_DATA_DIR.");
   }
   if (options?.databaseUrl) {
-    const pool = new Pool({ connectionString: options.databaseUrl });
-    await pool.query(SCHEMA_DDL);
+    const pool = new Pool({ connectionString: options.databaseUrl, connectionTimeoutMillis: 5000 });
+    // Idle connections can drop during managed database failover.
+    pool.on("error", () => console.warn("PostgreSQL pool lost an idle connection."));
+    // Serialize idempotent startup DDL when revisions start concurrently.
+    // A single PostgreSQL simple-query message runs in one implicit transaction.
+    await pool.query(`SELECT pg_advisory_xact_lock(hashtext('ihatestubhub-schema'));\n${SCHEMA_DDL}`);
     const db = drizzleNodePg(pool, { schema });
     return {
       db,

@@ -9,22 +9,26 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const FORBIDDEN_FILE_PATTERNS = [
   /(^|\/)\.env(\.(?!example$)[A-Za-z0-9._-]+)?$/,
   /\.(pem|key|p12|pfx|jks|keystore)$/i,
+  /(^|\/)(?:terraform\.rc|credentials\.tfrc\.json|\.netrc|\.npmrc)$/i,
   /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/,
   /(^|\/)service[-_]?account.*\.json$/i,
-  /(^|\/)credentials\.json$/i
+  /(^|\/)(?:application_default_)?credentials\.json$/i,
+  /(^|\/)(?:\.aws|\.azure|\.config\/gcloud|\.terraform)\//,
+  /\.(?:tfstate(?:\..*)?|tfvars(?:\.json)?|tfplan|terraformrc|tfbackend)$/i
 ];
 
 const IGNORED_PATH_PREFIXES = ["node_modules/", ".git/", "dist/", ".next/", ".pglite/"];
-const IGNORED_FILES = new Set(["package-lock.json", "scripts/check-secrets.mjs"]);
 
 /**
  * High-confidence secret/token regexes applied to every non-ignored file.
  */
 export const SECRET_RULES = [
+  { name: "Password embedded in URL", regex: /\b(?:postgres(?:ql)?|rediss?|https?):\/\/[^\s/:@]*:[^\s$@/]+@/i },
   { name: "Stripe Secret/Restricted Key", regex: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}\b/ },
   { name: "Stripe Live Publishable Key", regex: /\bpk_live_[0-9A-Za-z]{16,}\b/ },
   { name: "Stripe Webhook Signing Secret", regex: /\bwhsec_[0-9A-Za-z]{20,}\b/ },
@@ -53,7 +57,6 @@ export const FALLBACK_SECRET_RULE = {
 
 function isIgnoredPath(filePath) {
   const normalized = filePath.replace(/\\/g, "/");
-  if (IGNORED_FILES.has(normalized)) return true;
   if (IGNORED_PATH_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
   return false;
 }
@@ -68,154 +71,140 @@ function isTestFile(filePath) {
   );
 }
 
-export function scanContent(filePath, content) {
+const configPath = /(?:^|\/)(?:Dockerfile(?:\..+)?|\.env\.example|[^/]+\.(?:ya?ml|toml|json|tf|hcl|tfvars\.example|ini|conf|config\.[cm]?[jt]s))$/i;
+// Cover both direct assignments and name/value pairs in service definitions.
+const credentialField = /(?:^|[_-])(?:secret(?:_key)?|password|token|pepper|api_key|private_key|access_key|partner_key|access_key_id|account_key|authkey|_authToken)$/i;
+const literalValue = /^["']?(?!\$\{|(?:var|local|module|data|env|secret)\.)[^\s"'#,$}\]]/i;
+
+function hasLiteralCredential(line, pendingField) {
+  for (const [, key, value] of line.matchAll(/(?:^|[\s,"']|(?<!\$)\{)([\w-]+)["']?\s*[:=]\s*([^,}]*)/g)) {
+    if ((credentialField.test(key) || (pendingField && key === "value")) && literalValue.test(value)) {
+      return true;
+    }
+    if (key === "name" || key === "key") {
+      pendingField = credentialField.test(value.replace(/["'\s]/g, ""));
+    }
+  }
+  return false;
+}
+
+const configRules = [
+  { name: "Email address in configuration", regex: /[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i },
+  { name: "Personal home directory", regex: /(?:\/(?:Users|home)\/|[A-Z]:\\+Users\\+)[^/\\\s]+/i },
+  { name: "Personal metadata", regex: /["']?(?:author|maintainer|user_name|full_name)["']?\s*[:=]\s*["']?[\w]/i },
+  { name: "Credential fallback in configuration", regex: /\$\{[\w-]*(?:SECRET|KEY|PASSWORD|TOKEN|PEPPER):?[-=][^}]+}/i }
+];
+
+// Read individual GitHub owners from the one file that needs their handles.
+// Team references are organization-wide and don't identify individual reviewers.
+const ownerFile = ".github/CODEOWNERS";
+const handles = fs.existsSync(ownerFile)
+  ? fs.readFileSync(ownerFile, "utf8").split(/\r?\n/)
+      .flatMap(line => line.split("#")[0].trim().split(/\s+/).slice(1))
+      .filter(owner => /^@[\w-]+$/.test(owner))
+      .map(owner => new RegExp(`\\b${owner.slice(1)}\\b`, "i"))
+  : [];
+
+function scanLines(file, lines) {
   const findings = [];
-  const normalized = filePath.replace(/\\/g, "/");
-
-  for (const pat of FORBIDDEN_FILE_PATTERNS) {
-    if (pat.test(normalized)) {
-      findings.push({
-        file: normalized,
-        line: 0,
-        rule: "Forbidden Secret/Credential File",
-        snippet: normalized
-      });
+  const rules = [...SECRET_RULES];
+  if (!isTestFile(file)) rules.push(FALLBACK_SECRET_RULE);
+  const isConfig = configPath.test(file);
+  if (isConfig) rules.push(...configRules);
+  let pendingField = false;
+  for (const [index, line] of lines.entries()) {
+    if (file !== ownerFile && handles.some(pattern => pattern.test(line))) {
+      findings.push({ file, line: index + 1, rule: "Personal owner handle outside CODEOWNERS" });
     }
-  }
-
-  if (isIgnoredPath(normalized)) return findings;
-
-  const lines = content.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line.includes("secret-scan:allow")) continue;
-
-    for (const rule of SECRET_RULES) {
-      if (rule.regex.test(line)) {
-        findings.push({
-          file: normalized,
-          line: i + 1,
-          rule: rule.name,
-          snippet: line.trim().slice(0, 120)
-        });
+    if (isConfig) {
+      const comment = /^\s*(?:#|\/\/|$)/.test(line);
+      if (hasLiteralCredential(line, pendingField)) {
+        findings.push({ file, line: index + 1, rule: "Literal credential in configuration" });
       }
+      const field = line.match(/^\s*(?:-\s*)?["']?(?:name|key)["']?\s*[:=]\s*["']?([\w-]+)/i);
+      if (!comment) pendingField = !!field && credentialField.test(field[1]);
+    } else if (line.includes("secret-scan:allow")) {
+      continue;
     }
-
-    if (!isTestFile(normalized) && FALLBACK_SECRET_RULE.regex.test(line)) {
-      findings.push({
-        file: normalized,
-        line: i + 1,
-        rule: FALLBACK_SECRET_RULE.name,
-        snippet: line.trim().slice(0, 120)
-      });
+    for (const rule of rules) {
+      if (rule.regex.test(line)) findings.push({ file, line: index + 1, rule: rule.name });
     }
   }
-
   return findings;
 }
 
+export function scanContent(filePath, content) {
+  const file = filePath.replace(/\\/g, "/");
+  if (FORBIDDEN_FILE_PATTERNS.some(pattern => pattern.test(file))) {
+    return [{ file, line: 0, rule: "Forbidden Secret/Credential File" }];
+  }
+  if (isIgnoredPath(file)) return [];
+  return scanLines(file, content.split(/\r?\n/));
+}
+
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 }).trim();
+  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 });
 }
 
 function scanTrackedFiles() {
-  const output = git(["ls-files"]);
-  const files = output ? output.split("\n").filter(Boolean) : [];
+  const output = git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
+  const files = output ? output.split("\0").filter(Boolean) : [];
   const findings = [];
 
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
-    const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) continue;
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
+      findings.push(...scanContent(file, ""));
+      continue;
+    }
     const raw = fs.readFileSync(file);
     // Skip binary files containing null bytes
-    if (raw.includes(0)) continue;
+    if (raw.includes(0)) {
+      findings.push(...scanContent(file, ""));
+      continue;
+    }
     findings.push(...scanContent(file, raw.toString("utf8")));
   }
   return findings;
 }
 
 function scanStagedFiles() {
-  const output = git(["diff", "--cached", "--name-only", "--diff-filter=ACM"]);
-  const files = output ? output.split("\n").filter(Boolean) : [];
+  const output = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]);
+  const files = output ? output.split("\0").filter(Boolean) : [];
   const findings = [];
 
   for (const file of files) {
-    for (const pat of FORBIDDEN_FILE_PATTERNS) {
-      if (pat.test(file.replace(/\\/g, "/"))) {
-        findings.push({
-          file,
-          line: 0,
-          rule: "Forbidden Secret/Credential File",
-          snippet: file
-        });
-      }
-    }
-    if (isIgnoredPath(file)) continue;
-    try {
-      const stagedContent = git(["show", `:${file}`]);
-      findings.push(...scanContent(file, stagedContent));
-    } catch {
-      // Ignore deleted or unreadable entries
-    }
+    findings.push(...scanContent(file, git(["show", `:${file}`])));
   }
   return findings;
 }
 
 function scanCommitDiffRange(rangeExpr) {
-  let diffText = "";
-  try {
-    diffText = git(["log", "-p", "--unified=0", rangeExpr, "--", ".", ":!package-lock.json"]);
-  } catch {
-    return [];
-  }
-
+  const diffText = git(["log", "-p", "--unified=0", rangeExpr, "--", "."]);
   const findings = [];
-  let currentFile = "<commit-diff>";
-
+  let file;
+  let added = [];
+  function flush() {
+    if (file && added.length && !isIgnoredPath(file)) {
+      for (const { rule } of scanLines(file, added)) {
+        findings.push({ file: `${file} (in ${rangeExpr})`, line: 0, rule });
+      }
+    }
+    added = [];
+  }
   for (const line of diffText.split(/\r?\n/)) {
     if (line.startsWith("+++ b/")) {
-      currentFile = line.slice(6);
-      for (const pat of FORBIDDEN_FILE_PATTERNS) {
-        if (pat.test(currentFile)) {
-          findings.push({
-            file: `${currentFile} (in commit range ${rangeExpr})`,
-            line: 0,
-            rule: "Forbidden Secret/Credential File in Commit History",
-            snippet: currentFile
-          });
-        }
-      }
-      continue;
-    }
-
-    if (!line.startsWith("+") || line.startsWith("+++")) continue;
-    if (isIgnoredPath(currentFile)) continue;
-
-    const addedLine = line.slice(1);
-    if (addedLine.includes("secret-scan:allow")) continue;
-
-    for (const rule of SECRET_RULES) {
-      if (rule.regex.test(addedLine)) {
-        findings.push({
-          file: `${currentFile} (in commit range ${rangeExpr})`,
-          line: 0,
-          rule: rule.name,
-          snippet: addedLine.trim().slice(0, 120)
-        });
-      }
-    }
-
-    if (!isTestFile(currentFile) && FALLBACK_SECRET_RULE.regex.test(addedLine)) {
-      findings.push({
-        file: `${currentFile} (in commit range ${rangeExpr})`,
-        line: 0,
-        rule: FALLBACK_SECRET_RULE.name,
-        snippet: addedLine.trim().slice(0, 120)
-      });
+      flush();
+      file = line.slice(6);
+      findings.push(...scanContent(file, ""));
+    } else if (line.startsWith("+")) {
+      added.push(line.slice(1));
+    } else {
+      flush();
     }
   }
-
+  flush();
   return findings;
 }
 
@@ -235,7 +224,7 @@ function runCli() {
     // Also inspect all commits not yet on upstream so deleted-in-later-commit secrets cannot slip out
     let upstreamRange = "HEAD";
     try {
-      const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+      const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).trim();
       if (upstream) upstreamRange = `${upstream}..HEAD`;
     } catch {
       upstreamRange = "HEAD";
@@ -251,25 +240,24 @@ function runCli() {
   }
 
   if (findings.length > 0) {
-    console.error("\n[security:scan] BLOCKED: Potential secret or hardcoded credential detected:\n");
+    console.error("\n[security:scan] BLOCKED: Potential credential or personal information detected:\n");
     for (const f of findings) {
       const loc = f.line > 0 ? `${f.file}:${f.line}` : f.file;
       console.error(`  - [${f.rule}] ${loc}`);
-      console.error(`    ${f.snippet}`);
     }
     console.error(
-      "\nRemove the secret before committing/pushing. If this is a verified public test vector, append `// secret-scan:allow` on that line.\n"
+      "\nRemove the flagged value or replace it with a reference before committing or pushing.\n"
     );
     process.exit(1);
   }
 
-  const label = modeStaged ? "staged files" : modePush ? "tracked files + unpushed commits" : "repository";
-  console.log(`[security:scan] PASS: zero secrets or CWE-798 hardcoded fallbacks found in ${label}.`);
+  const label = modeStaged ? "staged files" : modePush ? "repository and unpushed commits" : "repository";
+  console.log(`[security:scan] PASS: no matches for credential or privacy rules in ${label}.`);
 }
 
 // Only execute CLI when invoked directly (allows importing scanContent in automated tests)
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
-const thisPath = new URL(import.meta.url).pathname;
+const thisPath = fileURLToPath(import.meta.url);
 if (invokedPath === thisPath) {
   runCli();
 }

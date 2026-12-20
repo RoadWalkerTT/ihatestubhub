@@ -39,10 +39,10 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
       redirect: "manual",
       cache: "no-store"
     });
-  } catch (err) {
+  } catch {
     return Response.json(
       {
-        error: `Upstream API unreachable at ${upstreamBase} (${err instanceof Error ? err.message : "network error"})`
+        error: "Upstream API unavailable"
       },
       { status: 502 }
     );

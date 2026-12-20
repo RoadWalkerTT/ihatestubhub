@@ -1,7 +1,5 @@
 # ihatestubhub（開源反黃牛原價票務與二手交換引擎）
 
-[![CI](https://github.com/ihatestubhub/ihatestubhub/actions/workflows/ci.yml/badge.svg)](https://github.com/ihatestubhub/ihatestubhub/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ihatestubhub/ihatestubhub?style=flat-square&color=f2b705)](https://github.com/ihatestubhub/ihatestubhub/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-0a6847?style=flat-square)](./LICENSE)
 [![Security: Pre-Push & CI Scan](https://img.shields.io/badge/Secret_Scan-Pre--Push_%2B_CI-141311?style=flat-square)](./SECURITY.md)
 
@@ -71,6 +69,8 @@
 
 ## 核心架構與模組
 
+[雲端部署架構圖](./docs/MULTICLOUD.md#deployment-architecture) 說明 Google Cloud、AWS 與 Azure 如何將請求轉送至網頁與 API 容器，以及 API 如何連線至 PostgreSQL 和 Redis。
+
 - `packages/core`（`@ihatestubhub/core`）：跨區法規策略引擎、不可逆票券狀態機、Commit-Reveal 可驗證抽籤演算法、Open FairPass Ed25519 離線驗票 SDK（Node 與瀏覽器共用）。
 - `packages/bridge-pretix`（`@ihatestubhub/bridge-pretix`）：外部售票系統橋接參考 SDK，驗證 HMAC-SHA256 簽章並將原價換手事件同步至 `pretix` 執行條碼作廢與補發。
 - `apps/api`（`@ihatestubhub/api`）：Hono HTTP API（含 `GET /openapi.json` 規格書）、Drizzle PostgreSQL 帳本（正式 `node-postgres` 與本機免 Docker `PGlite`）、Redis 叢集分散式鎖與限流器、Stripe / 台灣 TapPay / Mock 金流介面、OTP/Passkey 與 RBAC 權限控管，以及 Stripe Webhook 拒付凍結引擎。
@@ -104,9 +104,12 @@ SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 npm run dev:web
 ```
 
-使用 Docker Compose 啟動正式組態（PostgreSQL 16 + Redis 7）：
+Google Cloud、AWS 與 Azure 的 Terraform 範本及本機測試請參閱 [部署指南](./docs/MULTICLOUD.md)。
+
+使用 Docker Compose 在本機啟動 PostgreSQL 16 與 Redis 7。首次啟動會在 Git 忽略的 .env 產生密碼。如已有資料庫，請先將原有密碼設為 POSTGRES_PASSWORD。
 
 ```bash
+(umask 077; grep -q '^POSTGRES_PASSWORD=.' .env 2>/dev/null || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env)
 docker compose up --build
 ```
 

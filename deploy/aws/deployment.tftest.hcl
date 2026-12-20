@@ -1,0 +1,41 @@
+mock_provider "aws" {
+  mock_data "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:example" }
+  }
+}
+
+variables {
+  name               = "tickets-stage"
+  region             = "us-east-1"
+  registry           = "000000000000.dkr.ecr.us-east-1.amazonaws.com"
+  release            = "v1"
+  private_subnet_ids = ["subnet-00000000000000000"]
+  security_group_id  = "sg-00000000000000000"
+  execution_role_arn = "arn:aws:iam::000000000000:role/example"
+  target_group_arn   = "arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/example/0000000000000000"
+}
+
+run "private_fargate" {
+  command = plan
+  assert {
+    condition = (
+      aws_ecs_task_definition.app.network_mode == "awsvpc" &&
+      !aws_ecs_service.app.network_configuration[0].assign_public_ip &&
+      one(aws_ecs_service.app.load_balancer).container_name == "web" &&
+      one(aws_ecs_service.app.load_balancer).container_port == 8080 &&
+      aws_ecs_service.app.desired_count == 1
+    )
+    error_message = "Only the web container should be registered with the load balancer."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets) == 5 &&
+      alltrue([for s in jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets : startswith(s.valueFrom, "arn:aws:secretsmanager:")]) &&
+      !can(jsondecode(aws_ecs_task_definition.app.container_definitions)[0].portMappings) &&
+      !can(jsondecode(aws_ecs_task_definition.app.container_definitions)[1].secrets) &&
+      jsondecode(aws_ecs_task_definition.app.container_definitions)[1].dependsOn[0].condition == "HEALTHY" &&
+      contains([for e in jsondecode(aws_ecs_task_definition.app.container_definitions)[1].environment : e.value], "http://127.0.0.1:4000")
+    )
+    error_message = "Only the API should receive Secrets Manager references and web must wait for readiness."
+  }
+}

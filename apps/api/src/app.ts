@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { sql } from "drizzle-orm";
 import { POLICY_PRESETS, PolicyConfigSchema } from "@ihatestubhub/core";
 import { isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
@@ -28,6 +29,7 @@ export interface AppDependencies {
   distributedLock?: DistributedLock;
   rateLimiter?: RateLimitMiddlewareProvider;
   dbDriver?: "postgres" | "pglite";
+  pingCoordinator?: () => Promise<void>;
   coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
   demoSandboxMode?: boolean;
@@ -132,6 +134,24 @@ export function createApp(deps: AppDependencies) {
       presets: Object.keys(POLICY_PRESETS)
     })
   );
+
+  app.get("/ready", async (c) => {
+    c.header("Cache-Control", "no-store");
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.all([deps.db.execute(sql`SELECT 1`), deps.pingCoordinator?.()]),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Readiness timeout")), 2000);
+        })
+      ]);
+      return c.json({ status: "ready" });
+    } catch {
+      return c.json({ status: "unavailable" }, 503);
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
 
   app.get("/openapi.json", (c) => c.json(OPENAPI_SPEC));
 

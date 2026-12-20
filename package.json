@@ -13,6 +13,8 @@
     "security:scan": "node scripts/check-secrets.mjs",
     "security:test": "node --test scripts/check-secrets.test.mjs",
     "build": "npm run build --workspace=@ihatestubhub/core && npm run build --workspace=@ihatestubhub/bridge-pretix && npm run build --workspace=@ihatestubhub/api && npm run build --workspace=@ihatestubhub/web",
+    "test:cloud": "sh scripts/test-cloud.sh",
+    "test:containers": "node scripts/test-containers.mjs",
     "test:e2e": "playwright test",
     "test": "npm run security:test && npm run test --workspace=@ihatestubhub/core && npm run test --workspace=@ihatestubhub/bridge-pretix && npm run test --workspace=@ihatestubhub/api",
     "typecheck": "npm run typecheck --workspace=@ihatestubhub/core && npm run typecheck --workspace=@ihatestubhub/bridge-pretix && npm run typecheck --workspace=@ihatestubhub/api && npm run typecheck --workspace=@ihatestubhub/web",

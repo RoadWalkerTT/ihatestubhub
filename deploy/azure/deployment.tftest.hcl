@@ -1,0 +1,49 @@
+mock_provider "azurerm" {}
+
+variables {
+  name                         = "tickets-stage"
+  registry                     = "example.azurecr.io"
+  release                      = "v1"
+  resource_group_name          = "example"
+  container_app_environment_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.App/managedEnvironments/example"
+  identity_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.ManagedIdentity/userAssignedIdentities/example"
+  vault_uri                    = "https://example.vault.azure.net/"
+}
+
+run "private_container_app" {
+  command = plan
+  assert {
+    condition = (
+      !azurerm_container_app.app.ingress[0].external_enabled &&
+      !azurerm_container_app.app.ingress[0].allow_insecure_connections &&
+      azurerm_container_app.app.ingress[0].target_port == 8080 &&
+      azurerm_container_app.app.template[0].min_replicas == 1 &&
+      azurerm_container_app.app.template[0].container[0].readiness_probe[0].path == "/api-proxy/ready" &&
+      azurerm_container_app.app.template[0].container[1].startup_probe[0].port == 4000
+    )
+    error_message = "Only the web proxy should have internal HTTPS ingress, with API readiness probes."
+  }
+  assert {
+    condition = (
+      length(azurerm_container_app.app.secret) == 5 &&
+      alltrue([for s in azurerm_container_app.app.secret : s.identity == var.identity_id && length(s.name) <= 20]) &&
+      alltrue([for key, id in module.runtime.secret_names : one([
+        for e in azurerm_container_app.app.template[0].container[1].env : e.secret_name if e.name == key
+      ]) == one([for s in azurerm_container_app.app.secret : s.name if s.key_vault_secret_id == "${var.vault_uri}secrets/${id}"])]) &&
+      length(azurerm_container_app.app.template[0].container[0].env) == 2
+    )
+    error_message = "Only the API should reference Key Vault secrets using the managed identity."
+  }
+}
+
+run "stripe_opt_in" {
+  command = plan
+  variables { payment_provider = "stripe" }
+  assert {
+    condition = (
+      module.runtime.api_env.PAYMENT_PROVIDER == "stripe" &&
+      contains([for s in azurerm_container_app.app.secret : s.name], "stripe-secret-key")
+    )
+    error_message = "Stripe requires an additional Key Vault reference."
+  }
+}

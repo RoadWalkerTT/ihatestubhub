@@ -33,6 +33,29 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     return { app, services, paymentAdapter, webhookSecret };
   }
 
+  it("checks both dependencies and keeps readiness failures private", async () => {
+    const dbHandle = await createDatabase();
+    handles.push(dbHandle);
+    let available = true;
+    const { app } = createApp({
+      db: dbHandle.db,
+      paymentAdapter: new MockPaymentAdapter(),
+      identityAdapter: new DefaultIdentityAdapter("phase2-pepper"),
+      pingCoordinator: async () => {
+        if (!available) throw new Error("private connection details");
+      }
+    });
+    expect((await app.request("/ready")).status).toBe(200);
+    available = false;
+    const failed = await app.request("/ready");
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ status: "unavailable" });
+    expect((await app.request("/health")).status).toBe(200);
+    available = true;
+    await handles.pop()!.close();
+    expect((await app.request("/ready")).status).toBe(503);
+  });
+
   async function loginViaOtp(
     app: ReturnType<typeof createApp>["app"],
     email: string
@@ -330,8 +353,12 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
 
     // 25 hours after event starts -> ONLY honestBuyer's undisputed settlement releases!
     const postEvent = new Date(startsAt.getTime() + 25 * 3600_000);
-    const releaseRes = await services.exchange.processDueSettlements(postEvent);
-    expect(releaseRes.releasedCount).toBe(1);
+    // Simulate overlapping maintenance runs from two revisions.
+    const results = await Promise.all([
+      services.exchange.processDueSettlements(postEvent),
+      services.exchange.processDueSettlements(postEvent)
+    ]);
+    expect(results.map(result => result.releasedCount).sort()).toEqual([0, 1]);
     expect(paymentAdapter.refunds).toHaveLength(1);
     expect(sale2.matchOutcome.matched).toBe(true);
   });

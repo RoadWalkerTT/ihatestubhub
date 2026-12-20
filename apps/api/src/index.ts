@@ -29,6 +29,9 @@ function createPaymentAdapter(): PaymentAdapter {
       sandbox: process.env.TAPPAY_SANDBOX !== "false"
     });
   }
+  if (provider !== "mock") {
+    throw new Error("Unsupported or incomplete payment provider configuration.");
+  }
   return new MockPaymentAdapter();
 }
 
@@ -38,6 +41,14 @@ async function main() {
   const pgliteDataDir = process.env.PGLITE_DATA_DIR;
 
   const demoSandboxMode = process.env.DEMO_SANDBOX_MODE === "true";
+  if (process.env.CLOUD_DEPLOYMENT === "true") {
+    if (process.env.NODE_ENV !== "production" || demoSandboxMode || process.env.SEED_DEMO_DATA === "true") {
+      throw new Error("Cloud deployments require production mode with sandbox and demo seeding disabled.");
+    }
+    if (!databaseUrl?.trim() || !process.env.REDIS_URL?.trim()) {
+      throw new Error("Cloud deployments require DATABASE_URL and REDIS_URL.");
+    }
+  }
   const dbHandle = await createDatabase({
     sandbox: demoSandboxMode,
     databaseUrl,
@@ -58,6 +69,7 @@ async function main() {
     rateLimiter: coordinator.rateLimiter,
     dbDriver: dbHandle.driver,
     coordinatorDriver: coordinator.driver,
+    pingCoordinator: coordinator.ping,
     demoSandboxMode
   });
 
@@ -83,7 +95,7 @@ async function main() {
         );
       }
     } catch (err) {
-      console.error("[ihatestubhub-worker] maintenance cycle error:", err);
+      console.error("[ihatestubhub-worker] maintenance cycle failed.", process.env.NODE_ENV === "production" ? "" : err);
     }
   }, 30_000);
 
@@ -106,6 +118,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Failed to start API server:", err);
+  // Connection errors can include a credential-bearing URL.
+  console.error("Failed to start API server.", process.env.NODE_ENV === "production" ? "" : err);
   process.exit(1);
 });

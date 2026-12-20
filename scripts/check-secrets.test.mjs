@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import fs from "node:fs";
 import { scanContent } from "./check-secrets.mjs";
 
 test("blocks forbidden secret files like .env and PEM keys", () => {
@@ -34,4 +35,58 @@ test("blocks CWE-798 hardcoded fallback secrets in production source but allows 
     'const s = process.env.STRIPE_WEBHOOK_SECRET ?? "dev-fallback"; // secret-scan:allow'
   );
   assert.equal(allowedLine.length, 0);
+});
+
+test("flags personal config and literal credentials without retaining the matched text", () => {
+  for (const [file, line] of [
+    ["environment.tf", 'author = "Example"'],
+    ["compose.yml", "POSTGRES_PASSWORD: " + "fixture"],
+    [".env.example", "STRIPE_SECRET_KEY=" + "fixture"],
+    ["deploy.json", JSON.stringify({ email: "contact" + "@example.invalid" })],
+    ["Dockerfile", "COPY /Users/" + "example/file ."],
+    ["readme.md", "redis://" + ":fixture@localhost"],
+    ["compose.yml", "password: ${PASSWORD:-fixture}"]
+  ]) {
+    const [match] = scanContent(file, "\n" + line);
+    assert.equal(match?.line, 2, file);
+    assert.deepEqual(Object.keys(match).sort(), ["file", "line", "rule"]);
+  }
+  assert.deepEqual(scanContent("docker-compose.yml", "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}"), []);
+  assert.deepEqual(scanContent("deploy.tf", "token = var.token"), []);
+});
+
+test("rejects cloud state and local credential paths even if force-added", () => {
+  for (const path of ["prod.tfvars", "local.tfvars.json", "env.tfstate.backup", "out.tfplan",
+    "deploy/.terraform/providers/file", ".aws/credentials", ".azure/config", "application_default_credentials.json"]) {
+    assert.equal(scanContent(path, "")[0]?.rule, "Forbidden Secret/Credential File", path);
+  }
+});
+
+test("only CODEOWNERS may reference an individual reviewer", () => {
+  const file = ".github/CODEOWNERS";
+  if (!fs.existsSync(file)) return;
+  const handle = fs.readFileSync(file, "utf8").match(/(?:^|\s)@([\w-]+)(?=\s|$)/)?.[1];
+  if (!handle) return;
+  assert.deepEqual(scanContent(file, "* @" + handle), []);
+  for (const path of ["README.md", "config.json", "app.tsx"]) {
+    assert.equal(scanContent(path, "https://github.com/" + handle + "/project")[0]?.rule,
+      "Personal owner handle outside CODEOWNERS");
+  }
+});
+
+test("checks split service variables and accepts secret references", () => {
+  for (const [file, field, assignment] of [
+    ["render.yaml", "- key: STRIPE_WEBHOOK_SECRET", "  value: "],
+    ["main.tf", 'name = "IDENTITY_PEPPER"', "value = "],
+    ["task.json", '"name": "EXAMPLE_TOKEN",', '"value": ']
+  ]) {
+    const content = field + "\n" + assignment + JSON.stringify("fixture");
+    assert.deepEqual(scanContent(file, content), [
+      { file, line: 2, rule: "Literal credential in configuration" }
+    ]);
+  }
+  assert.equal(scanContent("task.json", JSON.stringify({ name: "API_KEY", value: "fixture" })).length, 1);
+  assert.deepEqual(scanContent("render.yaml", "- key: IDENTITY_PEPPER\n  generateValue: true"), []);
+  assert.deepEqual(scanContent("main.tf", 'name = "EXAMPLE_TOKEN"\nvalue = var.token'), []);
+  assert.deepEqual(scanContent("workflow.yml", "API_KEY: ${{ secrets.API_KEY }}"), []);
 });

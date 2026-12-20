@@ -80,6 +80,12 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
     this.redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
   }
 
+  async ping(): Promise<void> {
+    if (this.redis.status !== "ready" || (await this.redis.ping()) !== "PONG") {
+      throw new Error("Redis unavailable");
+    }
+  }
+
   async withLock<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
     const lockKey = `fth:lock:${key}`;
     const token = crypto.randomBytes(16).toString("hex");
@@ -136,6 +142,7 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
 
 export function createCoordinator(redisUrl?: string): {
   driver: "redis" | "memory";
+  ping: () => Promise<void>;
   lock: DistributedLock;
   rateLimiter: RateLimitMiddlewareProvider;
   close: () => Promise<void>;
@@ -144,6 +151,7 @@ export function createCoordinator(redisUrl?: string): {
     const coord = new RedisClusterCoordinator(redisUrl);
     return {
       driver: "redis",
+      ping: () => coord.ping(),
       lock: coord,
       rateLimiter: coord,
       close: () => coord.close()
@@ -154,6 +162,7 @@ export function createCoordinator(redisUrl?: string): {
   const memRl = new InMemoryRateLimiter();
   return {
     driver: "memory",
+    ping: async () => {},
     lock: memLock,
     rateLimiter: {
       middleware: (rule) => memRl.middleware(rule),

@@ -1,5 +1,7 @@
 # Cloud & Self-Hosting Deployment Guide
 
+For Google Cloud Run, AWS ECS Fargate and Azure Container Apps, see the [deployment architecture diagram](MULTICLOUD.md#deployment-architecture) and [local verification steps](MULTICLOUD.md#local-verification).
+
 `ihatestubhub` ships with a **runtime same-origin API proxy** (`/api-proxy/[...path]`) inside `@ihatestubhub/web`. That means:
 
 1. You never need to rebuild the Next.js Docker image when changing the backend API URL.
@@ -31,7 +33,7 @@ Deploy the API first, attach managed Postgres (or keep embedded PGlite for ephem
 ```bash
 # 1. Deploy API
 fly launch --config fly.api.toml --copy-config --no-deploy
-fly secrets set IDENTITY_PEPPER="$(openssl rand -hex 32)" STRIPE_WEBHOOK_SECRET="$(openssl rand -hex 24)"
+fly secrets set IDENTITY_PEPPER="$(openssl rand -hex 32)" STRIPE_WEBHOOK_SECRET="$(openssl rand -hex 32)" EXTERNAL_ISSUER_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 fly deploy --config fly.api.toml
 
 # 2. Deploy Web Portal (talks to API over Fly private network)
@@ -44,12 +46,14 @@ fly deploy --config fly.web.toml
 ## Option 3: Railway
 
 1. Create a new Railway project with two services pointing at this repository plus a Railway PostgreSQL plugin (and optional Redis plugin):
-   - **API Service:** Dockerfile `apps/api/Dockerfile`, attach `DATABASE_URL` and optional `REDIS_URL`.
+   - **API Service:** Dockerfile `apps/api/Dockerfile`, attach `DATABASE_URL` and optional `REDIS_URL`. Set `IDENTITY_PEPPER`, `STRIPE_WEBHOOK_SECRET` and `EXTERNAL_ISSUER_WEBHOOK_SECRET` as secret variables.
    - **Web Service:** Dockerfile `apps/web/Dockerfile`, set `API_INTERNAL_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:4000`.
 
 ---
 
-## Option 4: Self-Hosted Docker Compose
+## Option 4: Local Docker Compose
+
+Compose binds to loopback and uses development mode with mock payments. Store a URL-safe `POSTGRES_PASSWORD` in the ignored `.env` file. For a new volume, use the [password generation command in the README](../README.md#docker-compose-and-cloud-deployments). For an existing volume, supply its current password.
 
 ```bash
 docker compose up --build -d

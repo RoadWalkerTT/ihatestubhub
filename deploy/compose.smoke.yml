@@ -1,0 +1,53 @@
+# Run via npm run test:containers. The runner supplies disposable secrets.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      - POSTGRES_PASSWORD
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  web:
+    platform: linux/amd64
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      PORT: "8080"
+      API_INTERNAL_URL: http://127.0.0.1:4000
+    ports:
+      - "127.0.0.1::8080"
+  api:
+    platform: linux/amd64
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    network_mode: service:web
+    depends_on:
+      web:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      HOST: 127.0.0.1
+      NODE_ENV: production
+      CLOUD_DEPLOYMENT: "true"
+      SEED_DEMO_DATA: "false"
+      DEMO_SANDBOX_MODE: "false"
+      PAYMENT_PROVIDER: mock
+      DATABASE_URL: ${DATABASE_URL:?Run npm run test:containers}
+      REDIS_URL: redis://redis:6379
+      IDENTITY_PEPPER: ${IDENTITY_PEPPER:?Run npm run test:containers}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?Run npm run test:containers}
+      EXTERNAL_ISSUER_WEBHOOK_SECRET: ${EXTERNAL_ISSUER_WEBHOOK_SECRET:?Run npm run test:containers}

@@ -242,14 +242,6 @@ export function AccountView({
             >
               {t.openApiSpecBtn}
             </a>
-            <a
-              className="pill-btn white sm"
-              href="https://github.com/ihatestubhub/ihatestubhub"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub
-            </a>
           </div>
         </div>
       </div>

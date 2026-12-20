@@ -1,0 +1,61 @@
+# Common contract for a web process and its private API sidecar.
+variable "name" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,22}[a-z0-9]$", var.name)) && !strcontains(var.name, "--")
+    error_message = "Use 6–24 lowercase letters, digits and single internal hyphens, starting with a letter."
+  }
+}
+
+variable "registry" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]*[.][a-z]+(/[a-z0-9][a-z0-9._-]*)*$", var.registry))
+    error_message = "Use a registry hostname and optional repository path without credentials, protocol or trailing slash."
+  }
+}
+
+variable "release" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$", var.release)) && lower(var.release) != "latest"
+    error_message = "Use an explicit release tag, such as a Git commit ID."
+  }
+}
+
+variable "payment_provider" {
+  type = string
+  validation {
+    condition     = contains(["mock", "stripe"], var.payment_provider)
+    error_message = "These deployments support mock or stripe."
+  }
+}
+
+output "images" {
+  value = { for app in ["api", "web"] : app => "${var.registry}/${app}:${var.release}" }
+}
+
+output "web_env" {
+  value = { API_INTERNAL_URL = "http://127.0.0.1:4000" }
+}
+
+output "api_env" {
+  value = {
+    CLOUD_DEPLOYMENT  = "true"
+    NODE_ENV          = "production"
+    DEMO_SANDBOX_MODE = "false"
+    SEED_DEMO_DATA    = "false"
+    PAYMENT_PROVIDER  = var.payment_provider
+  }
+}
+
+# Generate identifiers only. Secret contents never enter Terraform.
+output "secret_names" {
+  value = {
+    for key in concat([
+      "DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER",
+      "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"
+    ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY"] : []) :
+    key => "${var.name}-${replace(lower(key), "_", "-")}"
+  }
+}

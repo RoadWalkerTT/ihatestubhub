@@ -1,0 +1,21 @@
+# Deny by default, including .git, local credentials, caches and Terraform outputs.
+**
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages/core/package.json
+!packages/core/tsconfig.json
+!packages/core/src/**/*.ts
+!packages/bridge-pretix/package.json
+!apps/api/package.json
+!apps/api/tsconfig.json
+!apps/api/src/**/*.ts
+!apps/web/package.json
+!apps/web/tsconfig.json
+!apps/web/next.config.ts
+!apps/web/src/**/*.ts
+!apps/web/src/**/*.tsx
+!apps/web/src/**/*.css
+**/__tests__/**
+**/*.test.ts
+**/.env*

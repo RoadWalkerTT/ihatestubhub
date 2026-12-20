@@ -27,6 +27,12 @@ export const OPENAPI_SPEC = {
     "/health": {
       get: { summary: "Service health, coordinator mode, and payment provider metadata" }
     },
+    "/ready": {
+      get: {
+        summary: "Check database and configured coordinator",
+        responses: { "200": { description: "Ready" }, "503": { description: "Dependency unavailable" } }
+      }
+    },
     "/openapi.json": {
       get: { summary: "OpenAPI 3.1 machine-readable specification" }
     },

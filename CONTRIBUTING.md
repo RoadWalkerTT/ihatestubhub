@@ -19,7 +19,7 @@ Prerequisites: Node.js 22+ and npm 10+. No Docker daemon is required for local d
 
 Running `npm install` automatically activates the repository's `.githooks/` via `git config core.hooksPath .githooks`:
 - **`pre-commit`:** Scans all staged files for secrets, tokens, forbidden `.env`/key files, and CWE-798 hardcoded secret fallbacks.
-- **`pre-push`:** Scans all tracked files and every unpushed commit diff (`@{u}..HEAD`) for secrets, then runs `npm run typecheck` and `npm test` before any push leaves your machine.
+- **`pre-push`:** Scans tracked and non-ignored untracked files and every unpushed commit diff (`@{u}..HEAD`) for secrets, then runs `npm run typecheck` and `npm test` before any push leaves your machine.
 
 ```bash
 npm install

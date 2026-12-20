@@ -1,7 +1,5 @@
 # ihatestubhub
 
-[![CI](https://github.com/ihatestubhub/ihatestubhub/actions/workflows/ci.yml/badge.svg)](https://github.com/ihatestubhub/ihatestubhub/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ihatestubhub/ihatestubhub?style=flat-square&color=f2b705)](https://github.com/ihatestubhub/ihatestubhub/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-0a6847?style=flat-square)](./LICENSE)
 [![Security: Pre-Push & CI Scan](https://img.shields.io/badge/Secret_Scan-Pre--Push_%2B_CI-141311?style=flat-square)](./SECURITY.md)
 
@@ -71,6 +69,8 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 
 ## System Architecture
 
+The diagram below shows how the ticketing modules interact. The [cloud deployment diagram](./docs/MULTICLOUD.md#deployment-architecture) shows how Google Cloud, AWS and Azure route requests to the web and API containers.
+
 ```mermaid
 flowchart LR
     Fan["Verified Fan (Web / PWA)"] --> API["Modular Monolith API (Hono)"]
@@ -137,13 +137,18 @@ In a second terminal, start the Web portal on `http://localhost:3000`:
 npm run dev:web
 ```
 
-### Docker Compose & Cloud One-Click Deploy
+### Docker Compose and cloud deployments
+
+See the [Google Cloud, AWS and Azure guide](./docs/MULTICLOUD.md) for Terraform and local tests.
+
+For local Compose, generate a database password once in the ignored `.env` file. If you already have a PostgreSQL volume, set its existing password in that file before starting.
 
 ```bash
+(umask 077; grep -q '^POSTGRES_PASSWORD=.' .env 2>/dev/null || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env)
 docker compose up --build
 ```
 
-Production cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` / `fly.web.toml`, Railway `railway.json`) and same-origin runtime proxy details are documented in [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` / `fly.web.toml`, Railway `railway.json`) and same-origin runtime proxy details are documented in [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
 
 ---
 

@@ -938,31 +938,41 @@ export class ExchangeService {
    */
   async processDueSettlements(now = new Date()) {
     const due = await this.db
-      .select()
+      .select({ id: pendingSettlements.id })
       .from(pendingSettlements)
       .where(and(eq(pendingSettlements.status, "HELD"), lte(pendingSettlements.releaseAt, now)));
 
     let releasedCount = 0;
-    for (const item of due) {
-      let settlementRefId: string;
-      if (item.settlementRoute === "NATIVE_REFUND") {
-        const refund = await this.paymentAdapter.refundOriginalCharge({
-          originalPaymentIntentId: item.originalPaymentIntentId,
-          amountCents: item.amountCents,
-          idempotencyKey: `deferred-refund:${item.id}`
-        });
-        settlementRefId = refund.refundId;
-      } else {
-        const payout = await this.paymentAdapter.issueFallbackPayout({
-          identityId: item.sellerIdentityId,
-          amountCents: item.amountCents,
-          currency: item.currency,
-          reason: "Post-event deferred fallback settlement release"
-        });
-        settlementRefId = payout.payoutId;
-      }
+    for (const candidate of due) {
+      // Old and new revisions may both run maintenance during a rolling deployment.
+      const released = await this.db.transaction(async (tx) => {
+        const [item] = await tx.select().from(pendingSettlements)
+          .where(and(
+            eq(pendingSettlements.id, candidate.id),
+            eq(pendingSettlements.status, "HELD"),
+            lte(pendingSettlements.releaseAt, now)
+          ))
+          .for("update", { skipLocked: true });
+        if (!item) return false;
 
-      await this.db.transaction(async (tx) => {
+        let settlementRefId: string;
+        if (item.settlementRoute === "NATIVE_REFUND") {
+          const refund = await this.paymentAdapter.refundOriginalCharge({
+            originalPaymentIntentId: item.originalPaymentIntentId,
+            amountCents: item.amountCents,
+            idempotencyKey: `deferred-refund:${item.id}`
+          });
+          settlementRefId = refund.refundId;
+        } else {
+          const payout = await this.paymentAdapter.issueFallbackPayout({
+            identityId: item.sellerIdentityId,
+            amountCents: item.amountCents,
+            currency: item.currency,
+            reason: "Post-event deferred fallback settlement release"
+          });
+          settlementRefId = payout.payoutId;
+        }
+
         await tx
           .update(pendingSettlements)
           .set({ status: "RELEASED", settlementRefId })
@@ -995,9 +1005,9 @@ export class ExchangeService {
             amountCents: item.amountCents
           }
         });
+        return true;
       });
-
-      releasedCount++;
+      if (released) releasedCount++;
     }
 
     return { releasedCount };
