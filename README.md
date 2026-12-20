@@ -121,6 +121,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+To check organizer and staff sign-in locally, run `npm run test:signin` after building. It uses OpenSSL, disposable HTTPS services and a simulated inbox. See the [sign-in checks](./docs/ORGANIZER.md#verify-email-sign-in).
+
 Start the interactive demo on `http://localhost:4000` with six sample events.
 
 ```bash
@@ -173,6 +175,8 @@ Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` /
 ---
 
 ## Scan tickets at the venue
+
+Before opening the doors, choose **Test scanner** in **Gate team** or on the staff assignments page. Display the practice QR on a second screen and check the camera or keyboard-style reader. The test cannot admit guests or create queued scans.
 
 Invited employees open [Staff sign-in](http://localhost:3000/staff) on the local demo or `/staff` on their company's HTTPS site. After accepting the invitation, they select a gate, tap **Start Camera**, scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for the signed receipt showing the gate and seat.
 

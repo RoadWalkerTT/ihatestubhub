@@ -1,5 +1,7 @@
 // Reuse the canvas and decoder for the lifetime of a scanner session.
-export async function createPassReader(video: HTMLVideoElement) {
+export async function createPassReader(video: HTMLVideoElement, mode: "pass" | "check" = "pass") {
+  // Practice mode compares the decoded value to a fixed, non-ticket sample.
+  const accept = (value: string) => mode === "check" || value.startsWith("FP1.");
   const Detector = (window as typeof window & {
     BarcodeDetector?: new (opts: { formats: string[] }) => {
       detect: (video: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
@@ -10,7 +12,7 @@ export async function createPassReader(video: HTMLVideoElement) {
       const detector = new Detector({ formats: ["qr_code"] });
       return async () => {
         const codes = await detector.detect(video);
-        return codes.find((code) => code.rawValue.startsWith("FP1."))?.rawValue;
+        return codes.find((code) => accept(code.rawValue))?.rawValue;
       };
     } catch {
       // Some native implementations do not support QR codes.
@@ -31,6 +33,6 @@ export async function createPassReader(video: HTMLVideoElement) {
     ctx.drawImage(video, 0, 0, width, height);
     const frame = ctx.getImageData(0, 0, width, height);
     const code = decode(frame.data, width, height, { inversionAttempts: "dontInvert" });
-    return code?.data.startsWith("FP1.") ? code.data : undefined;
+    return code && accept(code.data) ? code.data : undefined;
   };
 }

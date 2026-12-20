@@ -2,6 +2,7 @@ import { useOperations, displayError } from "./language";
 import { useCallback, useEffect, useState } from "react";
 import type { SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord, type IdentityRecord } from "@/lib/api";
+import { DeviceCheck } from "./DeviceCheck";
 import { CreateEvent } from "./CreateEvent";
 import { FairTicketingConsole } from "../FairTicketingConsole";
 
@@ -118,15 +119,18 @@ export function Team({
     <section className="work-team">
       <div className="work-row">
         <h1>{admin ? t.team : t.yourAssignments}</h1>
-        <button
-          disabled={busy}
-          onClick={() => {
-            setError("");
-            void reload().catch((e) => setError(displayError(t, e)));
-          }}
-        >
-          {t.refresh}
-        </button>
+        <div className="work-group">
+          <DeviceCheck />
+          <button
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              void reload().catch((e) => setError(displayError(t, e)));
+            }}
+          >
+            {t.refresh}
+          </button>
+        </div>
       </div>
       {admin && <CreateEvent onCreated={reload} />}
       {admin && (

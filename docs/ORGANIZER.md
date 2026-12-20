@@ -48,4 +48,10 @@ The API posts a JSON object containing `email`, `code` and `expiresAt` to the re
 
 Prefer the built-in web proxy for same-origin sessions and uploaded images. If a browser addresses the API directly, set `WEB_ORIGIN` to the exact trusted web origin on the API. Ensure the reverse proxy preserves the front-end Host header. The site configuration falls back to `SITE_CONFIG_JSON` if the API is unavailable.
 
-The local tests use a simulated mail relay and camera. Rehearse real inbox delivery, expired invitations, duplicate tickets, connection loss, physical scanners and shift closeout before admitting guests.
+## Verify email sign-in
+
+Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies organizer and staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
+
+Before a public rollout, use the intended HTTPS origin with an authorized test inbox for each role. Check delivery time, redeem the code once, confirm the assigned role and sign out. In a staging environment, simulate provider failure and verify that the browser receives no code or provider details. Restore the relay and request a fresh code. Keep addresses, credentials and codes out of logs and issue reports.
+
+Follow the [scanner check](VENUE_SCANNING.md#check-the-scanner-before-a-shift) and outage rehearsal on the physical devices that will be used at the venue.

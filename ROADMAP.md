@@ -24,6 +24,9 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Regression tests for publication, role boundaries, duplicate entry, staff onboarding and offline reconciliation. Local cloud plans support optional private sign-in settings.
 - [x] Organizer and staff workspaces in English, Traditional Chinese, French, German and Japanese. Browser tests cover sign-in, publishing, rollback, invitation acceptance, gate entry and revocation in each language.
 - [x] Local recovery drill with a simulated hour offline, a lost sync reply and a Chromium restart. One confirmed admission survives the retry. Other devices and independent scans still require duplicate review.
+- [x] [Scanner test](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) for organizers and staff with a downloadable practice QR. Browser coverage includes camera decoding, keyboard input, mismatches and camera shutdown.
+- [x] Two offline browser profiles submitted the same ticket concurrently after reconnecting. One admission and one supervisor-reviewed duplicate were recorded.
+- [x] [Local HTTPS sign-in check](docs/ORGANIZER.md#verify-email-sign-in) for organizer and staff roles using a simulated mail relay. CI runs it after building.
 
 ### Remaining before a public v0.7 release
 

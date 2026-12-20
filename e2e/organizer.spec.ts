@@ -1,3 +1,4 @@
+import jsQR from "jsqr";
 import QRCode from "qrcode";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,14 +34,22 @@ async function demoPass(page: Page) {
   return { ticket, pass };
 }
 
-async function invite(page: Page, eventId: string, locale: LocaleKey = "en") {
+async function invite(
+  page: Page,
+  eventId: string,
+  locale: LocaleKey = "en",
+  email = employee,
+  gate = "WEST-02"
+) {
   const t = messagesFor(locale);
   await page.getByRole("button", { name: t.team, exact: true }).click();
-  await page.getByLabel(t.staffEmail).fill(employee);
+  await page.getByLabel(t.staffEmail).fill(email);
   await page.getByRole("combobox", { name: t.event, exact: true }).selectOption(eventId);
-  await page.getByLabel(t.gate, { exact: true }).fill("WEST-02");
+  await page.getByLabel(t.gate, { exact: true }).fill(gate);
   await page.getByRole("button", { name: t.invite, exact: true }).click();
-  await expect(page.getByText(t.pending, { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".work-grant").filter({ hasText: gate }).getByText(t.pending, { exact: true })
+  ).toBeVisible();
 }
 
 async function signIn(page: Page, mode: "organizer" | "staff", email: string, locale: LocaleKey = "en") {
@@ -116,6 +125,7 @@ test("an invited employee accepts one gate, scans on a phone and loses access wh
   try {
     await staff.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
     await signIn(staff, "staff", employee);
+    await expect(staff.getByRole("button", { name: "Test scanner" })).toBeVisible();
     await staff.getByRole("button", { name: "Accept invitation" }).click();
     await staff.getByRole("button", { name: "Open scanner" }).click();
     await expect(staff.getByLabel("Gate ID")).toHaveValue("WEST-02");
@@ -242,6 +252,100 @@ test.describe("workspace translations", () => {
   }
 });
 
+async function simulateReader(page: Page, dataUrl: string) {
+  await page.evaluate(async (qr) => {
+    const img = new Image();
+    img.src = qr;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      configurable: true,
+      value: async () => {
+        const stream = canvas.captureStream(10);
+        Object.defineProperty(window, "readerStream", { configurable: true, value: stream });
+        const timer = window.setInterval(() => {
+          if (stream.active) ctx.drawImage(img, 0, 0);
+          else clearInterval(timer);
+        }, 100);
+        return stream;
+      }
+    });
+  }, dataUrl);
+}
+
+test("device check reads a test QR and keyboard input without submitting a gate scan", async ({ page }) => {
+  await signIn(page, "organizer", admin);
+  await page.getByRole("button", { name: "Gate team" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const gateRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/gate/") || request.url().endsWith("/report"))
+      gateRequests.push(request.method());
+  });
+  const launch = page.getByRole("button", { name: "Test scanner" });
+  await launch.click();
+  const check = page.getByRole("dialog", { name: "Test scanner" });
+  const image = check.getByRole("img", { name: "Test QR code" });
+  await expect(image).toBeVisible();
+  expect(await check.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const qr = await image.getAttribute("src");
+  expect(qr).toMatch(/^data:image\/png;/);
+  await expect(check.getByRole("link", { name: "Download test QR" })).toHaveAttribute("href", qr!);
+
+  // Read the QR actually presented by the UI to emulate a USB reader.
+  const pixels = await image.evaluate(async (element: HTMLImageElement) => {
+    await element.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 320;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(element, 0, 0, 320, 320);
+    return Array.from(ctx.getImageData(0, 0, 320, 320).data);
+  });
+  const sample = jsQR(new Uint8ClampedArray(pixels), 320, 320)!.data;
+  expect(sample).not.toMatch(/^FP1\./);
+  const field = check.getByLabel("Reader input");
+  await field.fill(sample.slice(0, -1));
+  await field.press("Enter");
+  await expect(check.getByRole("alert")).toContainText("Code did not match");
+  await expect(field).toHaveValue("");
+  await field.focus();
+  await page.keyboard.insertText(sample);
+  await field.press("Enter");
+  await expect(check.getByRole("status")).toContainText("Reader input matches");
+  await expect(field).toHaveValue("");
+
+  await page.evaluate(() => Object.defineProperty(window, "BarcodeDetector", { value: undefined }));
+  const start = check.getByRole("button", { name: "Start Camera" });
+  const active = () =>
+    page.evaluate(() => (window as Window & { readerStream?: MediaStream }).readerStream?.active);
+  await simulateReader(page, await QRCode.toDataURL("FP1.not-a-real-pass"));
+  await start.click();
+  await expect(check.getByRole("alert")).toContainText("Code did not match");
+  await expect.poll(active).toBe(false);
+  await simulateReader(page, qr!);
+  await start.click();
+  await expect(check.getByRole("status")).toContainText("Camera read the test code correctly");
+  await expect.poll(active).toBe(false);
+  await check.getByRole("button", { name: "Close test" }).click();
+  await launch.click();
+  await expect(check.getByRole("status")).toHaveCount(0);
+  await expect(field).toHaveValue("");
+  // An unrecognizable frame keeps the camera running until the user closes the dialog.
+  await simulateReader(page, "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=");
+  await start.click();
+  await expect.poll(active).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(check).toHaveCount(0);
+  await expect.poll(active).toBe(false);
+  expect(gateRequests).toEqual([]);
+  expect(
+    await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("fairfirst.gate.")))
+  ).toBe(false);
+});
+
 test("a one-hour outage, lost sync reply and browser restart produce one admission", async ({ page }) => {
   const { ticket, pass } = await demoPass(page);
   await signIn(page, "organizer", admin);
@@ -261,6 +365,7 @@ test("a one-hour outage, lost sync reply and browser restart produce one admissi
     await staff.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
     await staff.clock.install();
     await signIn(staff, "staff", employee);
+    await expect(staff.getByRole("button", { name: "Test scanner" })).toBeVisible();
     await staff.getByRole("button", { name: "Accept invitation" }).click();
     await staff.getByRole("button", { name: "Open scanner" }).click();
     await expect(staff.getByText(/Gate data updated/)).toBeVisible();
@@ -278,28 +383,7 @@ test("a one-hour outage, lost sync reply and browser restart produce one admissi
     await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
     await staff.getByRole("button", { name: "Start Camera" }).click();
     await expect(staff.getByText(LOCALES.en.cameraUnavailable)).toBeVisible();
-    await staff.evaluate(
-      async (qr) => {
-        const img = new Image();
-        img.src = qr;
-        await img.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext("2d")!;
-        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-          value: async () => {
-            const stream = canvas.captureStream(10);
-            const timer = window.setInterval(() => {
-              if (stream.active) ctx.drawImage(img, 0, 0);
-              else clearInterval(timer);
-            }, 100);
-            return stream;
-          }
-        });
-      },
-      await QRCode.toDataURL(pass.token)
-    );
+    await simulateReader(staff, await QRCode.toDataURL(pass.token));
     await staff.getByRole("button", { name: "Start Camera" }).click();
     await expect(staff.locator("textarea")).toHaveValue(/^FP1\./);
     expect((await staff.locator("textarea").inputValue()) === pass.token).toBe(true);
@@ -378,5 +462,77 @@ test("a one-hour outage, lost sync reply and browser restart produce one admissi
   } finally {
     await context.close();
     await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("two disconnected gates reconcile one admission and a supervisor-reviewed duplicate", async ({
+  page,
+  browser
+}) => {
+  const { ticket, pass } = await demoPass(page);
+  await signIn(page, "organizer", admin);
+  const lanes = [
+    { email: employee, gate: "WEST-02" },
+    { email: "east@example.invalid", gate: "EAST-01" }
+  ];
+  for (const lane of lanes) await invite(page, ticket.eventId, "en", lane.email, lane.gate);
+  const attendance = async (): Promise<TelemetryResponse> =>
+    (await page.request.get(api + "/events/" + ticket.eventId + "/telemetry")).json();
+  const before = await attendance();
+  const devices = await Promise.all(
+    lanes.map(() =>
+      browser.newPage({ baseURL: new URL(page.url()).origin, viewport: { width: 390, height: 844 } })
+    )
+  );
+  const sync = (staff: Page) => staff.getByRole("button", { name: /Sync 1 Offline/ });
+  try {
+    await Promise.all(
+      devices.map(async (staff, index) => {
+        await staff.route("https://fonts.**/*", (r) => r.fulfill({ body: "", contentType: "text/css" }));
+        await signIn(staff, "staff", lanes[index]!.email);
+        await staff.getByRole("button", { name: "Accept invitation" }).click();
+        await staff.getByRole("button", { name: "Open scanner" }).click();
+        await expect(staff.getByLabel("Gate ID")).toHaveValue(lanes[index]!.gate);
+        await expect(staff.getByText(/Gate data updated/)).toBeVisible();
+        await staff.context().setOffline(true);
+        await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
+        await staff.locator("textarea").fill(pass.token);
+        await staff.getByRole("button", { name: /Offline Verify/ }).click();
+        await staff.getByRole("button", { name: "Queue Offline" }).click();
+        await expect(sync(staff)).toBeDisabled();
+      })
+    );
+    expect((await attendance()).metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn);
+
+    const summaries = await Promise.all(
+      devices.map(async (staff) => {
+        await staff.context().setOffline(false);
+        const result = staff.waitForResponse("**/gate/sync-batch");
+        await sync(staff).click();
+        return (await result).json();
+      })
+    );
+    expect(summaries.map((s) => s.results[0].status).sort()).toEqual(["CONFLICT_DUPLICATE", "SYNCED"]);
+    const conflict = summaries.findIndex((s) => s.conflictCount === 1);
+    const pending = devices[conflict]!;
+    await expect(sync(devices[1 - conflict]!)).toHaveCount(0);
+    await expect(pending.getByText(/DUPLICATE_SCAN/)).toBeVisible();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh" }).click();
+      const row = page.locator(".work-report").filter({ hasText: lanes[conflict]!.gate });
+      await expect(row.getByText(/DUPLICATE_SCAN/)).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    await page.getByText("Review conflicts").click();
+    await page.getByRole("button", { name: "Acknowledge rejected scans" }).click();
+    await expect(page.getByText(/Review recorded/)).toBeVisible();
+    await pending.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(sync(pending)).toHaveCount(0);
+    const after = await attendance();
+    expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
+    const audit = after.recentAuditTrail.filter((row) => row.ticketId === ticket.id);
+    expect(audit.filter((row) => row.action === "GATE_OFFLINE_BATCH_SYNCED")).toHaveLength(1);
+    expect(audit.filter((row) => row.action === "OFFLINE_GATE_CROSS_CONFLICT")).toHaveLength(1);
+  } finally {
+    await Promise.all(devices.map((staff) => staff.close()));
   }
 });

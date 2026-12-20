@@ -3,6 +3,68 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  checkDevice: ["Test scanner", "測試掃描器", "Tester le lecteur", "Scanner testen", "スキャナーをテスト"],
+  checkHint: [
+    "Scan the sample on a second screen or a printout. This test runs on this device and never records entry.",
+    "請掃描另一個螢幕或紙張上的測試碼。測試只在此裝置上進行，不會記錄入場。",
+    "Scannez le modèle sur un autre écran ou sur papier. Ce test reste sur cet appareil et n’enregistre aucune entrée.",
+    "Den Testcode auf einem zweiten Bildschirm oder einem Ausdruck scannen. Dieser lokale Test erfasst keinen Einlass.",
+    "別の画面や印刷物に表示したテスト用コードを読み取ってください。この端末でのみテストし、入場は記録しません。"
+  ],
+  sampleCode: ["Test QR code", "測試用 QR 碼", "QR code de test", "Test-QR-Code", "テスト用QRコード"],
+  downloadSample: [
+    "Download test QR",
+    "下載測試碼",
+    "Télécharger le QR code",
+    "Testcode herunterladen",
+    "テスト用QRコードを保存"
+  ],
+  checkCamera: ["Camera", "相機", "Caméra", "Kamera", "カメラ"],
+  checkReader: [
+    "USB or Bluetooth reader",
+    "USB 或藍牙掃描器",
+    "Lecteur USB ou Bluetooth",
+    "USB- oder Bluetooth-Scanner",
+    "USB・Bluetoothリーダー"
+  ],
+  readerHint: [
+    "Select the field, scan in keyboard mode, then press Enter if needed.",
+    "請點選欄位，以鍵盤模式掃描，必要時按 Enter。",
+    "Sélectionnez le champ, scannez en mode clavier et appuyez sur Entrée si nécessaire.",
+    "Feld auswählen, im Tastaturmodus scannen und bei Bedarf die Eingabetaste drücken.",
+    "入力欄を選択してキーボードモードで読み取り、必要に応じてEnterキーを押してください。"
+  ],
+  readerField: ["Reader input", "掃描器輸入欄", "Saisie du lecteur", "Scannereingabe", "リーダー入力欄"],
+  checkInput: ["Check scan", "檢查掃描結果", "Vérifier le code", "Scan prüfen", "読み取りを確認"],
+  cameraMatched: [
+    "Camera read the test code correctly.",
+    "相機已正確讀取測試碼。",
+    "La caméra a bien lu le code de test.",
+    "Die Kamera hat den Testcode richtig gelesen.",
+    "カメラで正しく読み取れました。"
+  ],
+  readerMatched: [
+    "Reader input matches the test code.",
+    "掃描器輸入內容與測試碼相符。",
+    "La saisie correspond au code de test.",
+    "Die Eingabe stimmt mit dem Testcode überein.",
+    "リーダーの入力がテスト用コードと一致しました。"
+  ],
+  checkFailed: [
+    "Code did not match. Use the test QR and check the reader’s keyboard layout.",
+    "內容不符。請使用測試碼並確認掃描器的鍵盤配置。",
+    "Code différent. Utilisez le QR code de test et vérifiez la disposition du clavier du lecteur.",
+    "Code stimmt nicht überein. Testcode verwenden und Tastaturlayout prüfen.",
+    "コードが一致しません。テスト用QRコードとリーダーのキーボード配列を確認してください。"
+  ],
+  cameraHelp: [
+    "Camera unavailable. Check HTTPS and camera permissions, then try again.",
+    "無法使用相機。請確認 HTTPS 連線與相機權限後再試。",
+    "Caméra indisponible. Vérifiez la connexion HTTPS et les autorisations, puis réessayez.",
+    "Kamera nicht verfügbar. HTTPS und Kamerazugriff prüfen und erneut versuchen.",
+    "カメラを使用できません。HTTPS接続とカメラの権限を確認してもう一度お試しください。"
+  ],
+  checkClose: ["Close test", "關閉測試", "Fermer le test", "Test schließen", "テストを閉じる"],
   studio: [
     "Organizer studio",
     "主辦方工作室",

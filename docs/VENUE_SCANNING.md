@@ -4,6 +4,15 @@ One phone or tablet per lane can read a FairPass QR in the web browser. The gues
 
 **For online entry, wait for “Ticket admitted and signed receipt issued” with the correct gate and seat.** Reading a QR or seeing “Verified locally. Entry pending.” does not record admission.
 
+## Check the scanner before a shift
+
+1. Sign in to `/staff` and choose **Test scanner** above the gate assignments. Organizers can open the same test under **Gate team**. Select **Download test QR** and display the image on another screen or print it at a size similar to a guest’s pass.
+2. For a phone or tablet, select **Start Camera**, allow camera access and point the camera at the sample. Look for **Camera read the test code correctly**. Repeat at the actual entrance, including low light and bright reflections. If access fails, check the site’s HTTPS address and browser permissions.
+3. For a USB or Bluetooth reader, enable keyboard mode, select **Reader input** and scan. Use Enter or **Check scan** if the reader does not send Enter. Look for **Reader input matches the test code**. A mismatch can indicate a keyboard layout difference, an extra prefix or a truncated scan.
+4. Choose **Close test**. Confirm the camera indicator disappears. Then open the assigned gate and check its event and gate ID.
+
+The practice QR contains a fixed public sample. The device compares the input locally and discards it. The test never calls the gate API or adds to the offline queue. A successful match confirms that the reader can capture the sample. Use a separate rehearsal ticket to verify event permissions, entry recording and reconciliation. Keep guest data out of the test.
+
 ## Rehearse with sample tickets
 
 1. Follow the [local quickstart](../README.md#quickstart-zero-docker-local-development) with the default theme, mock payments, demo seeding and sandbox mode. Use a disposable in-memory database.
@@ -53,6 +62,8 @@ Use test tickets in a separate rehearsal environment. Check the initial attendan
 2. Restore connectivity. If the browser closed, wait for connectivity before reopening `/staff`. Use the same device, browser profile, site address, employee account, event and gate. Sign in again if needed. Check the queue count before syncing. Private browsing, cleared site data or a different profile can make the queue unavailable.
 3. Select **Sync … Offline Scans**. If the response is lost, retry the existing queue item. New scans saved with an ID can acknowledge the original entry without adding a second admission. A fresh scan of the same ticket remains a duplicate. Keep the device available until the supervisor has checked attendance.
 4. Verify one additional check-in and an empty queue for the test ticket. For a separate test assignment, revoke access while the phone is offline. Reconnect and verify that the scanner closes when the server reports the revocation. Pending scans stay on the device. Secure it and refer any unresolved records to the supervisor.
+
+A separate automated exercise has two disconnected browser profiles queue the same test pass, reconnect and sync concurrently. Only one entry is recorded. The supervisor reviews the other device’s duplicate, and both queues clear. For a rehearsal on real equipment, use a separate test event with no guests and confirm the same result before opening.
 
 The local Chromium test simulates an hour offline and a dropped sync response, then restarts the browser with the same profile. Run `npm run build` and `npm run test:e2e -- e2e/organizer.spec.ts -g one-hour` to repeat it. Loading the app from a cold start requires connectivity.
 

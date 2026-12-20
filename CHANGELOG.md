@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [Organizer studio](docs/ORGANIZER.md) with theme presets, mobile and desktop preview, public JSON import/export, section ordering, navigation, image uploads, private drafts, publication and rollback.
 - Single-tier event creation, email sign-in through an operator-supplied relay, 48-hour invitations, assigned gates and staff revocation.
 - Device reports and supervisor review of rejected offline scans. Optional sign-in secret references for Google Cloud, AWS and Azure.
+- A local scanner test for cameras and keyboard-style readers with a downloadable practice QR. Staff can test devices without recording attendance.
+- Automated checks for production sign-in over local HTTPS and simultaneous offline submissions from two gates.
 - Independent language selection in the organizer and staff workspaces. The assigned scanner shows gate data freshness and offline instructions.
 
 ### Fixed

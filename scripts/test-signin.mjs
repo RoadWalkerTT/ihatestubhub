@@ -1,0 +1,167 @@
+// Run after npm run build. The API and mail receiver both use loopback HTTPS.
+// Use a child process so its trust store and environment cannot affect other tests.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { getRequestListener } from "@hono/node-server";
+import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
+import { DefaultIdentityAdapter } from "../apps/api/dist/adapters/identity.js";
+import { MockPaymentAdapter } from "../apps/api/dist/adapters/payment.js";
+import { createApp } from "../apps/api/dist/app.js";
+import { createDatabase } from "../apps/api/dist/db/client.js";
+import { authChallenges } from "../apps/api/dist/db/schema.js";
+import { provisionOperator } from "../apps/api/dist/services/staff.service.js";
+
+if (process.argv[2] === "--worker") {
+  await exerciseSignIn(process.argv[3]);
+} else {
+  const dir = mkdtempSync(join(tmpdir(), "ticketing-signin-"));
+  const cert = join(dir, "cert.pem");
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=localhost",
+        "-addext",
+        "subjectAltName=IP:127.0.0.1",
+        "-keyout",
+        join(dir, "key.pem"),
+        "-out",
+        cert
+      ],
+      { stdio: "pipe" }
+    );
+    execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", dir], {
+      stdio: "inherit",
+      timeout: 45000,
+      env: { NODE_ENV: "production", NODE_EXTRA_CA_CERTS: cert }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function exerciseSignIn(dir) {
+  const tls = { key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) };
+  const servers = [];
+  async function listen(handler) {
+    const server = createServer(tls, handler);
+    servers.push(server);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    return "https://127.0.0.1:" + server.address().port;
+  }
+  const handle = await createDatabase();
+  try {
+    const email = randomUUID() + "@example.invalid";
+    const secret = randomUUID();
+    let status = 202;
+    let calls = 0;
+    let message;
+    const relay = await listen(async (request, response) => {
+      calls++;
+      if (
+        request.url !== "/deliver" ||
+        request.method !== "POST" ||
+        request.headers.authorization !== "Bearer " + secret ||
+        request.headers["content-type"] !== "application/json"
+      ) {
+        response.writeHead(403).end();
+        return;
+      }
+      let body = "";
+      for await (const part of request) body += part;
+      message = JSON.parse(body);
+      if (status === 307) response.setHeader("location", "/redirect-target");
+      response.writeHead(status).end("private relay detail");
+    });
+    process.env.OTP_DELIVERY_URL = relay + "/deliver";
+    process.env.OTP_DELIVERY_TOKEN = secret;
+    const { app } = createApp({
+      db: handle.db,
+      paymentAdapter: new MockPaymentAdapter(),
+      identityAdapter: new DefaultIdentityAdapter(randomUUID()),
+      webhookSecret: randomUUID(),
+      demoSandboxMode: false,
+      deliverCode: deliveryFromEnvironment()
+    });
+    const origin = await listen(getRequestListener(app.fetch));
+    const post = (path, data, source = origin) =>
+      fetch(origin + "/api/auth/otp/" + path, {
+        method: "POST",
+        headers: { origin: source, "content-type": "application/json" },
+        body: JSON.stringify(data),
+        redirect: "error"
+      });
+    assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
+    assert.equal(calls, 0);
+    for (const role of ["ORGANIZER_ADMIN", "GATE_STAFF"]) {
+      const address = role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid";
+      await provisionOperator(handle.db, address, role);
+      const before = calls;
+      const response = await post("request", { email: address });
+      assert.equal(response.status, 201);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const challenge = await response.json();
+      assert.deepEqual(Object.keys(challenge).sort(), ["challengeId", "expiresAt"]);
+      assert.equal(calls, before + 1);
+      assert.ok(message?.email === address && /^\d{6}$/.test(message.code));
+      assert.ok(message.expiresAt === challenge.expiresAt && Date.parse(message.expiresAt) > Date.now());
+      const credentials = { challengeId: challenge.challengeId, code: message.code };
+      const verified = await post("verify", credentials);
+      assert.equal(verified.status, 200);
+      const cookie = verified.headers.get("set-cookie");
+      assert.ok(cookie?.includes("HttpOnly") && cookie.includes("Secure") && cookie.includes("SameSite=Lax"));
+      const headers = { cookie: cookie.split(";")[0] };
+      const session = async () => (await fetch(origin + "/api/auth/session", { headers })).json();
+      assert.equal((await session()).identity.role, role);
+      assert.equal((await post("verify", credentials)).status, 400);
+      const logout = await fetch(origin + "/api/auth/logout", {
+        method: "POST",
+        headers: { ...headers, origin }
+      });
+      assert.equal(logout.status, 200);
+      assert.ok((await session()).identity === null);
+    }
+
+    const challengeCount = async () =>
+      (await handle.db.select({ id: authChallenges.id }).from(authChallenges)).length;
+    const count = await challengeCount();
+    for (const failure of [503, 307]) {
+      status = failure;
+      const before = calls;
+      const response = await post("request", { email });
+      assert.equal(response.status, 400);
+      assert.equal(calls, before + 1);
+      const body = await response.json();
+      assert.ok(
+        Object.keys(body).length === 1 &&
+          body.error === "Sign-in code delivery is unavailable. Contact the organizer."
+      );
+      assert.equal(await challengeCount(), count);
+    }
+    console.log(
+      "Local HTTPS sign-in passed for organizer and staff. Replay, logout, relay failure and redirect checks passed."
+    );
+  } finally {
+    for (const server of servers) {
+      server.close();
+      server.closeAllConnections();
+    }
+    await handle.close();
+  }
+}
