@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { getSiteConfig, themeStyles } from "@/lib/site";
+import { getSiteConfig } from "@/lib/site";
+import { themeStyles } from "@/lib/theme";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";

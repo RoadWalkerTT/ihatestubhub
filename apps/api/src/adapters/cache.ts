@@ -76,7 +76,10 @@ return {1, limit - count - 1}
 export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddlewareProvider {
   private readonly redis: Redis;
 
-  constructor(redisUrl: string) {
+  private readonly prefix: string;
+
+  constructor(redisUrl: string, company?: string) {
+    this.prefix = company ? `fth:company:${company}` : "fth";
     this.redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
   }
 
@@ -87,7 +90,7 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
   }
 
   async withLock<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
-    const lockKey = `fth:lock:${key}`;
+    const lockKey = `${this.prefix}:lock:${key}`;
     const token = crypto.randomBytes(16).toString("hex");
     const deadline = Date.now() + Math.min(ttlMs, 5000);
 
@@ -112,7 +115,7 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
         c.req.header("x-real-ip") ??
         "local";
-      const redisKey = `fth:rl:${rule.keyPrefix}:${clientKey}`;
+      const redisKey = `${this.prefix}:rl:${rule.keyPrefix}:${clientKey}`;
       const member = `${Date.now()}:${crypto.randomBytes(4).toString("hex")}`;
       const result = (await this.redis.eval(
         SLIDING_WINDOW_LUA,
@@ -140,7 +143,7 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
   }
 }
 
-export function createCoordinator(redisUrl?: string): {
+export function createCoordinator(redisUrl?: string, company?: string): {
   driver: "redis" | "memory";
   ping: () => Promise<void>;
   lock: DistributedLock;
@@ -148,7 +151,7 @@ export function createCoordinator(redisUrl?: string): {
   close: () => Promise<void>;
 } {
   if (redisUrl) {
-    const coord = new RedisClusterCoordinator(redisUrl);
+    const coord = new RedisClusterCoordinator(redisUrl, company);
     return {
       driver: "redis",
       ping: () => coord.ping(),

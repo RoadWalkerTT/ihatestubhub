@@ -132,7 +132,7 @@ export function Team({
           </button>
         </div>
       </div>
-      {admin && <CreateEvent onCreated={reload} />}
+      {admin && <CreateEvent initialCurrency={config.site.currency} onCreated={reload} />}
       {admin && (
         <form
           className="work-card"

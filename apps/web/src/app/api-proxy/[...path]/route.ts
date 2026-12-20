@@ -1,23 +1,42 @@
-import { resolveUpstreamBase } from "@/lib/upstream";
+import { sessionCookieName } from "@ihatestubhub/core";
+import { resolveTarget } from "@/lib/upstream";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 async function forward(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  const upstreamBase = resolveUpstreamBase();
-  const targetUrl = `${upstreamBase}/${path.join("/")}${req.nextUrl.search}`;
+  const target = resolveTarget(req.headers.get("host"));
+  if (!target) return new Response(null, { status: 421 });
+  // Each segment is already decoded by Next. Keep it within the configured
+  // company's path even when a client supplies encoded separators.
+  if (
+    path.some((part) => !part || part === "." || part === ".." || /[/\\]/.test(part)) ||
+    path[0] === "companies"
+  )
+    return new Response(null, { status: 400 });
+  const targetUrl = `${target.base}/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
 
   const headers = new Headers();
   for (const key of ["authorization", "cookie", "content-type", "x-forwarded-for", "stripe-signature"]) {
+    if (key === "cookie" && target.company) {
+      const name = sessionCookieName(target.company);
+      const cookie = req.cookies.get(name);
+      if (cookie) headers.set("cookie", name + "=" + encodeURIComponent(cookie.value));
+      continue;
+    }
     const val = req.headers.get(key);
     if (val) headers.set(key, val);
   }
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const origin = req.headers.get("origin");
-  if (hasBody && origin && (req.headers.get("sec-fetch-site") === "cross-site" ||
-    URL.parse(origin)?.host !== req.headers.get("host"))) {
+  if (
+    hasBody &&
+    origin &&
+    (req.headers.get("sec-fetch-site") === "cross-site" ||
+      URL.parse(origin)?.host !== req.headers.get("host"))
+  ) {
     return Response.json({ error: "Disallowed request origin." }, { status: 403 });
   }
   const body = hasBody ? await req.arrayBuffer() : undefined;
@@ -43,7 +62,8 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
   const outHeaders = new Headers();
   outHeaders.set("cache-control", "no-store");
   outHeaders.set("x-content-type-options", "nosniff");
-  if (path.join("/").startsWith("api/site/images/")) outHeaders.set("content-security-policy", "default-src 'none'; sandbox");
+  if (path.join("/").startsWith("api/site/images/"))
+    outHeaders.set("content-security-policy", "default-src 'none'; sandbox");
   const contentType = upstreamRes.headers.get("content-type");
   if (contentType) outHeaders.set("content-type", contentType);
   const rateRemain = upstreamRes.headers.get("x-ratelimit-remaining");

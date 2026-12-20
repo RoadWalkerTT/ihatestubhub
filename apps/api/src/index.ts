@@ -1,6 +1,6 @@
 import { deliveryFromEnvironment } from "./adapters/code-delivery.js";
 import { provisionOperator } from "./services/staff.service.js";
-import { parseSiteConfig } from "@ihatestubhub/core";
+import { companyId, parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { AdyenPaymentAdapter } from "./adapters/adyen.js";
@@ -39,7 +39,8 @@ function createPaymentAdapter(): PaymentAdapter {
 }
 
 async function main() {
-  const { site } = parseSiteConfig(process.env.SITE_CONFIG_JSON);
+  const siteDefaults = parseSiteConfig(process.env.SITE_CONFIG_JSON);
+  const company = companyId(process.env.COMPANY_ID);
   const port = Number(process.env.PORT ?? 4000);
   const databaseUrl = process.env.DATABASE_URL;
   const pgliteDataDir = process.env.PGLITE_DATA_DIR;
@@ -55,6 +56,7 @@ async function main() {
   }
   const dbHandle = await createDatabase({
     sandbox: demoSandboxMode,
+    companyId: company,
     databaseUrl,
     pgliteDataDir: databaseUrl ? undefined : pgliteDataDir
   });
@@ -62,14 +64,15 @@ async function main() {
   if (!demoSandboxMode && process.env.ORGANIZER_EMAIL?.trim()) {
     await provisionOperator(dbHandle.db, process.env.ORGANIZER_EMAIL, "ORGANIZER_ADMIN");
   }
-  const coordinator = createCoordinator(process.env.REDIS_URL || undefined);
+  const coordinator = createCoordinator(process.env.REDIS_URL || undefined, company);
   const paymentAdapter = createPaymentAdapter();
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 
   const { app, services } = createApp({
     db: dbHandle.db,
-    defaultCurrency: site.currency,
+    defaultCurrency: siteDefaults.site.currency,
+    siteDefaults,
     deliverCode: demoSandboxMode ? undefined : deliveryFromEnvironment(),
     paymentAdapter,
     identityAdapter,

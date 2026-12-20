@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- [Multi-company preview](docs/COMPANIES.md) with an exact hostname registry, separate APIs and databases, company-specific sessions and Redis keys. Run `npm run demo:companies` for a disposable local installation.
+- The event editor starts with the company’s published currency and follows site rollback.
 - [Organizer studio](docs/ORGANIZER.md) with theme presets, mobile and desktop preview, public JSON import/export, section ordering, navigation, image uploads, private drafts, publication and rollback.
 - Single-tier event creation, email sign-in through an operator-supplied relay, 48-hour invitations, assigned gates and staff revocation.
 - Device reports and supervisor review of rejected offline scans. Optional sign-in secret references for Google Cloud, AWS and Azure.

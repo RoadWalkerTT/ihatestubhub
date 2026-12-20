@@ -2,7 +2,7 @@ import type { Hono, Context } from "hono";
 import { z } from "zod";
 import { and, eq, isNull, isNotNull, desc } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { SiteConfigSchema } from "@ihatestubhub/core";
+import { SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
 import type { AppDb } from "./db/client.js";
 import { gateAssignments, gateReports, siteImages, siteState, ticketAuditEvents } from "./db/schema.js";
 import {
@@ -43,10 +43,11 @@ function imageType(bytes: Buffer) {
 export function organizerRoutes(
   app: Hono,
   db: AppDb,
-  requireRole: (c: Context, roles: ("GATE_STAFF" | "ORGANIZER_ADMIN")[]) => Promise<{ id: string }>
+  requireRole: (c: Context, roles: ("GATE_STAFF" | "ORGANIZER_ADMIN")[]) => Promise<{ id: string }>,
+  defaults?: SiteConfig
 ) {
   const admin = (c: Context) => requireRole(c, ["ORGANIZER_ADMIN"]);
-  app.get("/api/site", async (c) => c.json({ published: await publishedConfig(db) }));
+  app.get("/api/site", async (c) => c.json({ published: await publishedConfig(db), defaults }));
 
   app.get("/api/organizer/site", async (c) => {
     await admin(c);

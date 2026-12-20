@@ -14,13 +14,14 @@ type Mode = "organizer" | "staff";
 export function Portal({
   mode,
   defaults,
-  initialLocale
+  initialConfig
 }: {
   mode: Mode;
   defaults: SiteConfig;
-  initialLocale: LocaleKey;
+  initialConfig: SiteConfig;
 }) {
-  const [locale, setLocale] = useState(initialLocale);
+  const [config, setConfig] = useState(initialConfig);
+  const [locale, setLocale] = useState(initialConfig.site.locale);
   const t = useMemo(() => messagesFor(locale), [locale]);
   const admin = mode === "organizer";
   const [identity, setIdentity] = useState<IdentityRecord | null>();
@@ -235,10 +236,10 @@ export function Portal({
           <>
             {admin && (
               <div hidden={tab !== "site"}>
-                <SiteEditor defaults={defaults} visible={tab === "site"} />
+                <SiteEditor defaults={defaults} visible={tab === "site"} onPublished={setConfig} />
               </div>
             )}
-            {openedTeam && tab === "team" && <Team admin={admin} identity={identity} config={defaults} />}
+            {openedTeam && tab === "team" && <Team admin={admin} identity={identity} config={config} />}
           </>
         )}
       </div>

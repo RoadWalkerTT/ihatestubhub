@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "test": "npm run security:test && npm run test --workspace=@ihatestubhub/core && npm run test --workspace=@ihatestubhub/bridge-pretix && npm run test --workspace=@ihatestubhub/api",
     "typecheck": "npm run typecheck --workspace=@ihatestubhub/core && npm run typecheck --workspace=@ihatestubhub/bridge-pretix && npm run typecheck --workspace=@ihatestubhub/api && npm run typecheck --workspace=@ihatestubhub/web",
+    "demo:companies": "node scripts/demo-companies.mjs",
     "dev:api": "npm run dev --workspace=@ihatestubhub/api",
     "dev:web": "npm run dev --workspace=@ihatestubhub/web"
   },

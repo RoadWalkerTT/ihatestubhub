@@ -2,7 +2,9 @@
 
 For Google Cloud Run, AWS ECS Fargate and Azure Container Apps, see the [deployment architecture diagram](MULTICLOUD.md#deployment-architecture) and [local verification steps](MULTICLOUD.md#local-verification).
 
-For an organizer-branded website, set `SITE_CONFIG_JSON` on both services and follow the [customization guide](CUSTOMIZATION.md). This setting is public. Keep all credentials separate.
+For multiple companies on one web service, follow the [company routing guide](COMPANIES.md). The standalone instructions below apply when both company settings are empty.
+
+For a standalone organizer-branded website, set `SITE_CONFIG_JSON` on both services and follow the [customization guide](CUSTOMIZATION.md). This setting is public. Keep all credentials separate.
 
 `ihatestubhub` ships with a **runtime same-origin API proxy** (`/api-proxy/[...path]`) inside `@ihatestubhub/web`. That means:
 

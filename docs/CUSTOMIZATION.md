@@ -1,6 +1,6 @@
 # Customize the ticket website
 
-Each deployment has one website. Operators can change the branding and available screens by restarting the web and API processes with the same `SITE_CONFIG_JSON` value. The same build works for different venues. Leaving the value empty or using `{}` restores the original site.
+A standalone deployment has one website. With [company routing](COMPANIES.md), each API supplies its own public defaults and published website. Standalone operators can change the branding and available screens by restarting the web and API processes with the same `SITE_CONFIG_JSON` value. The same build works for different venues. Leaving the value empty or using `{}` restores the original site.
 
 **Everything in this JSON is public.** Visitors can read it, and cloud deployment plans can contain it. Keep credentials, signed URLs, private contact details and personal identifiers out of the file. The application accepts only the fields below. It treats custom copy as text.
 

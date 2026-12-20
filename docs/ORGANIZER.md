@@ -1,6 +1,6 @@
 # Organizer studio and staff access
 
-This guide covers the v0.7 work in progress. One deployment hosts one organization. Organizer accounts manage all events in that deployment. Staff access is assigned by event and gate.
+The organizer studio works on standalone deployments and [shared web installations](COMPANIES.md). Organizer accounts manage all events for their company. Staff access is assigned by event and gate.
 
 ## Try the local demo
 

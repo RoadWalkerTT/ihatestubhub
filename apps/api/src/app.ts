@@ -7,8 +7,8 @@ import { organizerRoutes, publishedConfig } from "./organizer.js";
 import { assignedGates } from "./services/staff.service.js";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
-import { isSandboxDatabase, type AppDb } from "./db/client.js";
+import { companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
+import { databaseCompany, isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
@@ -28,6 +28,7 @@ import { resetDemoSandbox } from "./seed.js";
 export interface AppDependencies {
   db: AppDb;
   defaultCurrency?: SupportedCurrency;
+  siteDefaults?: SiteConfig;
   paymentAdapter: PaymentAdapter;
   identityAdapter: IdentityVerificationAdapter;
   externalIssuerAdapter?: ExternalIssuerAdapter;
@@ -51,6 +52,8 @@ class HttpError extends Error {
 }
 
 export function createApp(deps: AppDependencies) {
+  const company = databaseCompany(deps.db);
+  const sessionCookie = sessionCookieName(company);
   const ticketing = new TicketingService(deps.db, deps.paymentAdapter, deps.identityAdapter);
   const exchange = new ExchangeService(
     deps.db,
@@ -103,7 +106,7 @@ export function createApp(deps: AppDependencies) {
     if (authHeader?.toLowerCase().startsWith("bearer ")) {
       return authHeader.slice(7).trim();
     }
-    return getCookie(c, "fth_session") ?? null;
+    return getCookie(c, sessionCookie) ?? null;
   }
 
   async function requireAuth(c: Context) {
@@ -129,7 +132,7 @@ export function createApp(deps: AppDependencies) {
     return identity;
   }
 
-  organizerRoutes(app, deps.db, requireRole);
+  organizerRoutes(app, deps.db, requireRole, company ? deps.siteDefaults : undefined);
 
   async function checkScope(staff: { id: string; role: string; email: string }, eventId: string, gates: string[]) {
     if (staff.role === "ORGANIZER_ADMIN" || (demoSandboxMode && staff.email === "gate@grayson.example")) return false;
@@ -194,7 +197,7 @@ export function createApp(deps: AppDependencies) {
       throw new HttpError(404, "Demo sandbox reset is disabled outside DEMO_SANDBOX_MODE.");
     }
     await resetDemoSandbox(deps.db, deps.paymentAdapter, deps.identityAdapter);
-    deleteCookie(c, "fth_session", { path: "/" });
+    deleteCookie(c, sessionCookie, { path: "/" });
     const seededEvents = await ticketing.listEvents();
     return c.json({
       reset: true,
@@ -226,7 +229,7 @@ export function createApp(deps: AppDependencies) {
   }
 
   function setSessionCookie(c: Context, sessionToken: string) {
-    setCookie(c, "fth_session", sessionToken, {
+    setCookie(c, sessionCookie, sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "Lax",
@@ -298,7 +301,7 @@ export function createApp(deps: AppDependencies) {
   app.post("/api/auth/logout", async (c) => {
     const token = extractToken(c);
     if (token) await auth.revokeSession(token);
-    deleteCookie(c, "fth_session", { path: "/" });
+    deleteCookie(c, sessionCookie, { path: "/" });
     return c.json({ loggedOut: true });
   });
 
@@ -605,7 +608,7 @@ export function createApp(deps: AppDependencies) {
   app.post("/api/privacy/gdpr-erase", async (c) => {
     const actor = await requireAuth(c);
     const result = await privacy.eraseIdentityGdpr({ identityId: actor.id });
-    deleteCookie(c, "fth_session", { path: "/" });
+    deleteCookie(c, sessionCookie, { path: "/" });
     return c.json(result);
   });
 
@@ -616,5 +619,13 @@ export function createApp(deps: AppDependencies) {
     return c.json(telemetry);
   });
 
-  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks } };
+  // Scope every business route (including webhooks) to the database identity.
+  // A mismatched gateway route never reaches the other company's handlers.
+  const services = { ticketing, exchange, gate, privacy, analytics, auth, webhooks };
+  if (!company) return { app, services };
+  const scoped = new Hono();
+  scoped.get("/health", () => app.request("/health"));
+  scoped.get("/ready", () => app.request("/ready"));
+  scoped.route(companyPath(company), app);
+  return { app: scoped, services };
 }

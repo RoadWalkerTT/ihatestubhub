@@ -114,6 +114,43 @@ try {
   }
   console.log("Web proxy, private venue operations, unseeded PostgreSQL and Redis passed.");
 
+  // Two companies may share a PostgreSQL server, but never a database.
+  // All databases in this compose project are disposable.
+  compose("exec", "-T", "postgres", "createdb", "-U", "postgres", "company_test");
+  compose("exec", "-T", "api", "node", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { createDatabase } from "./apps/api/dist/db/client.js";
+    import { createCoordinator } from "./apps/api/dist/adapters/cache.js";
+    import { Hono } from "hono";
+    const database = new URL(process.env.DATABASE_URL);
+    database.pathname = "/company_test";
+    const open = companyId => createDatabase({databaseUrl:database.href,companyId});
+    await (await open("north")).close();
+    await assert.rejects(open("south"), /does not match/);
+    await assert.rejects(open(), /does not match/);
+    await (await open("north")).close();
+    const north = createCoordinator(process.env.REDIS_URL,"north");
+    const south = createCoordinator(process.env.REDIS_URL,"south");
+    try {
+      await north.lock.withLock("checkout", 5000, async () => {
+        await south.lock.withLock("checkout", 1000, async () => true);
+      });
+      function server(coord) {
+        const app = new Hono();
+        app.use("*", coord.rateLimiter.middleware({keyPrefix:"signin", windowMs:60000, maxRequests:1}));
+        app.get("/", c => c.text("ok"));
+        return app;
+      }
+      const a = server(north);
+      assert.equal((await a.request("/")).status,200);
+      assert.equal((await a.request("/")).status,429);
+      assert.equal((await server(south).request("/")).status,200);
+    } finally {
+      await Promise.all([north.close(),south.close()]);
+    }
+  `);
+  console.log("Company database binding and Redis lock and rate limit isolation passed.");
+
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);
     await waitForReadiness(503);

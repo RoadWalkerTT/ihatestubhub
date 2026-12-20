@@ -10,7 +10,7 @@ const example = JSON.parse(readFileSync("site.example.json", "utf8"));
 function webServer(port: number, config: object = {}, upstream = api) {
   return {
     command: `node node_modules/next/dist/bin/next start apps/web -H ${host} -p ${port}`,
-    env: { API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
+    env: { COMPANY_ROUTES_JSON:"", API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
     url: `http://${host}:${port}`,
     reuseExistingServer: false
   };
@@ -20,7 +20,7 @@ function sandbox(port: number) {
   return {
     command: "node apps/api/dist/index.js",
     env: {
-      HOST: host, PORT: String(port), NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
+      HOST: host, PORT: String(port), COMPANY_ID:"", NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
       SEED_DEMO_DATA: "true", DEMO_SANDBOX_MODE: "true",
       SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
     },
@@ -36,6 +36,11 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: web, viewport: { width: 1366, height: 900 } },
   webServer: [
+    {
+      command: "node scripts/demo-companies.mjs 3424",
+      url: "http://127.0.0.1:3424/api-proxy/ready",
+      reuseExistingServer: false
+    },
     sandbox(4417),
     sandbox(4422),
     // Run translated sign-in flows against an independent rate-limit bucket.

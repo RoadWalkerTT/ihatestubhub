@@ -5,7 +5,7 @@ import type { SiteConfig } from "@ihatestubhub/core";
 import { SiteContext, SiteFooter } from "../Site";
 import { HomeView } from "../HomeView";
 import { AppShellNav } from "../AppShellNav";
-import { themeStyles } from "@/lib/site";
+import { themeStyles } from "@/lib/theme";
 import type { EventRecord } from "@/lib/api";
 import { marketEvents } from "@/lib/catalog";
 import { LOCALES } from "@/lib/i18n";

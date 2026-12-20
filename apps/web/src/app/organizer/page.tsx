@@ -5,10 +5,6 @@ export const metadata = { title: "Organizer studio", robots: { index: false, fol
 
 export default async function Page() {
   return (
-    <Portal
-      mode="organizer"
-      initialLocale={(await getSiteConfig()).site.locale}
-      defaults={getDeploymentConfig()}
-    />
+    <Portal mode="organizer" initialConfig={await getSiteConfig()} defaults={await getDeploymentConfig()} />
   );
 }

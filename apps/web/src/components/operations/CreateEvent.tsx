@@ -3,12 +3,18 @@ import { useState } from "react";
 import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import { request } from "@/lib/api";
 
-export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
+export function CreateEvent({
+  onCreated,
+  initialCurrency
+}: {
+  onCreated: () => Promise<void>;
+  initialCurrency: string;
+}) {
   const { locale, t } = useOperations();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState(initialCurrency);
   const decimals = getCurrencySpec(currency).decimals;
 
   async function submit(form: HTMLFormElement) {

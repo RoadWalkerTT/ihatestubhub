@@ -14,7 +14,15 @@ interface State {
 }
 const endpoint = "/api/organizer/site";
 
-export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visible: boolean }) {
+export function SiteEditor({
+  defaults,
+  visible,
+  onPublished
+}: {
+  defaults: SiteConfig;
+  visible: boolean;
+  onPublished: (config: SiteConfig) => void;
+}) {
   const { t } = useOperations();
   const [state, setState] = useState<State>();
   const [events, setEvents] = useState<EventRecord[]>([]);
@@ -49,6 +57,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
         if (!active) return;
         setEvents(items.events);
         setState(result);
+        onPublished(result.published ?? defaults);
         setHistory([result.draft ?? result.published ?? defaults]);
       })
       .catch(() => {
@@ -57,7 +66,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
     return () => {
       active = false;
     };
-  }, [defaults]);
+  }, [defaults, onPublished]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -99,6 +108,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
       })
     });
     setState(next);
+    onPublished(next.published ?? defaults);
     setHistory([next.draft ?? next.published ?? defaults]);
     setIndex(0);
     setMessage(action === "save" ? t.saved : action === "publish" ? t.published : t.restored);

@@ -1,4 +1,9 @@
 export const SCHEMA_DDL = `
+CREATE TABLE IF NOT EXISTS installation_scope (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  company_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS identities (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,

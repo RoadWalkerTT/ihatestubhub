@@ -143,9 +143,13 @@ npm run dev:web
 
 Open [Organizer studio](http://localhost:3000/organizer) after starting the sandbox. Choose **Use demo organizer**, request a test code and sign in. Customize the website, preview it on desktop or mobile, save a private draft, publish and roll back. Open **Gate team** to create an event and invite employees. The organizer and staff language selector works independently of the customer site and supports English, Traditional Chinese, French, German and Japanese. See the [organizer guide](./docs/ORGANIZER.md) for production sign-in and upgrade instructions.
 
+### Multiple companies · v0.8 preview
+
+Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md).
+
 ### Customize the website
 
-Use one public JSON configuration per deployment to set the site name, logo, colors, typography, homepage, event artwork, navigation, footer, language, currency and visible screens. Start with the [example](./site.example.json) and follow the [customization guide](./docs/CUSTOMIZATION.md).
+Use one public JSON configuration per company to set the site name, logo, colors, typography, homepage, event artwork, navigation, footer, language, currency and visible screens. Start with the [example](./site.example.json) and follow the [customization guide](./docs/CUSTOMIZATION.md).
 
 ```sh
 cp site.example.json site.local.json
@@ -189,7 +193,7 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
 | **v0.7.0 · In development** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions, offline retry recovery and conflict review |
-| v0.8.0 | Isolated company workspaces, teams, custom domains and payments |
+| **v0.8.0 · In development** | Hostname routing, separate company APIs and databases, with team roles and platform administration planned |
 | v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |
 | v1.1.0+ | Native wallets, NFC readers and Helm deployment |

@@ -1,6 +1,6 @@
 # Product roadmap
 
-The v0.7 preview focuses on organizer self-service. The next checks are live email delivery and a rehearsal on real gate equipment. Milestones describe the intended order. They have no committed delivery dates.
+Organizer self-service awaits live email and equipment checks. The v0.8 preview adds a shared web service for independently managed companies. Milestones describe the intended order. They have no committed delivery dates.
 
 ## Available in v0.6.0
 
@@ -34,9 +34,16 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [ ] Pilot cameras and keyboard-style QR readers on physical devices. Test low light, permission changes, expiring codes and multiple lanes.
 - [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 
-## v0.8.0 · Multiple companies on one installation
+## v0.8.0 · Multiple companies on one installation · In development
 
-Isolate each company's events, staff, tickets, media, payments and audit records. Add team roles, custom domain routing and platform administration. Verify that one company's users cannot read or modify another company's data, including offline bundles and exported reports.
+[Architecture, local demo and migration guide](docs/COMPANIES.md)
+
+- [x] Route an exact hostname to a dedicated API, database and provider configuration. Reject unregistered hosts and mismatched database IDs.
+- [x] Isolate site defaults, private drafts, published media, session cookies, event catalogs, wallets, gate reports, offline verification data and audit records. Scope Redis locks and rate limits by company.
+- [x] Exercise two sites concurrently in one browser, including same-slug events, different currencies, independent publication, rollback and sign-out.
+- [ ] Add company team roles and permissions for designers, event managers, gate supervisors and finance staff.
+- [ ] Build platform administration for company provisioning, domain verification, certificates and suspension.
+- [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse backup and restore for a single company. Test isolation of exported reports and offboarding of offline devices.
 
 ## v0.9.0 · Themes and integrations
 

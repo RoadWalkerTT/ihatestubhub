@@ -1,8 +1,7 @@
 import { getCurrencySpec, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import type { EventRecord } from "./api";
 import { eventSlug, marketEvents, type SearchParams } from "./catalog";
-import { getSiteConfig } from "./site";
-import { resolveUpstreamBase } from "./upstream";
+import { getSiteConfig, getTarget } from "./site";
 
 export function catalogQuery({ event, limit, offset }: SearchParams) {
   const slug = eventSlug(event);
@@ -18,7 +17,8 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
 
   // Intentionally independent of the proxy. Never forward cookies, bearer
   // credentials, query strings or upstream headers across this boundary.
-  const response = await fetch(`${resolveUpstreamBase()}/api/events`, {
+  const { base } = await getTarget();
+  const response = await fetch(`${base}/api/events`, {
     cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error("Catalog unavailable");
