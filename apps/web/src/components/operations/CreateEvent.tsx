@@ -4,9 +4,11 @@ import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestu
 import { request } from "@/lib/api";
 
 export function CreateEvent({
+  expanded = false,
   onCreated,
   initialCurrency
 }: {
+  expanded?: boolean;
   onCreated: () => Promise<void>;
   initialCurrency: string;
 }) {
@@ -52,7 +54,7 @@ export function CreateEvent({
     }
   }
   return (
-    <details className="work-card work-create">
+    <details open={expanded} className="work-card work-create">
       <summary>{t.createEvent}</summary>
       <form
         onSubmit={(e) => {

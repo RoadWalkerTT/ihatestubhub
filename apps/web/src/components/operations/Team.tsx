@@ -1,6 +1,6 @@
 import { useOperations, displayError } from "./language";
 import { useCallback, useEffect, useState } from "react";
-import type { SiteConfig } from "@ihatestubhub/core";
+import { can, type SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord, type IdentityRecord } from "@/lib/api";
 import { DeviceCheck } from "./DeviceCheck";
 import { CreateEvent } from "./CreateEvent";
@@ -132,7 +132,9 @@ export function Team({
           </button>
         </div>
       </div>
-      {admin && <CreateEvent initialCurrency={config.site.currency} onCreated={reload} />}
+      {admin && can(identity.role, "events") && (
+        <CreateEvent initialCurrency={config.site.currency} onCreated={reload} />
+      )}
       {admin && (
         <form
           className="work-card"

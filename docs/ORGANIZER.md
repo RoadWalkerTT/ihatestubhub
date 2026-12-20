@@ -1,6 +1,6 @@
 # Organizer studio and staff access
 
-The organizer studio works on standalone deployments and [shared web installations](COMPANIES.md). Organizer accounts manage all events for their company. Staff access is assigned by event and gate.
+The organizer studio works on standalone deployments and [shared web installations](COMPANIES.md). Company administrators manage their own site and delegate work to colleagues. Scanner access is assigned by event and gate.
 
 ## Try the local demo
 
@@ -8,6 +8,23 @@ The organizer studio works on standalone deployments and [shared web installatio
 2. Open [Organizer studio](http://localhost:3000/organizer), select **Use demo organizer**, request a code and enter the test code shown on screen. The local demo never sends mail. Use fictional addresses only.
 3. Select **Site editor** to customize the website or **Gate team** to manage entrances.
 4. Try the staff flow in a separate browser profile at [Staff sign-in](http://localhost:3000/staff). Each profile has its own session. The sandbox shares its database across profiles. Resetting the sandbox removes edits, images, assignments and reports.
+
+## Delegate company access
+
+Sign in as the company administrator at `/organizer`. Select **Team access**, enter a dedicated work email, choose a role and select **Add member**. Verify the address before saving. Access takes effect immediately. Share the **Organizer sign-in link** privately. The link contains no credentials. The colleague requests their own code at that address. Adding a member sends no invitation email.
+
+| Role | Workspace and permissions |
+| --- | --- |
+| Company administrator | All company tools, including **Team access**, site publication, rollback, issuer integration settings and gate administration. Provision this role through private deployment settings. |
+| Website designer | **Site editor** to upload artwork, preview changes and save the shared private draft. An administrator reviews and publishes it. |
+| Event manager | **Company events** to list shows and create a live event with its ticket tier and policy. A new event appears immediately. The administrator retains lottery draws and issuer webhook configuration. |
+| Gate supervisor | **Gate team** to invite staff, revoke assignments, view device reports and review conflicts across this company. A separate gate assignment and work address are required to scan. |
+| Finance | **Finance** to view paid order counts, gross charges before refunds, pending settlements and disputed settlements for each event in its own currency. This screen excludes buyer and payment identifiers and has no payout controls. |
+| Gate staff | `/staff` to accept invitations and scan at assigned entrances. Use **Gate team** to manage these assignments. |
+
+Each delegated address holds one role per company. An existing customer, administrator or scanner address cannot be converted into a delegate. The same address can have a different role on another company’s site. Use a separate browser profile to try another role on the same site. In the sandbox, use fictional addresses only.
+
+To change a role, open **Team access → Edit access**, select the new role or **Remove access**, then **Confirm change**. Changes invalidate sessions, pending codes and registered passkeys for that member. Removed members stay listed for reactivation. Select **Refresh** if another administrator edited the same record. The company audit log records the administrator and member IDs, previous and new roles, and revision. Removing a supervisor leaves existing gate assignments in place. Revoke those separately if needed.
 
 ## Choose your workspace language
 
@@ -18,15 +35,15 @@ To change what customers see, set **Language** in the site editor, check the pre
 ## Customize and publish
 
 - Start from the current website or import a public JSON file. **Use defaults** restores the deployment configuration in the editor. The [configuration guide](CUSTOMIZATION.md) explains paths, enabled features and importable fields.
-- Choose a theme, change the logo or upload a banner. Uploads accept JPEG, PNG and WebP up to 1 MiB each. They are stored in the database. Only the organizer can read an unpublished image. A published logo or banner becomes public. Use artwork intended for public display. Replacing the image does not recall previously downloaded copies.
+- Choose a theme, change the logo or upload a banner. Uploads accept JPEG, PNG and WebP up to 1 MiB each. They are stored in the database. Administrators and designers can read unpublished images. A published logo or banner becomes public. Use artwork intended for public display. Replacing the image does not recall previously downloaded copies.
 - Drag the homepage sections or use their up and down arrows. Edit the navigation, footer and region. Switching off **Venue Ops on public site** hides its public controls. Staff still have their dedicated sign-in page. Currency defaults apply to newly created events when no explicit currency is chosen.
-- Review both desktop and mobile layouts. The preview is read-only. **Save draft** keeps one private draft shared among this deployment's organizers. Unsaved edits belong to the current tab.
+- Review both desktop and mobile layouts. The preview is read-only. **Save draft** keeps one private draft shared by the company’s administrators and designers. If a designer just saved changes, reload the editor before reviewing the draft. Unsaved edits belong to the current tab.
 - Choose **Publish** and confirm the affected settings. Visitors receive the published configuration on their next page load. This includes the event catalog and widgets. **Roll back** restores the previous publication once. Rolling back the first publication restores the deployment defaults. Event data, assignments and check-ins stay unchanged.
 - If another organizer saved first, export your edits and reload before reconciling changes. JSON exports contain image paths. Copy or re-upload artwork when moving to another installation. Retain database backups for longer history and uploaded files.
 
 ## Set up a gate
 
-1. Open **Gate team**. Select an existing event, or use **Create an event**. The quick form creates one ticket tier, using the device's local time zone and the selected currency. Confirm the event details and policy preset before choosing **Publish event**. The event starts with an open lottery. Website rollback does not remove events.
+1. As an administrator or gate supervisor, open **Gate team** and select an existing event. Administrators can also choose **Create an event** here. Event managers create events under **Company events**. The quick form creates one ticket tier, using the device's local time zone and the selected currency. Confirm the event details and policy preset before choosing **Publish event**. The event starts with an open lottery. Website rollback does not remove events.
 2. Enter the employee's dedicated work email, choose the event, enter a gate ID such as `NORTH-03` and select **Create invitation**. A fan or organizer address cannot be promoted into a gate credential. Create additional invitations for additional gates.
 3. Share the **Staff sign-in link** privately. Creating an invitation records the assignment. The organizer sends the link. The link has no credentials. The employee signs in using their invited address, accepts within 48 hours and opens their assigned scanner.
 4. Follow the [gate checklist](VENUE_SCANNING.md). **Refresh** shows the latest device reports. Unreported or disconnected devices can have additional scans. Check each physical device before closing.
@@ -34,7 +51,7 @@ To change what customers see, set **Language** in the site editor, check the pre
 
 ## Configure a real deployment
 
-Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup creates missing tables and adds the OTP attempt column and optional `offline_scan_id` and `operator_id` columns on `gate_checkins`. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Sync old queues before upgrading. Scans queued without an ID still follow the original duplicate review process.
+Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup adds `access_revision` to identities, sessions and sign-in challenges with a default of zero for existing records. Upgrade all API replicas before assigning roles. Startup also creates missing tables and adds the OTP attempt column and optional `offline_scan_id` and `operator_id` columns on `gate_checkins`. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Sync old queues before upgrading. Scans queued without an ID still follow the original duplicate review process.
 
 Set these private runtime values for the API in your hosting environment or [cloud secret manager](MULTICLOUD.md#private-configuration). Keep all of them out of `SITE_CONFIG_JSON`, public environment variables and version control.
 
@@ -50,7 +67,7 @@ Prefer the built-in web proxy for same-origin sessions and uploaded images. If a
 
 ## Verify email sign-in
 
-Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies organizer and staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
+Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies administrator access, all four delegated roles, gate staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
 
 Before a public rollout, use the intended HTTPS origin with an authorized test inbox for each role. Check delivery time, redeem the code once, confirm the assigned role and sign out. In a staging environment, simulate provider failure and verify that the browser receives no code or provider details. Restore the relay and request a fresh code. Keep addresses, credentials and codes out of logs and issue reports.
 

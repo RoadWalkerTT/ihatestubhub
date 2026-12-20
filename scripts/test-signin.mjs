@@ -9,6 +9,7 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
 import { DefaultIdentityAdapter } from "../apps/api/dist/adapters/identity.js";
@@ -109,9 +110,11 @@ async function exerciseSignIn(dir) {
       });
     assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
     assert.equal(calls, 0);
-    for (const role of ["ORGANIZER_ADMIN", "GATE_STAFF"]) {
-      const address = role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid";
-      await provisionOperator(handle.db, address, role);
+    const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles];
+    const addresses = new Map(roles.map(role => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"]));
+    for (const role of roles) {
+      const address = addresses.get(role);
+      if (!teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
       const before = calls;
       const response = await post("request", { email: address });
       assert.equal(response.status, 201);
@@ -129,6 +132,17 @@ async function exerciseSignIn(dir) {
       const headers = { cookie: cookie.split(";")[0] };
       const session = async () => (await fetch(origin + "/api/auth/session", { headers })).json();
       assert.equal((await session()).identity.role, role);
+      if (role === "ORGANIZER_ADMIN") {
+        for (const delegated of teamRoles) {
+          const grant = await fetch(origin + "/api/organizer/members", {
+            method: "POST",
+            headers: { ...headers, origin, "content-type": "application/json" },
+            body: JSON.stringify({ email: addresses.get(delegated), role: delegated })
+          });
+          assert.equal(grant.status, 201);
+          await grant.body.cancel();
+        }
+      }
       assert.equal((await post("verify", credentials)).status, 400);
       const logout = await fetch(origin + "/api/auth/logout", {
         method: "POST",
@@ -155,7 +169,7 @@ async function exerciseSignIn(dir) {
       assert.equal(await challengeCount(), count);
     }
     console.log(
-      "Local HTTPS sign-in passed for organizer and staff. Replay, logout, relay failure and redirect checks passed."
+      "Local HTTPS sign-in passed for organizer, delegated roles and gate staff. Replay, logout, relay failure and redirect checks passed."
     );
   } finally {
     for (const server of servers) {

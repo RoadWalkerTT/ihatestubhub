@@ -3,6 +3,125 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  teamAccess: ["Team access", "團隊權限", "Accès de l’équipe", "Teamzugriff", "チーム権限"],
+  role: ["Role", "角色", "Rôle", "Rolle", "役割"],
+  SITE_DESIGNER: ["Website designer", "網站設計師", "Conception du site", "Webdesign", "サイトデザイナー"],
+  EVENT_MANAGER: [
+    "Event manager",
+    "活動經理",
+    "Gestion des événements",
+    "Veranstaltungsleitung",
+    "イベント管理者"
+  ],
+  GATE_SUPERVISOR: ["Gate supervisor", "驗票主管", "Supervision des entrées", "Einlassleitung", "入場責任者"],
+  FINANCE: ["Finance", "財務", "Finances", "Finanzen", "経理"],
+  INACTIVE: ["Access removed", "已移除權限", "Accès retiré", "Zugriff entzogen", "アクセス停止"],
+  draftHelp: [
+    "Edit drafts and upload images. An administrator publishes or rolls back the site.",
+    "編輯草稿及上傳圖片。由管理員發佈或還原網站。",
+    "Modifier les brouillons et importer des images. Un administrateur publie ou restaure le site.",
+    "Entwürfe bearbeiten und Bilder hochladen. Die Administration veröffentlicht Änderungen oder setzt sie zurück.",
+    "下書きの編集と画像のアップロードができます。公開と復元は管理者が行います。"
+  ],
+  eventHelp: [
+    "Create and publish events with a ticket price and capacity.",
+    "設定票價和人數上限，建立並發佈活動。",
+    "Créer et publier des événements avec un prix et une capacité.",
+    "Veranstaltungen mit Preis und Kapazität erstellen und veröffentlichen.",
+    "料金と定員を設定してイベントを作成・公開できます。"
+  ],
+  gateHelp: [
+    "Assign gate staff, revoke assignments and review rejected scans.",
+    "指派或撤銷驗票任務並審核遭拒的掃描紀錄。",
+    "Affecter les agents, révoquer des accès et examiner les scans refusés.",
+    "Einlasspersonal zuweisen, Zuweisungen widerrufen und abgelehnte Scans prüfen.",
+    "入場スタッフの配置、割り当て解除、拒否された読み取りの確認ができます。"
+  ],
+  financeHelp: [
+    "View paid orders and settlement totals by event. Amounts are gross charges before refunds.",
+    "按活動查看已付款訂單和結算總額。收款金額為退款前總額。",
+    "Voir les commandes payées et les règlements par événement. Les montants facturés sont bruts avant remboursement.",
+    "Bezahlte Bestellungen und Abrechnungen pro Veranstaltung ansehen. Die Beträge sind Bruttowerte vor Erstattungen.",
+    "イベントごとに支払済みの注文と精算額を確認できます。請求額は返金前の合計です。"
+  ],
+  accessHelp: [
+    "Assign one role per work address. Share the organizer sign-in link privately. Use Gate team for ticket scanners.",
+    "每個工作信箱只能指派一個角色。請私下分享主辦方登入連結。驗票人員請至「驗票團隊」設定。",
+    "Un rôle par adresse professionnelle. Partagez le lien de connexion en privé. Utilisez Équipe d’entrée pour les agents de contrôle.",
+    "Eine Rolle pro Geschäftsadresse. Den Anmeldelink vertraulich teilen. Einlasskräfte unter „Einlassteam“ einrichten.",
+    "業務用アドレスごとに1つの役割を設定し、主催者用ログインリンクを個別に共有してください。入場スタッフは「入場管理」で設定します。"
+  ],
+  addMember: ["Add member", "新增成員", "Ajouter un membre", "Mitglied hinzufügen", "メンバーを追加"],
+  memberList: ["Company members", "公司成員", "Membres de l’organisation", "Teammitglieder", "メンバー一覧"],
+  noMembers: [
+    "No delegated roles yet.",
+    "尚未指派角色。",
+    "Aucun rôle attribué.",
+    "Noch keine Rollen vergeben.",
+    "役割はまだ割り当てられていません。"
+  ],
+  editAccess: ["Edit access", "編輯權限", "Modifier l’accès", "Zugriff ändern", "権限を編集"],
+  newRole: ["New role", "新角色", "Nouveau rôle", "Neue Rolle", "新しい役割"],
+  removeAccess: ["Remove access", "移除權限", "Retirer l’accès", "Zugriff entziehen", "アクセスを停止"],
+  confirmAccess: [
+    "Confirm change",
+    "確認變更",
+    "Confirmer la modification",
+    "Änderung bestätigen",
+    "変更を確定"
+  ],
+  accessWarning: [
+    "This change ends current sessions and invalidates outstanding codes and registered passkeys.",
+    "此變更會登出所有裝置，並使未使用的驗證碼和已註冊的通行密鑰失效。",
+    "Cette action ferme les sessions et invalide les codes et clés d’accès existants.",
+    "Diese Änderung beendet Sitzungen und macht offene Codes und registrierte Passkeys ungültig.",
+    "現在のセッションを終了し、発行済みコードと登録済みパスキーを無効にします。"
+  ],
+  accessSaved: [
+    "Access updated.",
+    "權限已更新。",
+    "Accès mis à jour.",
+    "Zugriff aktualisiert.",
+    "権限を更新しました。"
+  ],
+  memberConflict: [
+    "Access changed. Refresh the list before editing.",
+    "權限已有變更。請先更新成員清單。",
+    "Accès modifié. Actualisez la liste avant de continuer.",
+    "Zugriff geändert. Liste vor dem Bearbeiten aktualisieren.",
+    "権限が変更されました。一覧を更新してください。"
+  ],
+  organizerLink: [
+    "Organizer sign-in link",
+    "主辦方登入連結",
+    "Lien de connexion organisateur",
+    "Anmeldelink für Veranstalter",
+    "主催者ログインリンク"
+  ],
+  eventList: [
+    "Company events",
+    "公司活動",
+    "Événements de l’organisation",
+    "Veranstaltungen",
+    "イベント一覧"
+  ],
+  paidOrders: ["Paid orders", "已付款訂單", "Commandes payées", "Bezahlte Bestellungen", "支払済み注文"],
+  charged: ["Gross charges", "收款總額", "Montant brut facturé", "Bruttobetrag", "請求総額"],
+  held: ["Pending settlements", "待結算款項", "Règlements en attente", "Offene Auszahlungen", "精算待ち"],
+  disputed: [
+    "Disputed settlements",
+    "爭議款項",
+    "Règlements contestés",
+    "Strittige Auszahlungen",
+    "異議申立中"
+  ],
+  noEvents: [
+    "No events yet.",
+    "尚無活動。",
+    "Aucun événement.",
+    "Noch keine Veranstaltungen.",
+    "イベントはまだありません。"
+  ],
   checkDevice: ["Test scanner", "測試掃描器", "Tester le lecteur", "Scanner testen", "スキャナーをテスト"],
   checkHint: [
     "Scan the sample on a second screen or a printout. This test runs on this device and never records entry.",
@@ -105,11 +224,11 @@ const translations = {
     "スタッフログイン"
   ],
   adminHint: [
-    "Use your organizer email to edit the site and manage gate access.",
-    "以主辦方信箱登入，即可編輯網站和管理閘口權限。",
-    "Utilisez votre adresse d’organisateur pour modifier le site et gérer les accès.",
-    "Melden Sie sich mit Ihrer Veranstalteradresse an, um die Website und die Einlassrechte zu verwalten.",
-    "主催者のメールアドレスでログインして、サイトの編集やゲートの権限管理を行います。"
+    "Use your work email to access your company workspace.",
+    "請使用工作信箱登入公司工作區。",
+    "Utilisez votre adresse professionnelle pour accéder à votre espace.",
+    "Mit der Geschäftsadresse im Arbeitsbereich anmelden.",
+    "業務用メールアドレスで管理画面にログインしてください。"
   ],
   staffHint: [
     "Use the work address your organizer invited.",

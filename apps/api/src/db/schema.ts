@@ -14,6 +14,7 @@ export const identities = pgTable("identities", {
   email: text("email").notNull().unique(),
   displayName: text("display_name").notNull(),
   role: text("role").notNull().default("FAN"),
+  accessRevision: integer("access_revision").notNull().default(0),
   phoneHash: text("phone_hash").notNull().unique(),
   identityDedupHash: text("identity_dedup_hash").notNull().unique(),
   verificationLevel: text("verification_level").notNull(),
@@ -31,6 +32,7 @@ export const authChallenges = pgTable("auth_challenges", {
     .notNull()
     .references(() => identities.id, { onDelete: "cascade" }),
   kind: text("kind").notNull(), // OTP | PASSKEY
+  accessRevision: integer("access_revision").notNull().default(0),
   codeHash: text("code_hash").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   attempts: integer("attempts").notNull().default(0),
@@ -43,6 +45,7 @@ export const authSessions = pgTable("auth_sessions", {
   identityId: text("identity_id")
     .notNull()
     .references(() => identities.id, { onDelete: "cascade" }),
+  accessRevision: integer("access_revision").notNull().default(0),
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),

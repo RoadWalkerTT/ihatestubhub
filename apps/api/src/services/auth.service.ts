@@ -6,7 +6,7 @@ import type { DeliverCode } from "../adapters/code-delivery.js";
 import type { AppDb } from "../db/client.js";
 import { authChallenges, authSessions, identities } from "../db/schema.js";
 
-export type UserRole = "FAN" | "ORGANIZER_ADMIN" | "GATE_STAFF";
+export type { UserRole } from "@ihatestubhub/core";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
@@ -42,6 +42,7 @@ export class AuthService {
     if (!ident) {
       throw new Error("Identity not found for this email. Register a verified identity first.");
     }
+    if (ident.role === "INACTIVE") throw new Error("Identity not found for this email.");
     if (ident.isBanned) {
       throw new Error("Identity is suspended by anti-scalping risk controls.");
     }
@@ -53,6 +54,7 @@ export class AuthService {
     await this.db.insert(authChallenges).values({
       id: challengeId,
       identityId: ident.id,
+      accessRevision: ident.accessRevision,
       kind: "OTP",
       codeHash: sha256Hex(otpCode),
       expiresAt
@@ -91,10 +93,10 @@ export class AuthService {
       .where(and(eq(authChallenges.id, challenge.id), isNull(authChallenges.consumedAt)))
       .returning();
     if (!consumed) throw new Error("Invalid or already consumed OTP challenge.");
-    return this.mintSession(challenge.identityId, now);
+    return this.mintSession(challenge.identityId, now, challenge.accessRevision);
   }
 
-  async registerPasskey(input: { identityId: string; publicKeyHex: string }) {
+  async registerPasskey(input: { identityId: string; publicKeyHex: string; accessRevision?: number }) {
     if (!/^[0-9a-fA-F]{64}$/.test(input.publicKeyHex)) {
       throw new Error("Passkey publicKeyHex must be a valid 32-byte (64-hex-char) Ed25519 key.");
     }
@@ -104,7 +106,7 @@ export class AuthService {
         passkeyRegistered: true,
         passkeyPublicKeyHex: input.publicKeyHex.toLowerCase()
       })
-      .where(eq(identities.id, input.identityId))
+      .where(and(eq(identities.id, input.identityId), eq(identities.accessRevision, input.accessRevision ?? 0)))
       .returning();
     if (!updated) throw new Error("Identity not found.");
     return updated;
@@ -116,7 +118,7 @@ export class AuthService {
     if (!ident || !ident.passkeyPublicKeyHex) {
       throw new Error("No registered Passkey found for this email.");
     }
-    if (ident.isBanned) throw new Error("Identity is banned.");
+    if (ident.isBanned || ident.role === "INACTIVE") throw new Error("Identity is banned.");
 
     const nonceHex = crypto.randomBytes(32).toString("hex");
     const challengeId = uid("pkc");
@@ -125,6 +127,7 @@ export class AuthService {
     await this.db.insert(authChallenges).values({
       id: challengeId,
       identityId: ident.id,
+      accessRevision: ident.accessRevision,
       kind: "PASSKEY",
       codeHash: nonceHex,
       expiresAt
@@ -177,14 +180,19 @@ export class AuthService {
       .set({ consumedAt: now })
       .where(eq(authChallenges.id, challenge.id));
 
-    return this.mintSession(ident.id, now);
+    return this.mintSession(ident.id, now, challenge.accessRevision);
   }
 
-  async mintSession(identityId: string, now = new Date()) {
+  async mintSession(identityId: string, now = new Date(), expectedRevision?: number) {
     const [ident] = await this.db.select().from(identities).where(eq(identities.id, identityId));
     if (!ident) throw new Error("Identity not found.");
-    if (ident.isBanned) throw new Error("Identity is banned.");
+    if (ident.isBanned || ident.role === "INACTIVE") throw new Error("Identity is banned.");
 
+    // A role change can race a successful sign-in. Never mint a session for
+    // the new role from a challenge issued under an earlier grant.
+    if (expectedRevision !== undefined && ident.accessRevision !== expectedRevision) {
+      throw new Error("Access changed. Sign in again.");
+    }
     const rawToken = `fth_${crypto.randomBytes(32).toString("hex")}`;
     const sessionId = uid("ses");
     const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -192,6 +200,7 @@ export class AuthService {
     await this.db.insert(authSessions).values({
       id: sessionId,
       identityId: ident.id,
+      accessRevision: ident.accessRevision,
       tokenHash: sha256Hex(rawToken),
       expiresAt
     });
@@ -218,7 +227,7 @@ export class AuthService {
       .select()
       .from(identities)
       .where(eq(identities.id, session.identityId));
-    if (!ident || ident.isBanned) return null;
+    if (!ident || ident.isBanned || ident.role === "INACTIVE" || session.accessRevision !== ident.accessRevision) return null;
 
     return { sessionId: session.id, identity: ident };
   }

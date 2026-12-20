@@ -3,11 +3,13 @@
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
-import { verificationLabel, type UiStrings } from "@/lib/i18n";
+import { messagesFor } from "@/lib/operations-messages";
+import { verificationLabel, type LocaleKey, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
 
 interface AccountViewProps {
   t: UiStrings;
+  locale: LocaleKey;
   health: HealthStatus | null;
   identities: IdentityRecord[];
   sessionIdentity: IdentityRecord | null;
@@ -26,6 +28,7 @@ interface AccountViewProps {
 
 export function AccountView({
   t,
+  locale,
   health,
   identities,
   sessionIdentity,
@@ -42,6 +45,14 @@ export function AccountView({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("+14158829901");
   const [govId, setGovId] = useState("");
+
+  const work = messagesFor(locale);
+  function roleLabel(role?: IdentityRecord["role"]) {
+    if (!role || role === "FAN") return t.fan;
+    if (role === "GATE_STAFF") return t.staff;
+    if (role === "ORGANIZER_ADMIN") return t.admin;
+    return work[role];
+  }
 
   const visibleIdentities = identities.filter((i) => !i.email.endsWith("@anonymized.invalid"));
 
@@ -60,7 +71,7 @@ export function AccountView({
               </div>
               <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
                 {t.memberIdPrefix} #{sessionIdentity?.id.slice(-8) ?? "--------"} ·{" "}
-                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity?.role === "ORGANIZER_ADMIN" ? t.admin : sessionIdentity?.role === "GATE_STAFF" ? t.staff : t.fan}</strong>
+                <strong style={{ color: "var(--gold-400)" }}>{roleLabel(sessionIdentity?.role)}</strong>
               </div>
             </div>
           </div>
@@ -208,11 +219,7 @@ export function AccountView({
                 >
                   <span>{id.displayName.split("(")[0]?.trim()}</span>
                   <span className="tag-pill gold" style={{ fontSize: 10 }}>
-                    {id.role === "ORGANIZER_ADMIN"
-                      ? t.admin
-                      : id.role === "GATE_STAFF"
-                        ? t.staff
-                        : t.fan}
+                    {roleLabel(id.role)}
                   </span>
                 </button>
               );

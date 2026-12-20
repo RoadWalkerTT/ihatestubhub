@@ -96,7 +96,7 @@ try {
   assert.equal(health.paymentProvider, "mock-psp");
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
   assert.equal(health.version, "0.6.0");
-  for (const path of ["organizer/site", "organizer/staff", "staff/assignments"]) {
+  for (const path of ["organizer/site", "organizer/staff", "organizer/members", "organizer/finance", "staff/assignments"]) {
     const response = await get(`/api-proxy/api/${path}`);
     assert.equal(response.status, 401);
     await response.body.cancel();
@@ -122,13 +122,32 @@ try {
     import { createDatabase } from "./apps/api/dist/db/client.js";
     import { createCoordinator } from "./apps/api/dist/adapters/cache.js";
     import { Hono } from "hono";
+    import { provisionOperator } from "./apps/api/dist/services/staff.service.js";
+    import { changeMember, financeSummary } from "./apps/api/dist/services/members.service.js";
+    import { AuthService } from "./apps/api/dist/services/auth.service.js";
     const database = new URL(process.env.DATABASE_URL);
     database.pathname = "/company_test";
     const open = companyId => createDatabase({databaseUrl:database.href,companyId});
     await (await open("north")).close();
     await assert.rejects(open("south"), /does not match/);
     await assert.rejects(open(), /does not match/);
-    await (await open("north")).close();
+    const {db, close} = await open("north");
+    try {
+      const admin = await provisionOperator(db, "admin@example.invalid", "ORGANIZER_ADMIN");
+      const member = await changeMember(db, admin.id, {email:"team@example.invalid", role:"FINANCE"});
+      const auth = new AuthService(db);
+      const session = await auth.mintSession(member.id);
+      assert.deepEqual(await financeSummary(db), []);
+      const sameRevision = {id:member.id, revision:member.revision};
+      const changes = await Promise.all([
+        changeMember(db,admin.id,{...sameRevision,role:"INACTIVE"}),
+        changeMember(db,admin.id,{...sameRevision,role:"SITE_DESIGNER"})
+      ]);
+      assert.equal(changes.filter(Boolean).length,1);
+      assert.equal(await auth.resolveSession(session.sessionToken),null);
+    } finally {
+      await close();
+    }
     const north = createCoordinator(process.env.REDIS_URL,"north");
     const south = createCoordinator(process.env.REDIS_URL,"south");
     try {
@@ -149,7 +168,7 @@ try {
       await Promise.all([north.close(),south.close()]);
     }
   `);
-  console.log("Company database binding and Redis lock and rate limit isolation passed.");
+  console.log("Company database binding, concurrent role changes and Redis isolation passed.");
 
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);

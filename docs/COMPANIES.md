@@ -15,8 +15,9 @@ Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http:/
 
 1. Change the site name in Harbor Hall, save the draft and publish it. Compare both homepages and `/embed` pages. Only Harbor should change.
 2. Open **Gate team** and choose **Create an event**. Harbor starts in USD and Orchard in GBP. Each company can reuse the same event slug. The two catalogs initially contain identical sample shows with independent records.
-3. Invite a fictional gate employee to one company. Check the assignments on the other. Sign out in one tab and refresh the other.
-4. Stop the demo with Ctrl+C. The APIs use mock payments and disposable in-memory databases. Restarting discards both companies’ data. Keep the demo on loopback.
+3. Open [Team access](ORGANIZER.md#delegate-company-access) on each site. Assign the same fictional address to **Website designer** at Harbor and **Finance** at Orchard. In a separate browser profile, sign in at each `/organizer` with that address. Verify the different tools and remove access at Harbor. Refresh Orchard to confirm that its session still works.
+4. Invite a fictional gate employee to one company. Check the assignments on the other. Sign out in one tab and refresh the other.
+5. Stop the demo with Ctrl+C. The APIs use mock payments and disposable in-memory databases. Restarting discards both companies’ data. Keep the demo on loopback.
 
 ## How requests are routed
 
@@ -83,5 +84,5 @@ Require exactly one returned row. Start only the matching company service, confi
 ## Regression checks
 
 - `npm test` covers mapping validation, storage binding and cross-company API access.
-- `npm run test:e2e -- e2e/companies.spec.ts` exercises both sites through a single web server after building and installing Chromium.
-- `npm run test:containers` checks database binding with PostgreSQL and separate Redis locks and rate limits on disposable local containers.
+- `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts` exercises the workspaces and both sites through a single web server after building and installing Chromium.
+- `npm run test:containers` checks database binding and simultaneous role changes with PostgreSQL and separate Redis locks and rate limits on disposable local containers.

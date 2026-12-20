@@ -39,9 +39,19 @@ export const OPENAPI_SPEC = {
     "/api/site": {
       get: { summary: "Current public site override or null when deployment settings apply" }
     },
+    "/api/organizer/members": {
+      get: { summary: "List company delegates and their access revisions (admin)", security: [{ bearerAuth: [] }] },
+      post: { summary: "Grant a new work address a designer, event manager, gate supervisor or finance role (admin)", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/members/{id}": {
+      post: { summary: "Change, remove or restore a role at the current revision and end previous sessions (admin)", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/finance": {
+      get: { summary: "Read gross paid orders and settlement balances per event in minor units (finance or admin)", security: [{ bearerAuth: [] }] }
+    },
     "/api/organizer/site": {
       get: { summary: "Read organizer draft and publication revision", security: [{ bearerAuth: [] }] },
-      post: { summary: "Save a draft, publish or roll back at a specific revision", security: [{ bearerAuth: [] }] }
+      post: { summary: "Save a draft (designer or admin), publish or roll back (admin) at a specific revision", security: [{ bearerAuth: [] }] }
     },
     "/api/organizer/images": {
       post: { summary: "Upload a private logo or banner of at most 1 MiB", security: [{ bearerAuth: [] }] }
@@ -110,7 +120,7 @@ export const OPENAPI_SPEC = {
     "/api/events": {
       get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
       post: {
-        summary: "Create event with jurisdiction-validated policy config (ORGANIZER_ADMIN)",
+        summary: "Create event (event manager or admin). Only admins may configure issuer integrations.",
         security: [{ bearerAuth: [] }]
       }
     },

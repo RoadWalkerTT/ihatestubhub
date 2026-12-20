@@ -84,6 +84,7 @@ export class TicketingService {
     currency?: string;
     policyConfig: Partial<PolicyConfig>;
     externalIssuerWebhookUrl?: string;
+    actorIdentityId?: string;
     tiers: Array<{ name: string; faceValueCents: number; totalCapacity: number }>;
   }) {
     const policy = PolicyConfigSchema.parse(input.policyConfig);
@@ -137,7 +138,7 @@ export class TicketingService {
       id: uid("aud"),
       eventId,
       ticketId: null,
-      actorIdentityId: null,
+      actorIdentityId: input.actorIdentityId ?? null,
       action: "EVENT_CREATED",
       metadata: {
         jurisdictionCode: policy.jurisdictionCode,
@@ -547,7 +548,6 @@ export class TicketingService {
       lotteryStatus: ev.lotteryStatus,
       lotteryBeacon: ev.lotteryBeacon,
       revealedSeedHex: ev.lotteryStatus === "DRAWN" ? ev.lotterySecretSeedHex : null,
-      externalIssuerWebhookUrl: ev.externalIssuerWebhookUrl,
       createdAt: ev.createdAt
     };
   }

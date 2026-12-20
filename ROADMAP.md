@@ -1,6 +1,6 @@
 # Product roadmap
 
-Organizer self-service awaits live email and equipment checks. The v0.8 preview adds a shared web service for independently managed companies. Milestones describe the intended order. They have no committed delivery dates.
+Organizer self-service awaits live email and equipment checks. The v0.8 preview supports independently managed companies and delegated roles. Platform administration is next. Milestones describe the intended order. They have no committed delivery dates.
 
 ## Available in v0.6.0
 
@@ -26,7 +26,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Local recovery drill with a simulated hour offline, a lost sync reply and a Chromium restart. One confirmed admission survives the retry. Other devices and independent scans still require duplicate review.
 - [x] [Scanner test](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) for organizers and staff with a downloadable practice QR. Browser coverage includes camera decoding, keyboard input, mismatches and camera shutdown.
 - [x] Two offline browser profiles submitted the same ticket concurrently after reconnecting. One admission and one supervisor-reviewed duplicate were recorded.
-- [x] [Local HTTPS sign-in check](docs/ORGANIZER.md#verify-email-sign-in) for organizer and staff roles using a simulated mail relay. CI runs it after building.
+- [x] [Local HTTPS sign-in check](docs/ORGANIZER.md#verify-email-sign-in) for administrators, all four delegated roles and gate staff using a simulated mail relay. CI runs it after building.
 
 ### Remaining before a public v0.7 release
 
@@ -41,7 +41,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Route an exact hostname to a dedicated API, database and provider configuration. Reject unregistered hosts and mismatched database IDs.
 - [x] Isolate site defaults, private drafts, published media, session cookies, event catalogs, wallets, gate reports, offline verification data and audit records. Scope Redis locks and rate limits by company.
 - [x] Exercise two sites concurrently in one browser, including same-slug events, different currencies, independent publication, rollback and sign-out.
-- [ ] Add company team roles and permissions for designers, event managers, gate supervisors and finance staff.
+- [x] Add [company roles](docs/ORGANIZER.md#delegate-company-access) for designers, event managers, gate supervisors and finance staff. Record access changes, invalidate earlier sessions and codes, and test conflicting edits.
 - [ ] Build platform administration for company provisioning, domain verification, certificates and suspension.
 - [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse backup and restore for a single company. Test isolation of exported reports and offboarding of offline devices.
 

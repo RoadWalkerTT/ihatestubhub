@@ -480,6 +480,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
 
       {activeView === "account" && (
         <AccountView
+          locale={locale}
           t={t}
           health={health}
           identities={identities}

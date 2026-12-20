@@ -1,8 +1,16 @@
+import { listMembers, changeMember, financeSummary } from "./services/members.service.js";
 import type { Hono, Context } from "hono";
 import { z } from "zod";
 import { and, eq, isNull, isNotNull, desc } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
+import {
+  permissions,
+  teamRoles,
+  can,
+  type UserRole,
+  SiteConfigSchema,
+  type SiteConfig
+} from "@ihatestubhub/core";
 import type { AppDb } from "./db/client.js";
 import { gateAssignments, gateReports, siteImages, siteState, ticketAuditEvents } from "./db/schema.js";
 import {
@@ -43,20 +51,50 @@ function imageType(bytes: Buffer) {
 export function organizerRoutes(
   app: Hono,
   db: AppDb,
-  requireRole: (c: Context, roles: ("GATE_STAFF" | "ORGANIZER_ADMIN")[]) => Promise<{ id: string }>,
+  requireRole: (c: Context, roles: readonly UserRole[]) => Promise<{ id: string; role: string }>,
   defaults?: SiteConfig
 ) {
-  const admin = (c: Context) => requireRole(c, ["ORGANIZER_ADMIN"]);
+  const editor = (c: Context) => requireRole(c, permissions.draft);
+  const supervisor = (c: Context) => requireRole(c, permissions.gates);
+
+  app.get("/api/organizer/members", async (c) => {
+    await requireRole(c, permissions.access);
+    return c.json({ members: await listMembers(db) });
+  });
+  app.post("/api/organizer/members", async (c) => {
+    const actor = await requireRole(c, permissions.access);
+    const input = z.strictObject({ email: staffEmail, role: z.enum(teamRoles) }).parse(await c.req.json());
+    const member = await changeMember(db, actor.id, input);
+    return member
+      ? c.json(member, 201)
+      : c.json({ error: "Use a separate work address or edit the existing member." }, 409);
+  });
+  app.post("/api/organizer/members/:id", async (c) => {
+    const actor = await requireRole(c, permissions.access);
+    const update = z
+      .strictObject({ role: z.enum([...teamRoles, "INACTIVE"]), revision: z.number().int().nonnegative() })
+      .parse(await c.req.json());
+    const member = await changeMember(db, actor.id, { ...update, id: c.req.param("id") });
+    return member ? c.json(member) : c.json({ error: "Member changed or unavailable." }, 409);
+  });
+  app.get("/api/organizer/finance", async (c) => {
+    await requireRole(c, permissions.finance);
+    return c.json({ events: await financeSummary(db) });
+  });
+
   app.get("/api/site", async (c) => c.json({ published: await publishedConfig(db), defaults }));
 
   app.get("/api/organizer/site", async (c) => {
-    await admin(c);
+    await editor(c);
     const [state] = await db.select().from(siteState).where(eq(siteState.id, 1));
     return c.json(state ?? { revision: 0, draft: null, published: null, canRollback: false });
   });
   app.post("/api/organizer/site", async (c) => {
-    const actor = await admin(c);
+    const actor = await editor(c);
     const change = changeSchema.parse(await c.req.json());
+    if (change.action !== "save" && !can(actor.role, "publish")) {
+      return c.json({ error: "Administrator approval required." }, 403);
+    }
     // Compare revisions under a single row lock. Publish exactly the reviewed
     // draft, and retain a null snapshot when rolling back to deployment defaults.
     const next = await db.transaction(async (tx) => {
@@ -93,7 +131,7 @@ export function organizerRoutes(
   });
 
   app.post("/api/organizer/images", async (c) => {
-    const actor = await admin(c);
+    const actor = await editor(c);
     const { data } = z
       .strictObject({ data: z.string().min(16).max(1_398_104).base64() })
       .parse(await c.req.json());
@@ -106,7 +144,7 @@ export function organizerRoutes(
   app.get("/api/site/images/:id", async (c) => {
     const id = c.req.param("id");
     const config = await publishedConfig(db);
-    if (config?.site.logo !== assetPath(id) && config?.home.banner !== assetPath(id)) await admin(c);
+    if (config?.site.logo !== assetPath(id) && config?.home.banner !== assetPath(id)) await editor(c);
     const [image] = await db.select().from(siteImages).where(eq(siteImages.id, id));
     if (!image) return c.notFound();
     return c.body(new Uint8Array(Buffer.from(image.data, "base64")), 200, {
@@ -117,7 +155,7 @@ export function organizerRoutes(
   });
 
   app.get("/api/organizer/staff", async (c) => {
-    await admin(c);
+    await supervisor(c);
     const [assignments, reports] = await Promise.all([
       listAssignments(db),
       db.select().from(gateReports).orderBy(desc(gateReports.lastSeen))
@@ -125,7 +163,7 @@ export function organizerRoutes(
     return c.json({ assignments, reports });
   });
   app.post("/api/organizer/staff", async (c) => {
-    const actor = await admin(c);
+    const actor = await supervisor(c);
     const input = z
       .strictObject({
         email: staffEmail,
@@ -136,7 +174,7 @@ export function organizerRoutes(
     return c.json(await inviteStaff(db, actor.id, input), 201);
   });
   app.post("/api/organizer/staff/:id/revoke", async (c) => {
-    await admin(c);
+    await supervisor(c);
     const updated = await revokeAssignment(db, c.req.param("id"));
     return updated ? c.json(updated) : c.json({ error: "Assignment unavailable." }, 404);
   });
@@ -204,7 +242,7 @@ export function organizerRoutes(
     return result ? c.json(result) : c.json({ error: "Assignment unavailable." }, 403);
   });
   app.post("/api/organizer/reports/:id/review", async (c) => {
-    const actor = await admin(c);
+    const actor = await supervisor(c);
     const { revision } = z.strictObject({ revision: z.number().int().positive() }).parse(await c.req.json());
     const reviewed = await db.transaction(async (tx) => {
       const [row] = await tx

@@ -2,6 +2,7 @@ import {
   formatMinorUnits,
   getCurrencySpec,
   type PolicyConfig,
+  type UserRole,
   type RevocationListBundle
 } from "@ihatestubhub/core";
 
@@ -65,7 +66,7 @@ export interface IdentityRecord {
   id: string;
   email: string;
   displayName: string;
-  role: "FAN" | "ORGANIZER_ADMIN" | "GATE_STAFF";
+  role: UserRole;
   verificationLevel: string;
   passkeyRegistered: boolean;
   storeCreditCents: number;

@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Only administrators can configure issuer webhooks. Event responses omit webhook URLs. Event creation records the signed-in operator in the audit log.
+
 ### Added
 - [Multi-company preview](docs/COMPANIES.md) with an exact hostname registry, separate APIs and databases, company-specific sessions and Redis keys. Run `npm run demo:companies` for a disposable local installation.
+- [Team access](docs/ORGANIZER.md#delegate-company-access) for company administrators, website designers, event managers, gate supervisors and read-only finance staff. Access changes are audited and invalidate prior sign-ins.
+- Finance summaries show paid orders, gross charges, held balances and disputed balances by event and currency.
 - The event editor starts with the company’s published currency and follows site rollback.
 - [Organizer studio](docs/ORGANIZER.md) with theme presets, mobile and desktop preview, public JSON import/export, section ordering, navigation, image uploads, private drafts, publication and rollback.
 - Single-tier event creation, email sign-in through an operator-supplied relay, 48-hour invitations, assigned gates and staff revocation.

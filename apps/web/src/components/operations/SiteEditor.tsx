@@ -17,10 +17,12 @@ const endpoint = "/api/organizer/site";
 export function SiteEditor({
   defaults,
   visible,
+  canPublish,
   onPublished
 }: {
   defaults: SiteConfig;
   visible: boolean;
+  canPublish: boolean;
   onPublished: (config: SiteConfig) => void;
 }) {
   const { t } = useOperations();
@@ -222,19 +224,27 @@ export function SiteEditor({
           <a href="/" target="_blank" rel="noreferrer">
             {t.viewLive}
           </a>
-          <button disabled={busy || dirty || !state.canRollback} onClick={() => review("rollback")}>
-            {t.rollback}
-          </button>
-          <button disabled={busy || !dirty || !parsed.success} onClick={() => run(() => update("save"))}>
+          {canPublish && (
+            <button disabled={busy || dirty || !state.canRollback} onClick={() => review("rollback")}>
+              {t.rollback}
+            </button>
+          )}
+          <button
+            className={canPublish ? undefined : "work-primary"}
+            disabled={busy || !dirty || !parsed.success}
+            onClick={() => run(() => update("save"))}
+          >
             {t.save}
           </button>
-          <button
-            className="work-primary"
-            disabled={busy || dirty || !state.draft}
-            onClick={() => review("publish")}
-          >
-            {t.publish}
-          </button>
+          {canPublish && (
+            <button
+              className="work-primary"
+              disabled={busy || dirty || !state.draft}
+              onClick={() => review("publish")}
+            >
+              {t.publish}
+            </button>
+          )}
         </div>
       </div>
       <aside>
@@ -251,6 +261,7 @@ export function SiteEditor({
             }}
           />
           <small>{t.publicOnly}</small>
+          {!canPublish && <small>{t.draftHelp}</small>}
         </fieldset>
       </aside>
       <section className="work-canvas">
@@ -269,28 +280,30 @@ export function SiteEditor({
         </div>
         {visible && <SitePreview mobile={mobile} config={preview} events={events} />}
       </section>
-      <dialog ref={dialog}>
-        <div className="work-fields">
-          <h2>{confirmation === "publish" ? t.publishPrompt : t.rollbackPrompt}</h2>
-          <p>{t.visibility.replace("{site}", () => candidate?.site.title ?? "FairFirst Tickets")}</p>
-          <p>
-            {t.changes} {changed.map((k) => t[k]).join(", ") || t.noChanges}
-          </p>
-          {confirmation === "rollback" && <small>{t.rollbackHint}</small>}
-          <div className="work-group">
-            <button onClick={() => dialog.current?.close()}>{t.cancel}</button>
-            <button
-              className="work-primary"
-              onClick={() => {
-                dialog.current?.close();
-                if (confirmation) void run(() => update(confirmation));
-              }}
-            >
-              {confirmation === "publish" ? t.confirmPublish : t.confirmRollback}
-            </button>
+      {canPublish && (
+        <dialog ref={dialog}>
+          <div className="work-fields">
+            <h2>{confirmation === "publish" ? t.publishPrompt : t.rollbackPrompt}</h2>
+            <p>{t.visibility.replace("{site}", () => candidate?.site.title ?? "FairFirst Tickets")}</p>
+            <p>
+              {t.changes} {changed.map((k) => t[k]).join(", ") || t.noChanges}
+            </p>
+            {confirmation === "rollback" && <small>{t.rollbackHint}</small>}
+            <div className="work-group">
+              <button onClick={() => dialog.current?.close()}>{t.cancel}</button>
+              <button
+                className="work-primary"
+                onClick={() => {
+                  dialog.current?.close();
+                  if (confirmation) void run(() => update(confirmation));
+                }}
+              >
+                {confirmation === "publish" ? t.confirmPublish : t.confirmRollback}
+              </button>
+            </div>
           </div>
-        </div>
-      </dialog>
+        </dialog>
+      )}
     </div>
   );
 }

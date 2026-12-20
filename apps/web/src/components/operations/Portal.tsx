@@ -3,12 +3,15 @@ import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { messagesFor } from "@/lib/operations-messages";
 import { WorkspaceLocale, displayError } from "./language";
 import { useMemo, useEffect, useState } from "react";
-import type { SiteConfig } from "@ihatestubhub/core";
+import { can, teamRoles, type SiteConfig } from "@ihatestubhub/core";
 import { api, setSessionToken, type IdentityRecord } from "@/lib/api";
 import { SiteEditor } from "./SiteEditor";
 import { Team } from "./Team";
+import { CompanyAccess } from "./CompanyAccess";
+import { Finance, EventWorkspace } from "./CompanyEvents";
 import "./operations.css";
 
+type Tab = "site" | "team" | "access" | "finance" | "events";
 type Mode = "organizer" | "staff";
 
 export function Portal({
@@ -23,17 +26,50 @@ export function Portal({
   const [config, setConfig] = useState(initialConfig);
   const [locale, setLocale] = useState(initialConfig.site.locale);
   const t = useMemo(() => messagesFor(locale), [locale]);
-  const admin = mode === "organizer";
+  const organizer = mode === "organizer";
   const [identity, setIdentity] = useState<IdentityRecord | null>();
-  const [tab, setTab] = useState<"site" | "team">(admin ? "site" : "team");
-  const [openedTeam, setOpenedTeam] = useState(!admin);
+  const [tab, setTab] = useState<Tab>("site");
   const [sample, setSample] = useState("");
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<Awaited<ReturnType<typeof api.requestOtp>>>();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const access = identity?.role === (admin ? "ORGANIZER_ADMIN" : "GATE_STAFF");
+  const role = identity?.role;
+  const tabs: { key: Tab; label: string }[] = [];
+  if (can(role, "draft")) tabs.push({ key: "site", label: t.editor });
+  if (can(role, "gates")) tabs.push({ key: "team", label: t.team });
+  if (role === "EVENT_MANAGER") tabs.push({ key: "events", label: t.eventList });
+  if (can(role, "finance")) tabs.push({ key: "finance", label: t.FINANCE });
+  if (can(role, "access")) tabs.push({ key: "access", label: t.teamAccess });
+  const active = tabs.find((item) => item.key === tab)?.key ?? tabs[0]?.key;
+  const access = organizer ? !!active : role === "GATE_STAFF";
+  const delegated = teamRoles.find((value) => value === role);
+
+  useEffect(() => {
+    if (!organizer || !identity || !access) return;
+    let live = true;
+    async function recheck() {
+      if (document.hidden) return;
+      try {
+        const session = await api.session();
+        if (live && (session.identity?.id !== identity?.id || session.identity?.role !== identity?.role)) {
+          setIdentity(null);
+          setTab("site");
+          setError(t.sessionExpired);
+        }
+      } catch {
+        // Preserve unsaved drafts on a temporary connection failure.
+      }
+    }
+    window.addEventListener("focus", recheck);
+    const timer = window.setInterval(recheck, 60000);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", recheck);
+      window.clearInterval(timer);
+    };
+  }, [organizer, identity, access, t]);
 
   useEffect(() => {
     try {
@@ -43,7 +79,7 @@ export function Portal({
       /* The current tab can still change language. */
     }
     let live = true;
-    if (admin) {
+    if (organizer) {
       void api
         .getHealth()
         .then(async (health) => {
@@ -67,13 +103,13 @@ export function Portal({
     return () => {
       live = false;
     };
-  }, [admin]);
+  }, [organizer]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = admin ? t.studio : t.staff;
+    document.title = organizer ? t.studio : t.staff;
     setError("");
-  }, [locale, admin, t]);
+  }, [locale, organizer, t]);
 
   async function run(action: () => Promise<void>) {
     setError("");
@@ -93,22 +129,16 @@ export function Portal({
         <header className="work-bar">
           <a href="/" className="work-brand">
             <span aria-hidden="true">✦</span>
-            {admin ? t.studio : t.staff}
+            {organizer ? t.studio : t.staff}
           </a>
-          {admin && access && (
+          {organizer && delegated && <span className="work-state">{t[delegated]}</span>}
+          {organizer && tabs.length > 1 && (
             <nav>
-              <button aria-pressed={tab === "site"} onClick={() => setTab("site")}>
-                {t.editor}
-              </button>
-              <button
-                aria-pressed={tab === "team"}
-                onClick={() => {
-                  setTab("team");
-                  setOpenedTeam(true);
-                }}
-              >
-                {t.team}
-              </button>
+              {tabs.map(({ key, label }) => (
+                <button key={key} aria-pressed={active === key} onClick={() => setTab(key)}>
+                  {label}
+                </button>
+              ))}
             </nav>
           )}
           <div className="work-session">
@@ -139,6 +169,7 @@ export function Portal({
                     await api.logout();
                     setSessionToken(null);
                     setIdentity(null);
+                    setTab("site");
                     setEmail("");
                     setCode("");
                     setChallenge(undefined);
@@ -175,8 +206,8 @@ export function Portal({
               });
             }}
           >
-            <h1>{admin ? t.organizerLogin : t.employeeLogin}</h1>
-            <p>{admin ? t.adminHint : t.staffHint}</p>
+            <h1>{organizer ? t.organizerLogin : t.employeeLogin}</h1>
+            <p>{organizer ? t.adminHint : t.staffHint}</p>
             {identity && <small>{t.switchRole}</small>}
             {sample && !challenge && (
               <button type="button" onClick={() => setEmail(sample)}>
@@ -234,12 +265,22 @@ export function Portal({
           </form>
         ) : (
           <>
-            {admin && (
-              <div hidden={tab !== "site"}>
-                <SiteEditor defaults={defaults} visible={tab === "site"} onPublished={setConfig} />
+            {organizer && can(role, "draft") && (
+              <div hidden={active !== "site"}>
+                <SiteEditor
+                  defaults={defaults}
+                  visible={active === "site"}
+                  canPublish={can(role, "publish")}
+                  onPublished={setConfig}
+                />
               </div>
             )}
-            {openedTeam && tab === "team" && <Team admin={admin} identity={identity} config={config} />}
+            {(!organizer || active === "team") && (
+              <Team admin={organizer} identity={identity} config={config} />
+            )}
+            {organizer && active === "access" && <CompanyAccess />}
+            {organizer && active === "finance" && <Finance />}
+            {organizer && active === "events" && <EventWorkspace initialCurrency={config.site.currency} />}
           </>
         )}
       </div>

@@ -7,7 +7,7 @@ import { organizerRoutes, publishedConfig } from "./organizer.js";
 import { assignedGates } from "./services/staff.service.js";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
+import { permissions, companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
 import { databaseCompany, isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
@@ -263,6 +263,7 @@ export function createApp(deps: AppDependencies) {
     const body = z.object({ publicKeyHex: z.string().length(64) }).parse(await c.req.json());
     const updated = await auth.registerPasskey({
       identityId: identity.id,
+      accessRevision: identity.accessRevision,
       publicKeyHex: body.publicKeyHex
     });
     return c.json({ identity: sanitizeIdentity(updated) });
@@ -311,7 +312,7 @@ export function createApp(deps: AppDependencies) {
     if (privateVenue) return c.json({ identities: [] });
     const list = await ticketing.listIdentities();
     return c.json({
-      identities: list.map(sanitizeIdentity)
+      identities: list.filter((item) => item.role !== "INACTIVE").map(sanitizeIdentity)
     });
   });
 
@@ -335,7 +336,7 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/events", async (c) => c.json({ events: await ticketing.listEvents() }));
 
   app.post("/api/events", async (c) => {
-    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const actor = await requireRole(c, permissions.events);
     const body = z
       .object({
         slug: z.string().min(2),
@@ -358,8 +359,12 @@ export function createApp(deps: AppDependencies) {
       })
       .parse(await c.req.json());
 
+    if (body.externalIssuerWebhookUrl && actor.role !== "ORGANIZER_ADMIN") {
+      throw new HttpError(403, "Only administrators can configure issuer integrations.");
+    }
     const result = await ticketing.createEvent({
       ...body,
+      actorIdentityId: actor.id,
       startsAt: new Date(body.startsAt)
     });
     return c.json(result, 201);
