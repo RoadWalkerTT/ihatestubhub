@@ -152,6 +152,9 @@ CREATE TABLE IF NOT EXISTS gate_checkins (
   checked_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE gate_checkins ADD COLUMN IF NOT EXISTS offline_scan_id TEXT;
+ALTER TABLE gate_checkins ADD COLUMN IF NOT EXISTS operator_id TEXT;
+
 CREATE TABLE IF NOT EXISTS ticket_audit_events (
   id TEXT PRIMARY KEY,
   ticket_id TEXT,

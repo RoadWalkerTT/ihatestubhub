@@ -1,5 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { LOCALES, type LocaleKey } from "@/lib/i18n";
+import { messagesFor } from "@/lib/operations-messages";
+import { WorkspaceLocale, displayError } from "./language";
+import { useMemo, useEffect, useState } from "react";
 import type { SiteConfig } from "@ihatestubhub/core";
 import { api, setSessionToken, type IdentityRecord } from "@/lib/api";
 import { SiteEditor } from "./SiteEditor";
@@ -8,7 +11,17 @@ import "./operations.css";
 
 type Mode = "organizer" | "staff";
 
-export function Portal({ mode, defaults }: { mode: Mode; defaults: SiteConfig }) {
+export function Portal({
+  mode,
+  defaults,
+  initialLocale
+}: {
+  mode: Mode;
+  defaults: SiteConfig;
+  initialLocale: LocaleKey;
+}) {
+  const [locale, setLocale] = useState(initialLocale);
+  const t = useMemo(() => messagesFor(locale), [locale]);
   const admin = mode === "organizer";
   const [identity, setIdentity] = useState<IdentityRecord | null>();
   const [tab, setTab] = useState<"site" | "team">(admin ? "site" : "team");
@@ -22,6 +35,12 @@ export function Portal({ mode, defaults }: { mode: Mode; defaults: SiteConfig })
   const access = identity?.role === (admin ? "ORGANIZER_ADMIN" : "GATE_STAFF");
 
   useEffect(() => {
+    try {
+      const preference = localStorage.getItem("fairfirst.workspace.locale");
+      if (preference && Object.hasOwn(LOCALES, preference)) setLocale(preference as LocaleKey);
+    } catch {
+      /* The current tab can still change language. */
+    }
     let live = true;
     if (admin) {
       void api
@@ -40,7 +59,7 @@ export function Portal({ mode, defaults }: { mode: Mode; defaults: SiteConfig })
       })
       .catch(() => {
         if (live) {
-          setError("Unable to check your session.");
+          setError(t.sessionError);
           setIdentity(null);
         }
       });
@@ -49,155 +68,180 @@ export function Portal({ mode, defaults }: { mode: Mode; defaults: SiteConfig })
     };
   }, [admin]);
 
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = admin ? t.studio : t.staff;
+    setError("");
+  }, [locale, admin, t]);
+
   async function run(action: () => Promise<void>) {
     setError("");
     setBusy(true);
     try {
       await action();
     } catch (e) {
-      setError((e as Error).message);
+      setError(displayError(t, e, challenge ? t.invalidCode : t.deliveryFailed));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="workspace">
-      <header className="work-bar">
-        <a href="/" className="work-brand">
-          <span aria-hidden="true">✦</span>
-          {admin ? "Organizer studio" : "Gate staff"}
-        </a>
-        {admin && access && (
-          <nav>
-            <button aria-pressed={tab === "site"} onClick={() => setTab("site")}>
-              Site editor
-            </button>
-            <button
-              aria-pressed={tab === "team"}
-              onClick={() => {
-                setTab("team");
-                setOpenedTeam(true);
-              }}
-            >
-              Gate team
-            </button>
-          </nav>
-        )}
-        {identity && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                await api.logout();
-                setSessionToken(null);
-                setIdentity(null);
-                setEmail("");
-                setCode("");
-                setChallenge(undefined);
-              })
-            }
-          >
-            Sign out
-          </button>
-        )}
-      </header>
-      {error && (
-        <div role="alert" className="work-error">
-          {error}
-        </div>
-      )}
-      {identity === undefined ? (
-        <p className="work-center">Checking session…</p>
-      ) : !access || !identity ? (
-        <form
-          className="work-card work-login"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              if (!challenge) {
-                setChallenge(await api.requestOtp(email));
-                return;
-              }
-              const res = await api.verifyOtp(challenge.challengeId, code);
-              setSessionToken(null);
-              setCode("");
-              setChallenge(undefined);
-              setIdentity(res.identity);
-            });
-          }}
-        >
-          <h1>{admin ? "Organizer sign-in" : "Staff sign-in"}</h1>
-          <p>
-            {admin
-              ? "Use your organizer email to edit the site and manage gate access."
-              : "Use the work address your organizer invited."}
-          </p>
-          {identity && <small>Sign in with a different account to switch roles.</small>}
-          {sample && !challenge && (
-            <button type="button" onClick={() => setEmail(sample)}>
-              Use demo organizer
-            </button>
-          )}
-          <label>
-            Work email
-            <input
-              type="email"
-              autoComplete="email"
-              value={email}
-              required
-              disabled={busy || !!challenge}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          {challenge && (
-            <>
-              <label>
-                Sign-in code
-                <input
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  value={code}
-                  required
-                  onChange={(e) => setCode(e.target.value)}
-                />
-              </label>
-              {challenge.devPreviewCode ? (
-                <small>
-                  Test code <strong>{challenge.devPreviewCode}</strong>
-                </small>
-              ) : (
-                <small>Check your inbox. The code expires in ten minutes.</small>
-              )}
+    <WorkspaceLocale.Provider value={locale}>
+      <div className="workspace" lang={locale}>
+        <header className="work-bar">
+          <a href="/" className="work-brand">
+            <span aria-hidden="true">✦</span>
+            {admin ? t.studio : t.staff}
+          </a>
+          {admin && access && (
+            <nav>
+              <button aria-pressed={tab === "site"} onClick={() => setTab("site")}>
+                {t.editor}
+              </button>
               <button
-                type="button"
-                disabled={busy}
+                aria-pressed={tab === "team"}
                 onClick={() => {
-                  setChallenge(undefined);
-                  setCode("");
-                  setError("");
+                  setTab("team");
+                  setOpenedTeam(true);
                 }}
               >
-                Use another email or request a new code
+                {t.team}
               </button>
-            </>
+            </nav>
           )}
-          <button type="submit" className="work-primary" disabled={busy}>
-            {challenge ? "Sign in" : "Request code"}
-          </button>
-        </form>
-      ) : (
-        <>
-          {admin && (
-            <div hidden={tab !== "site"}>
-              <SiteEditor defaults={defaults} visible={tab === "site"} />
-            </div>
-          )}
-          {openedTeam && tab === "team" && <Team admin={admin} identity={identity} config={defaults} />}
-        </>
-      )}
-    </div>
+          <div className="work-session">
+            <select
+              aria-label={t.languageSelector}
+              value={locale}
+              onChange={(e) => {
+                const next = e.target.value as LocaleKey;
+                setLocale(next);
+                try {
+                  localStorage.setItem("fairfirst.workspace.locale", next);
+                } catch {
+                  /* This tab only. */
+                }
+              }}
+            >
+              {Object.entries(LOCALES).map(([key, strings]) => (
+                <option key={key} value={key} lang={key}>
+                  {strings.label}
+                </option>
+              ))}
+            </select>
+            {identity && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await api.logout();
+                    setSessionToken(null);
+                    setIdentity(null);
+                    setEmail("");
+                    setCode("");
+                    setChallenge(undefined);
+                  })
+                }
+              >
+                {t.signOut}
+              </button>
+            )}
+          </div>
+        </header>
+        {error && (
+          <div role="alert" className="work-error">
+            {error}
+          </div>
+        )}
+        {identity === undefined ? (
+          <p className="work-center">{t.checking}</p>
+        ) : !access || !identity ? (
+          <form
+            className="work-card work-login"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                if (!challenge) {
+                  setChallenge(await api.requestOtp(email));
+                  return;
+                }
+                const res = await api.verifyOtp(challenge.challengeId, code);
+                setSessionToken(null);
+                setCode("");
+                setChallenge(undefined);
+                setIdentity(res.identity);
+              });
+            }}
+          >
+            <h1>{admin ? t.organizerLogin : t.employeeLogin}</h1>
+            <p>{admin ? t.adminHint : t.staffHint}</p>
+            {identity && <small>{t.switchRole}</small>}
+            {sample && !challenge && (
+              <button type="button" onClick={() => setEmail(sample)}>
+                {t.useDemo}
+              </button>
+            )}
+            <label>
+              {t.email}
+              <input
+                type="email"
+                autoComplete="email"
+                value={email}
+                required
+                disabled={busy || !!challenge}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            {challenge && (
+              <>
+                <label>
+                  {t.code}
+                  <input
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={code}
+                    required
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                </label>
+                {challenge.devPreviewCode ? (
+                  <small>
+                    {t.testCode} <strong>{challenge.devPreviewCode}</strong>
+                  </small>
+                ) : (
+                  <small>{t.checkInbox}</small>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setChallenge(undefined);
+                    setCode("");
+                    setError("");
+                  }}
+                >
+                  {t.newCode}
+                </button>
+              </>
+            )}
+            <button type="submit" className="work-primary" disabled={busy}>
+              {challenge ? t.signIn : t.requestCode}
+            </button>
+          </form>
+        ) : (
+          <>
+            {admin && (
+              <div hidden={tab !== "site"}>
+                <SiteEditor defaults={defaults} visible={tab === "site"} />
+              </div>
+            )}
+            {openedTeam && tab === "team" && <Team admin={admin} identity={identity} config={defaults} />}
+          </>
+        )}
+      </div>
+    </WorkspaceLocale.Provider>
   );
 }

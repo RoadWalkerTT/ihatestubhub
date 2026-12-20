@@ -441,10 +441,17 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     });
 
     // Two offline gates both scanned the same FairPass during a venue network outage
+    const original = {
+      token: pass.token,
+      gateId: "GATE-NORTH-1",
+      scannedAtUnixSec: nowSec + 5,
+      scanId: crypto.randomUUID()
+    };
     const syncRes = await services.gate.syncOfflineCheckInBatch({
       eventId: ev.event.id,
+      staffId: "operator-a",
       scans: [
-        { token: pass.token, gateId: "GATE-NORTH-1", scannedAtUnixSec: nowSec + 5 },
+        original,
         { token: pass.token, gateId: "GATE-SOUTH-2", scannedAtUnixSec: nowSec + 20 }
       ]
     });
@@ -452,6 +459,26 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     expect(syncRes.syncedCount).toBe(1);
     expect(syncRes.conflictCount).toBe(1);
     expect(syncRes.rejectedCount).toBe(0);
+    const retry = await services.gate.syncOfflineCheckInBatch({
+      eventId: ev.event.id,
+      staffId: "operator-a",
+      scans: [
+        original,
+        { ...original, gateId: "GATE-SOUTH-2" },
+        { ...original, scanId: crypto.randomUUID() },
+        { ...original, scannedAtUnixSec: original.scannedAtUnixSec + 1 }
+      ]
+    });
+    expect(retry.results[0]).toEqual(syncRes.results[0]);
+    expect(retry.results.map((r) => r.status)).toEqual([
+      "SYNCED", "CONFLICT_DUPLICATE", "CONFLICT_DUPLICATE", "CONFLICT_DUPLICATE"
+    ]);
+    const other = await services.gate.syncOfflineCheckInBatch({
+      eventId: ev.event.id,
+      staffId: "operator-b",
+      scans: [original]
+    });
+    expect(other.conflictCount).toBe(1);
   });
 
   it("enforces production fail-fast for missing secrets and never leaks identity hashes over HTTP", async () => {

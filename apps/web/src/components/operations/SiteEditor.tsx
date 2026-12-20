@@ -1,3 +1,4 @@
+import { useOperations, displayError } from "./language";
 import { useEffect, useRef, useState } from "react";
 import { parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord } from "@/lib/api";
@@ -14,6 +15,7 @@ interface State {
 const endpoint = "/api/organizer/site";
 
 export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visible: boolean }) {
+  const { t } = useOperations();
   const [state, setState] = useState<State>();
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [history, setHistory] = useState<SiteConfig[]>([defaults]);
@@ -50,7 +52,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
         setHistory([result.draft ?? result.published ?? defaults]);
       })
       .catch(() => {
-        if (active) setError("Could not load the site. Sign in again or reload.");
+        if (active) setError(t.siteLoadError);
       });
     return () => {
       active = false;
@@ -81,7 +83,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message);
+      setError(displayError(t, e));
     } finally {
       setBusy(false);
     }
@@ -99,13 +101,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
     setState(next);
     setHistory([next.draft ?? next.published ?? defaults]);
     setIndex(0);
-    setMessage(
-      action === "save"
-        ? "Draft saved privately."
-        : action === "publish"
-          ? "Site published."
-          : "Previous site restored."
-    );
+    setMessage(action === "save" ? t.saved : action === "publish" ? t.published : t.restored);
   }
   function review(action: "publish" | "rollback") {
     setConfirmation(action);
@@ -123,21 +119,20 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   async function importFile(file: File) {
-    if (file.size > 1024 * 1024) throw new Error("Choose a JSON file under 1 MiB.");
+    if (file.size > 1024 * 1024) throw new Error(t.jsonSize);
     const raw = await file.text();
-    if (!raw.trim()) throw new Error("This file is empty.");
+    if (!raw.trim()) throw new Error(t.emptyFile);
     change(parseSiteConfig(raw));
   }
   async function upload(file: File, key: "logo" | "banner") {
-    if (file.size > 1024 * 1024) throw new Error("Choose an image under 1 MiB.");
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
-      throw new Error("Use a PNG, JPEG or WebP.");
+    if (file.size > 1024 * 1024) throw new Error(t.imageSize);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error(t.imageFormat);
     const bitmap = await createImageBitmap(file);
     bitmap.close();
     const data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result).split(",")[1]!);
-      reader.onerror = () => reject(new Error("Unable to read this image."));
+      reader.onerror = () => reject(new Error(t.imageError));
       reader.readAsDataURL(file);
     });
     const { path } = await request<{ path: string }>("/api/organizer/images", {
@@ -154,7 +149,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
   if (!state)
     return (
       <p className="work-center" role="status">
-        {error || "Loading site…"}
+        {error || t.loadingSite}
       </p>
     );
   const live = state.published ?? defaults;
@@ -166,7 +161,10 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
     : [];
   const issue = parsed.success
     ? error
-    : "Check " + (parsed.error.issues[0]?.path.join(".") || "the configuration") + " before saving.";
+    : t.validation.replace(
+        "{field}",
+        t[parsed.error.issues[0]?.path[0] as keyof SiteConfig] ?? t.configuration
+      );
   return (
     <div className="work-editor">
       <div className="work-tools">
@@ -179,7 +177,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
               setError("");
             }}
           >
-            Undo
+            {t.undo}
           </button>
           <button
             disabled={busy || index === history.length - 1}
@@ -189,14 +187,14 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
               setError("");
             }}
           >
-            Redo
+            {t.redo}
           </button>
           <input
             ref={picker}
             type="file"
             hidden
             accept=".json,application/json"
-            aria-label="Import site configuration"
+            aria-label={t.importLabel}
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
@@ -204,36 +202,36 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
             }}
           />
           <button disabled={busy} onClick={() => picker.current?.click()}>
-            Import
+            {t.importAction}
           </button>
           <button disabled={!parsed.success} onClick={exportFile}>
-            Export JSON
+            {t.exportAction}
           </button>
         </div>
         <div className="work-group">
           <a href="/" target="_blank" rel="noreferrer">
-            View live site ↗
+            {t.viewLive}
           </a>
           <button disabled={busy || dirty || !state.canRollback} onClick={() => review("rollback")}>
-            Roll back
+            {t.rollback}
           </button>
           <button disabled={busy || !dirty || !parsed.success} onClick={() => run(() => update("save"))}>
-            Save draft
+            {t.save}
           </button>
           <button
             className="work-primary"
             disabled={busy || dirty || !state.draft}
             onClick={() => review("publish")}
           >
-            Publish
+            {t.publish}
           </button>
         </div>
       </div>
       <aside>
         <fieldset disabled={busy}>
           <div className="work-row">
-            <h2>Customize</h2>
-            <button onClick={() => change(defaults)}>Use defaults</button>
+            <h2>{t.customize}</h2>
+            <button onClick={() => change(defaults)}>{t.useDefaults}</button>
           </div>
           <WebsiteFields
             config={config}
@@ -242,41 +240,35 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
               void run(() => upload(file, k));
             }}
           />
-          <small>
-            Use public content only. Save a draft to keep your edits. Exported JSON references uploaded files
-            on this installation.
-          </small>
+          <small>{t.publicOnly}</small>
         </fieldset>
       </aside>
       <section className="work-canvas">
         <div className="work-row">
           <div className="work-group">
             <button aria-pressed={!mobile} onClick={() => setMobile(false)}>
-              Desktop
+              {t.desktop}
             </button>
             <button aria-pressed={mobile} onClick={() => setMobile(true)}>
-              Mobile
+              {t.mobile}
             </button>
           </div>
           <span role={issue ? "alert" : "status"}>
-            {issue || message || (dirty ? "Unsaved changes" : state.draft ? "Private draft" : "Live site")}
+            {issue || message || (dirty ? t.unsaved : state.draft ? t.draft : t.live)}
           </span>
         </div>
         {visible && <SitePreview mobile={mobile} config={preview} events={events} />}
       </section>
       <dialog ref={dialog}>
         <div className="work-fields">
-          <h2>{confirmation === "publish" ? "Publish this draft?" : "Restore the previous site?"}</h2>
+          <h2>{confirmation === "publish" ? t.publishPrompt : t.rollbackPrompt}</h2>
+          <p>{t.visibility.replace("{site}", () => candidate?.site.title ?? "FairFirst Tickets")}</p>
           <p>
-            {candidate?.site.title ?? "FairFirst Tickets"} will be visible to visitors on their next page
-            load.
+            {t.changes} {changed.map((k) => t[k]).join(", ") || t.noChanges}
           </p>
-          <p>Changed settings · {changed.join(", ") || "No changes"}</p>
-          {confirmation === "rollback" && (
-            <small>This uses the single saved rollback. Any private draft stays available.</small>
-          )}
+          {confirmation === "rollback" && <small>{t.rollbackHint}</small>}
           <div className="work-group">
-            <button onClick={() => dialog.current?.close()}>Cancel</button>
+            <button onClick={() => dialog.current?.close()}>{t.cancel}</button>
             <button
               className="work-primary"
               onClick={() => {
@@ -284,7 +276,7 @@ export function SiteEditor({ defaults, visible }: { defaults: SiteConfig; visibl
                 if (confirmation) void run(() => update(confirmation));
               }}
             >
-              {confirmation === "publish" ? "Confirm publish" : "Confirm rollback"}
+              {confirmation === "publish" ? t.confirmPublish : t.confirmRollback}
             </button>
           </div>
         </div>

@@ -1,0 +1,760 @@
+import type { LocaleKey } from "./i18n";
+
+// Columns follow this fixed order so missing translations fail type checking.
+const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
+const translations = {
+  studio: [
+    "Organizer studio",
+    "主辦方工作室",
+    "Espace organisateur",
+    "Veranstalterbereich",
+    "主催者スタジオ"
+  ],
+  staff: ["Gate staff", "驗票人員", "Équipe de contrôle", "Einlasspersonal", "入場スタッフ"],
+  editor: ["Site editor", "網站編輯器", "Éditeur du site", "Website-Editor", "サイト編集"],
+  team: ["Gate team", "驗票團隊", "Équipe d’entrée", "Einlassteam", "入場管理"],
+  signOut: ["Sign out", "登出", "Se déconnecter", "Abmelden", "ログアウト"],
+  checking: [
+    "Checking session…",
+    "正在確認登入狀態…",
+    "Vérification de la session…",
+    "Anmeldung wird geprüft…",
+    "ログイン状態を確認中…"
+  ],
+  sessionError: [
+    "Unable to check your session.",
+    "無法確認登入狀態。",
+    "Impossible de vérifier la session.",
+    "Anmeldung konnte nicht geprüft werden.",
+    "ログイン状態を確認できません。"
+  ],
+  organizerLogin: [
+    "Organizer sign-in",
+    "主辦方登入",
+    "Connexion organisateur",
+    "Anmeldung für Veranstalter",
+    "主催者ログイン"
+  ],
+  employeeLogin: [
+    "Staff sign-in",
+    "工作人員登入",
+    "Connexion du personnel",
+    "Anmeldung für Personal",
+    "スタッフログイン"
+  ],
+  adminHint: [
+    "Use your organizer email to edit the site and manage gate access.",
+    "以主辦方信箱登入，即可編輯網站和管理閘口權限。",
+    "Utilisez votre adresse d’organisateur pour modifier le site et gérer les accès.",
+    "Melden Sie sich mit Ihrer Veranstalteradresse an, um die Website und die Einlassrechte zu verwalten.",
+    "主催者のメールアドレスでログインして、サイトの編集やゲートの権限管理を行います。"
+  ],
+  staffHint: [
+    "Use the work address your organizer invited.",
+    "請使用主辦方邀請的工作信箱。",
+    "Utilisez l’adresse professionnelle invitée par l’organisateur.",
+    "Verwenden Sie die dienstliche E-Mail-Adresse, an die die Einladung ging.",
+    "主催者から招待された勤務先のメールアドレスを使用してください。"
+  ],
+  switchRole: [
+    "Sign in with a different account to switch roles.",
+    "請用其他帳號登入以切換身分。",
+    "Changez de compte pour changer de rôle.",
+    "Melden Sie sich für eine andere Rolle mit einem anderen Konto an.",
+    "役割を切り替えるには別のアカウントでログインしてください。"
+  ],
+  useDemo: [
+    "Use demo organizer",
+    "使用示範主辦方帳號",
+    "Utiliser le compte de démonstration",
+    "Demokonto verwenden",
+    "デモ主催者を使用"
+  ],
+  email: [
+    "Work email",
+    "工作信箱",
+    "Adresse professionnelle",
+    "Dienstliche E-Mail-Adresse",
+    "勤務先のメールアドレス"
+  ],
+  code: ["Sign-in code", "登入驗證碼", "Code de connexion", "Anmeldecode", "ログインコード"],
+  testCode: ["Test code", "測試驗證碼", "Code de test", "Testcode", "テストコード"],
+  checkInbox: [
+    "Check your inbox. The code expires in ten minutes.",
+    "請查看收件匣，驗證碼十分鐘內有效。",
+    "Consultez votre messagerie. Le code expire dans dix minutes.",
+    "Prüfen Sie Ihr Postfach. Der Code ist zehn Minuten gültig.",
+    "受信トレイをご確認ください。コードの有効期限は10分です。"
+  ],
+  newCode: [
+    "Use another email or request a new code",
+    "更換信箱或重新取得驗證碼",
+    "Changer d’adresse ou demander un nouveau code",
+    "Adresse ändern oder neuen Code anfordern",
+    "メールアドレスを変更またはコードを再発行"
+  ],
+  signIn: ["Sign in", "登入", "Se connecter", "Anmelden", "ログイン"],
+  requestCode: ["Request code", "取得驗證碼", "Demander un code", "Code anfordern", "コードを取得"],
+  languageSelector: [
+    "Workspace language",
+    "工作區語言",
+    "Langue de l’espace",
+    "Sprache des Arbeitsbereichs",
+    "管理画面の言語"
+  ],
+  cancel: ["Cancel", "取消", "Annuler", "Abbrechen", "キャンセル"],
+  refresh: ["Refresh", "重新整理", "Actualiser", "Aktualisieren", "更新"],
+  allGates: ["All gates", "所有閘口", "Toutes les entrées", "Alle Eingänge", "すべてのゲート"],
+  yourAssignments: ["Your assignments", "我的驗票任務", "Vos affectations", "Ihre Einsätze", "担当ゲート"],
+  invited: [
+    "Invitation created. Share the staff link privately with the invited employee.",
+    "邀請已建立。請私下將登入連結傳給受邀人員。",
+    "Invitation créée. Transmettez le lien en privé à la personne invitée.",
+    "Einladung erstellt. Senden Sie der eingeladenen Person den Link privat.",
+    "招待を作成しました。対象のスタッフにログインリンクを個別に共有してください。"
+  ],
+  inviteStaff: [
+    "Invite gate staff",
+    "邀請驗票人員",
+    "Inviter du personnel",
+    "Einlasspersonal einladen",
+    "入場スタッフを招待"
+  ],
+  assignmentHint: [
+    "Give one work address access to one gate. The employee has 48 hours to accept.",
+    "每次為一個工作信箱指派一個閘口。員工須在 48 小時內接受邀請。",
+    "Affectez une adresse professionnelle à une entrée. La personne a 48 heures pour accepter.",
+    "Weisen Sie einer dienstlichen Adresse einen Eingang zu. Die Einladung gilt 48 Stunden.",
+    "勤務先のアドレスごとにゲートを1つ割り当てます。48時間以内に招待を承認してください。"
+  ],
+  staffEmail: [
+    "Staff email",
+    "員工信箱",
+    "E-mail du personnel",
+    "E-Mail der Einsatzkraft",
+    "スタッフのメールアドレス"
+  ],
+  event: ["Event", "活動", "Événement", "Veranstaltung", "イベント"],
+  gate: ["Gate ID", "閘口編號", "Identifiant de l’entrée", "Eingangskennung", "ゲートID"],
+  invite: ["Create invitation", "建立邀請", "Créer une invitation", "Einladung erstellen", "招待を作成"],
+  link: [
+    "Staff sign-in link",
+    "員工登入連結",
+    "Lien de connexion du personnel",
+    "Anmeldelink für Personal",
+    "スタッフ用ログインリンク"
+  ],
+  linkHelp: [
+    "Send this link yourself. Employees sign in with a one-time code. Use a separate address from a fan or organizer account.",
+    "請自行分享連結。員工以一次性驗證碼登入，請勿使用觀眾或主辦方帳號的信箱。",
+    "Transmettez ce lien vous-même. Le personnel se connecte avec un code à usage unique. Utilisez une adresse distincte de celle du public ou de l’organisateur.",
+    "Versenden Sie den Link selbst. Die Anmeldung erfolgt per Einmalcode. Verwenden Sie eine andere Adresse als für Fan- oder Veranstalterkonten.",
+    "このリンクはご自身で共有してください。スタッフはワンタイムコードでログインします。来場者や主催者とは別のメールアドレスをご利用ください。"
+  ],
+  reports: [
+    "Scanner reports · {count} with outstanding scans",
+    "驗票裝置回報 · {count} 筆回報有待處理紀錄",
+    "Rapports des lecteurs · {count} avec des scans en attente",
+    "Scannerberichte · {count} mit offenen Scans",
+    "スキャナー報告 · 未処理の記録がある報告は{count}件"
+  ],
+  reportHint: [
+    "Latest reports per gate and device. Offline devices may have further scans. Refresh after reconnecting.",
+    "以下為各閘口及裝置的最新回報。離線裝置可能還有其他紀錄，請於重新連線後重新整理。",
+    "Dernier rapport par entrée et appareil. Des scans peuvent rester hors ligne. Actualisez après la reconnexion.",
+    "Letzter Bericht je Eingang und Gerät. Offlinegeräte können weitere Scans enthalten. Nach der Verbindung aktualisieren.",
+    "各ゲートと端末の最新報告です。オフライン端末には未報告の記録がある場合があります。再接続後に更新してください。"
+  ],
+  device: ["Device", "裝置", "Appareil", "Gerät", "端末"],
+  queued: [
+    "{count} queued",
+    "佇列中有 {count} 筆",
+    "En attente · {count}",
+    "In Warteschlange · {count}",
+    "待機中 {count}件"
+  ],
+  lastSeen: ["Last seen", "最後連線", "Dernière connexion", "Zuletzt online", "最終接続"],
+  reported: ["Reported", "回報時間", "Rapport du", "Gemeldet am", "報告日時"],
+  reviewWait: [
+    "Reviewed. Waiting for the device to reconnect.",
+    "已審核，等待裝置重新連線。",
+    "Examen terminé. En attente de reconnexion de l’appareil.",
+    "Geprüft. Warten auf erneute Verbindung des Geräts.",
+    "確認済みです。端末の再接続を待っています。"
+  ],
+  review: ["Review conflicts", "審核衝突", "Examiner les conflits", "Konflikte prüfen", "競合を確認"],
+  reviewHint: [
+    "Check the original entry with the gate lead. Acknowledging clears these rejected records when the scanner reconnects. It does not grant admission.",
+    "請與閘口主管核對原始入場紀錄。確認後，裝置將於重新連線時清除這些遭拒紀錄。此操作不會核准入場。",
+    "Vérifiez l’entrée initiale avec le responsable. La confirmation efface ces refus à la reconnexion du lecteur. Elle n’autorise aucune entrée.",
+    "Prüfen Sie den ersten Einlass mit der Einlassleitung. Nach der Bestätigung werden die abgelehnten Scans beim nächsten Verbinden gelöscht. Es wird kein Einlass gewährt.",
+    "元の入場記録を責任者と照合してください。確認後、端末の再接続時にこれらの拒否記録が消えます。入場は許可されません。"
+  ],
+  reviewed: [
+    "Review recorded in the audit trail.",
+    "審核結果已寫入稽核紀錄。",
+    "Examen consigné dans le journal d’audit.",
+    "Prüfung im Protokoll erfasst.",
+    "確認結果を監査ログに記録しました。"
+  ],
+  acknowledge: [
+    "Acknowledge rejected scans",
+    "確認遭拒的驗票紀錄",
+    "Confirmer les scans refusés",
+    "Abgelehnte Scans bestätigen",
+    "拒否された記録を確認"
+  ],
+  assignments: ["Assignments", "閘口指派", "Affectations", "Einsätze", "割り当て"],
+  loading: ["Loading…", "載入中…", "Chargement…", "Wird geladen…", "読み込み中…"],
+  none: [
+    "No assignments yet.",
+    "尚未指派閘口。",
+    "Aucune affectation pour le moment.",
+    "Noch keine Einsätze.",
+    "割り当てはありません。"
+  ],
+  revoked: ["Revoked", "已撤銷", "Révoquée", "Widerrufen", "取り消し済み"],
+  active: ["Active", "有效", "Active", "Aktiv", "有効"],
+  expired: ["Expired", "已到期", "Expirée", "Abgelaufen", "期限切れ"],
+  pending: ["Pending", "待接受", "En attente", "Ausstehend", "承認待ち"],
+  acceptHint: [
+    "Accept to start scanning.",
+    "接受邀請後即可驗票。",
+    "Acceptez pour commencer le contrôle.",
+    "Einladung zum Scannen annehmen.",
+    "承認するとスキャンを開始できます。"
+  ],
+  staffAccess: ["Staff access", "員工權限", "Accès du personnel", "Personalzugang", "スタッフ権限"],
+  revokedNotice: [
+    "Online gate access revoked.",
+    "已撤銷線上驗票權限。",
+    "Accès en ligne révoqué.",
+    "Online-Zugang zum Eingang widerrufen.",
+    "オンラインでのゲート権限を取り消しました。"
+  ],
+  confirmRevoke: [
+    "Confirm revoke",
+    "確認撤銷",
+    "Confirmer la révocation",
+    "Widerruf bestätigen",
+    "取り消しを確定"
+  ],
+  revoke: ["Revoke", "撤銷", "Révoquer", "Widerrufen", "取り消す"],
+  accepted: [
+    "Invitation accepted.",
+    "已接受邀請。",
+    "Invitation acceptée.",
+    "Einladung angenommen.",
+    "招待を承認しました。"
+  ],
+  accept: ["Accept invitation", "接受邀請", "Accepter l’invitation", "Einladung annehmen", "招待を承認"],
+  openScanner: ["Open scanner", "開啟驗票器", "Ouvrir le lecteur", "Scanner öffnen", "スキャナーを開く"],
+  future: [
+    "Choose a future date and time.",
+    "請選擇未來的日期和時間。",
+    "Choisissez une date et une heure à venir.",
+    "Wählen Sie einen zukünftigen Termin.",
+    "現在より後の日時を選択してください。"
+  ],
+  decimals: [
+    "Check the number of decimal places for this currency.",
+    "請確認此幣別的小數位數。",
+    "Vérifiez les décimales de cette devise.",
+    "Prüfen Sie die Nachkommastellen für diese Währung.",
+    "この通貨の小数点以下の桁数を確認してください。"
+  ],
+  priceError: [
+    "Check the ticket price.",
+    "請確認票價。",
+    "Vérifiez le prix du billet.",
+    "Prüfen Sie den Ticketpreis.",
+    "チケットの価格を確認してください。"
+  ],
+  created: [
+    "Event created. Select it below to invite gate staff.",
+    "已建立活動。請在下方選取活動以邀請驗票人員。",
+    "Événement créé. Sélectionnez-le ci-dessous pour inviter le personnel.",
+    "Veranstaltung erstellt. Wählen Sie sie unten aus, um Personal einzuladen.",
+    "イベントを作成しました。下で選択してスタッフを招待してください。"
+  ],
+  createEvent: [
+    "Create an event",
+    "建立活動",
+    "Créer un événement",
+    "Veranstaltung erstellen",
+    "イベントを作成"
+  ],
+  createHint: [
+    "Create a public event with one ticket tier. Check the policy preset, currency and venue time before publishing.",
+    "建立單一票種的公開活動。發布前請核對規則、幣別及場地當地時間。",
+    "Créez un événement public avec un seul tarif. Vérifiez les règles, la devise et l’heure locale avant publication.",
+    "Erstellen Sie eine öffentliche Veranstaltung mit einer Preiskategorie. Prüfen Sie die Regeln, die Währung und die Ortszeit vor der Veröffentlichung.",
+    "券種が1つの公開イベントを作成します。公開前に規定、通貨、会場の現地時間をご確認ください。"
+  ],
+  eventName: ["Event name", "活動名稱", "Nom de l’événement", "Veranstaltungsname", "イベント名"],
+  slug: ["Website slug", "網址代稱", "Identifiant dans l’URL", "URL-Kürzel", "URLの末尾"],
+  city: ["City", "城市", "Ville", "Stadt", "市区町村"],
+  venue: ["Venue", "場館", "Lieu", "Veranstaltungsort", "会場"],
+  start: [
+    "Start in this device’s time zone",
+    "開始時間（依本裝置時區）",
+    "Début dans le fuseau de cet appareil",
+    "Beginn in der Zeitzone dieses Geräts",
+    "開始日時（この端末のタイムゾーン）"
+  ],
+  policy: ["Policy preset", "規則範本", "Règles prédéfinies", "Regelvorlage", "規定のテンプレート"],
+  choosePolicy: [
+    "Choose a preset",
+    "選擇範本",
+    "Choisir des règles",
+    "Vorlage auswählen",
+    "テンプレートを選択"
+  ],
+  tier: ["Ticket tier", "票種", "Catégorie de billet", "Preiskategorie", "券種"],
+  general: ["General admission", "一般入場", "Entrée générale", "Freie Platzwahl", "一般入場"],
+  capacity: ["Capacity", "總票數", "Capacité", "Kapazität", "定員"],
+  currency: ["Currency", "幣別", "Devise", "Währung", "通貨"],
+  faceValue: ["Face value", "票面價格", "Valeur faciale", "Nennwert", "額面価格"],
+  publishEvent: [
+    "Publish event",
+    "發布活動",
+    "Publier l’événement",
+    "Veranstaltung veröffentlichen",
+    "イベントを公開"
+  ],
+  siteLoadError: [
+    "Could not load the site. Sign in again or reload.",
+    "無法載入網站。請重新登入或整理頁面。",
+    "Chargement impossible. Reconnectez-vous ou rechargez la page.",
+    "Website konnte nicht geladen werden. Melden Sie sich erneut an oder laden Sie die Seite neu.",
+    "サイトを読み込めません。再ログインするかページを再読み込みしてください。"
+  ],
+  saved: [
+    "Draft saved privately.",
+    "已儲存私人草稿。",
+    "Brouillon privé enregistré.",
+    "Privater Entwurf gespeichert.",
+    "非公開の下書きを保存しました。"
+  ],
+  published: [
+    "Site published.",
+    "網站已發布。",
+    "Site publié.",
+    "Website veröffentlicht.",
+    "サイトを公開しました。"
+  ],
+  restored: [
+    "Previous site restored.",
+    "網站已還原至上一版。",
+    "Version précédente restaurée.",
+    "Vorherige Version wiederhergestellt.",
+    "以前のバージョンを復元しました。"
+  ],
+  jsonSize: [
+    "Choose a JSON file under 1 MiB.",
+    "請選擇小於 1 MiB 的 JSON 檔。",
+    "Choisissez un fichier JSON de moins de 1 Mio.",
+    "Wählen Sie eine JSON-Datei unter 1 MiB.",
+    "1 MiB以下のJSONファイルを選択してください。"
+  ],
+  emptyFile: [
+    "This file is empty.",
+    "檔案是空的。",
+    "Ce fichier est vide.",
+    "Die Datei ist leer.",
+    "ファイルが空です。"
+  ],
+  imageSize: [
+    "Choose an image under 1 MiB.",
+    "請選擇小於 1 MiB 的圖片。",
+    "Choisissez une image de moins de 1 Mio.",
+    "Wählen Sie ein Bild unter 1 MiB.",
+    "1 MiB以下の画像を選択してください。"
+  ],
+  imageFormat: [
+    "Use a PNG, JPEG or WebP.",
+    "請使用 PNG、JPEG 或 WebP 圖片。",
+    "Utilisez une image PNG, JPEG ou WebP.",
+    "Verwenden Sie PNG, JPEG oder WebP.",
+    "PNG、JPEG、WebPの画像を使用してください。"
+  ],
+  imageError: [
+    "Unable to read this image.",
+    "無法讀取圖片。",
+    "Impossible de lire cette image.",
+    "Bild konnte nicht gelesen werden.",
+    "この画像を読み込めません。"
+  ],
+  loadingSite: [
+    "Loading site…",
+    "正在載入網站…",
+    "Chargement du site…",
+    "Website wird geladen…",
+    "サイトを読み込み中…"
+  ],
+  validation: [
+    "Check {field} before saving.",
+    "儲存前請檢查「{field}」。",
+    "Vérifiez le champ « {field} » avant d’enregistrer.",
+    "Prüfen Sie „{field}“ vor dem Speichern.",
+    "保存前に「{field}」をご確認ください。"
+  ],
+  configuration: ["the configuration", "設定", "configuration", "Konfiguration", "設定"],
+  undo: ["Undo", "復原", "Annuler", "Rückgängig", "元に戻す"],
+  redo: ["Redo", "重做", "Rétablir", "Wiederholen", "やり直す"],
+  importLabel: [
+    "Import site configuration",
+    "匯入網站設定",
+    "Importer la configuration du site",
+    "Website-Einstellungen importieren",
+    "サイト設定を読み込む"
+  ],
+  importAction: ["Import", "匯入", "Importer", "Importieren", "読み込む"],
+  exportAction: ["Export JSON", "匯出 JSON", "Exporter en JSON", "JSON exportieren", "JSONを書き出す"],
+  viewLive: [
+    "View live site ↗",
+    "檢視公開網站 ↗",
+    "Voir le site en ligne ↗",
+    "Website öffnen ↗",
+    "公開サイトを表示 ↗"
+  ],
+  rollback: ["Roll back", "還原上一版", "Restaurer", "Zurücksetzen", "以前の版に戻す"],
+  save: ["Save draft", "儲存草稿", "Enregistrer le brouillon", "Entwurf speichern", "下書きを保存"],
+  publish: ["Publish", "發布", "Publier", "Veröffentlichen", "公開"],
+  customize: ["Customize", "自訂網站", "Personnaliser", "Anpassen", "カスタマイズ"],
+  useDefaults: ["Use defaults", "使用預設值", "Par défaut", "Standardwerte", "既定値を使用"],
+  publicOnly: [
+    "Use public content only. Save a draft to keep your edits. Exported JSON references uploaded files on this installation.",
+    "僅使用可公開的內容。請儲存草稿以保留變更。匯出的 JSON 會引用此系統中的檔案。",
+    "Utilisez des contenus publics. Enregistrez un brouillon pour garder vos modifications. Le JSON exporté référence les fichiers de cette installation.",
+    "Verwenden Sie nur öffentliche Inhalte. Speichern Sie Ihre Änderungen als Entwurf. Der JSON-Export verweist auf Dateien dieser Installation.",
+    "公開可能な内容のみ入力し、編集後は下書きを保存してください。書き出したJSONはこの環境のファイルを参照します。"
+  ],
+  desktop: ["Desktop", "電腦版", "Ordinateur", "Desktop", "デスクトップ"],
+  mobile: ["Mobile", "手機版", "Mobile", "Mobil", "モバイル"],
+  unsaved: [
+    "Unsaved changes",
+    "尚未儲存",
+    "Modifications non enregistrées",
+    "Ungespeicherte Änderungen",
+    "未保存の変更"
+  ],
+  draft: ["Private draft", "私人草稿", "Brouillon privé", "Privater Entwurf", "非公開の下書き"],
+  live: ["Live site", "公開網站", "Site en ligne", "Öffentliche Website", "公開中のサイト"],
+  publishPrompt: [
+    "Publish this draft?",
+    "發布此草稿？",
+    "Publier ce brouillon ?",
+    "Diesen Entwurf veröffentlichen?",
+    "この下書きを公開しますか？"
+  ],
+  rollbackPrompt: [
+    "Restore the previous site?",
+    "還原至上一版網站？",
+    "Restaurer la version précédente ?",
+    "Vorherige Website wiederherstellen?",
+    "以前のサイトを復元しますか？"
+  ],
+  visibility: [
+    "Visitors will see {site} on their next page load.",
+    "訪客下次載入頁面時將看到「{site}」。",
+    "Les visiteurs verront {site} au prochain chargement.",
+    "Beim nächsten Laden der Seite sehen Besucher „{site}“.",
+    "次にページを開いたときに「{site}」が表示されます。"
+  ],
+  changes: [
+    "Changed settings ·",
+    "變更的設定 ·",
+    "Réglages modifiés ·",
+    "Geänderte Einstellungen ·",
+    "変更した設定 ·"
+  ],
+  noChanges: ["No changes", "無變更", "Aucune modification", "Keine Änderungen", "変更なし"],
+  rollbackHint: [
+    "This uses the single saved rollback. Any private draft stays available.",
+    "將使用唯一保留的還原版本，私人草稿仍會保留。",
+    "Cette restauration utilise la seule version précédente. Votre brouillon reste disponible.",
+    "Sie verwenden die einzige gesicherte Vorversion. Ihr privater Entwurf bleibt erhalten.",
+    "保存されている復元用の版は1つだけです。非公開の下書きは残ります。"
+  ],
+  confirmPublish: [
+    "Confirm publish",
+    "確認發布",
+    "Confirmer la publication",
+    "Veröffentlichung bestätigen",
+    "公開を確定"
+  ],
+  confirmRollback: [
+    "Confirm rollback",
+    "確認還原",
+    "Confirmer la restauration",
+    "Wiederherstellung bestätigen",
+    "復元を確定"
+  ],
+  preview: ["Website preview", "網站預覽", "Aperçu du site", "Website-Vorschau", "サイトのプレビュー"],
+  harbor: ["Harbor", "海港", "Port", "Hafen", "港"],
+  arena: ["Arena", "競技場", "Arène", "Arena", "アリーナ"],
+  plum: ["Plum", "梅紫", "Prune", "Pflaume", "プラム"],
+  grove: ["Grove", "森林", "Bosquet", "Hain", "木立"],
+  headline: ["Headline", "主視覺", "En-tête", "Kopfbereich", "メイン見出し"],
+  guarantees: ["Ticket guarantees", "購票保障", "Garanties", "Ticketgarantien", "チケット保証"],
+  featured: [
+    "Featured events",
+    "精選活動",
+    "Événements à la une",
+    "Empfohlene Veranstaltungen",
+    "注目のイベント"
+  ],
+  moveUp: [
+    "Move {name} up",
+    "將「{name}」上移",
+    "Monter « {name} »",
+    "„{name}“ nach oben",
+    "「{name}」を上に移動"
+  ],
+  moveDown: [
+    "Move {name} down",
+    "將「{name}」下移",
+    "Descendre « {name} »",
+    "„{name}“ nach unten",
+    "「{name}」を下に移動"
+  ],
+  logoPath: [
+    "Logo URL or path",
+    "標誌網址或路徑",
+    "URL ou chemin du logo",
+    "Logo-URL oder Pfad",
+    "ロゴのURLまたはパス"
+  ],
+  bannerPath: [
+    "Banner URL or path",
+    "橫幅網址或路徑",
+    "URL ou chemin de la bannière",
+    "Banner-URL oder Pfad",
+    "バナーのURLまたはパス"
+  ],
+  uploadLogo: ["Upload logo", "上傳標誌", "Importer le logo", "Logo hochladen", "ロゴをアップロード"],
+  uploadBanner: [
+    "Upload banner",
+    "上傳橫幅",
+    "Importer la bannière",
+    "Banner hochladen",
+    "バナーをアップロード"
+  ],
+  label: ["Label", "標籤", "Libellé", "Beschriftung", "ラベル"],
+  url: ["Link URL", "連結網址", "URL du lien", "Link-URL", "リンク先URL"],
+  removeLink: ["Remove link", "移除連結", "Supprimer le lien", "Link entfernen", "リンクを削除"],
+  info: ["Info", "資訊", "Infos", "Info", "詳細"],
+  addLink: ["Add link", "新增連結", "Ajouter un lien", "Link hinzufügen", "リンクを追加"],
+  brand: ["Brand & theme", "品牌與主題", "Marque et thème", "Marke und Design", "ブランドとテーマ"],
+  siteName: ["Site name", "網站名稱", "Nom du site", "Name der Website", "サイト名"],
+  themes: ["Theme presets", "主題範本", "Thèmes prédéfinis", "Designvorlagen", "テーマのプリセット"],
+  primary: ["Primary", "主色", "Couleur principale", "Primärfarbe", "メインカラー"],
+  accent: ["Accent", "強調色", "Couleur d’accent", "Akzentfarbe", "アクセントカラー"],
+  font: ["Typography", "字型", "Typographie", "Schrift", "書体"],
+  radius: ["Corner radius ·", "圓角半徑 ·", "Rayon des angles ·", "Eckenradius ·", "角の丸み ·"],
+  defaultFont: ["Default", "預設", "Par défaut", "Standard", "既定"],
+  serif: ["Serif", "襯線體", "Avec empattement", "Serifenschrift", "明朝体"],
+  system: ["System", "系統字型", "Système", "Systemschrift", "システム"],
+  rounded: ["Rounded", "圓體", "Arrondie", "Abgerundet", "丸ゴシック"],
+  homepage: ["Homepage", "首頁", "Page d’accueil", "Startseite", "ホームページ"],
+  drag: [
+    "Drag sections or use the arrows",
+    "拖曳區塊或使用箭頭調整順序",
+    "Faites glisser les blocs ou utilisez les flèches",
+    "Abschnitte ziehen oder Pfeile verwenden",
+    "ドラッグまたは矢印で並べ替え"
+  ],
+  eyebrow: ["Eyebrow", "標題上方短句", "Surtitre", "Dachzeile", "見出し上の文言"],
+  heading: ["Heading", "標題", "Titre", "Überschrift", "見出し"],
+  highlight: ["Highlight", "醒目文字", "Texte mis en valeur", "Hervorhebung", "強調テキスト"],
+  description: ["Description", "說明", "Description", "Beschreibung", "説明"],
+  navFooter: [
+    "Navigation & footer",
+    "導覽與頁尾",
+    "Navigation et pied de page",
+    "Navigation und Fußzeile",
+    "ナビゲーションとフッター"
+  ],
+  menuLinks: ["Menu links", "選單連結", "Liens du menu", "Menülinks", "メニューリンク"],
+  footerText: ["Footer text", "頁尾文字", "Texte du pied de page", "Fußzeilentext", "フッターのテキスト"],
+  footerLinks: ["Footer links", "頁尾連結", "Liens du pied de page", "Fußzeilenlinks", "フッターリンク"],
+  socialLinks: ["Social links", "社群連結", "Réseaux sociaux", "Soziale Netzwerke", "SNSリンク"],
+  region: ["Features & region", "功能與地區", "Fonctions et région", "Funktionen und Region", "機能と地域"],
+  wallet: ["Ticket wallet", "票券錢包", "Portefeuille de billets", "Ticket-Wallet", "チケットウォレット"],
+  marketplace: ["Marketplace", "票券市場", "Marché", "Marktplatz", "マーケット"],
+  lottery: ["Lottery", "抽籤", "Tirage au sort", "Verlosung", "抽選"],
+  showOps: [
+    "Venue Ops on public site",
+    "在公開網站顯示場館營運",
+    "Afficher les opérations sur le site public",
+    "Einlassbereich öffentlich anzeigen",
+    "公開サイトに会場管理を表示"
+  ],
+  staffHintLink: [
+    "Staff can always use the separate /staff sign-in.",
+    "工作人員仍可從 /staff 登入。",
+    "Le personnel peut toujours se connecter via /staff.",
+    "Das Personal kann sich jederzeit über /staff anmelden.",
+    "スタッフは引き続き /staff からログインできます。"
+  ],
+  language: ["Language", "語言", "Langue", "Sprache", "言語"],
+  currencyHint: [
+    "The currency default applies to new events.",
+    "預設幣別適用於新活動。",
+    "La devise par défaut s’applique aux nouveaux événements.",
+    "Die Standardwährung gilt für neue Veranstaltungen.",
+    "既定の通貨は新規イベントに適用されます。"
+  ],
+  site: ["Site", "網站", "Site", "Website", "サイト"],
+  theme: ["Theme", "主題", "Thème", "Design", "テーマ"],
+  home: ["Home", "首頁", "Accueil", "Startseite", "ホーム"],
+  eventArtwork: ["Event images", "活動圖片", "Images des événements", "Veranstaltungsbilder", "イベント画像"],
+  navigation: ["Navigation", "導覽", "Navigation", "Navigation", "ナビゲーション"],
+  footer: ["Footer", "頁尾", "Pied de page", "Fußzeile", "フッター"],
+  features: ["Features", "功能", "Fonctions", "Funktionen", "機能"],
+  tickets: ["Tickets", "票券", "Billets", "Tickets", "チケット"],
+  account: ["Account", "帳號", "Compte", "Konto", "アカウント"],
+  ops: ["Venue Ops", "場館營運", "Opérations", "Einlass", "会場管理"],
+  invalidCode: [
+    "The code is invalid or expired. Request a new code.",
+    "驗證碼錯誤或已過期，請重新取得。",
+    "Code incorrect ou expiré. Demandez un nouveau code.",
+    "Code ungültig oder abgelaufen. Fordern Sie einen neuen an.",
+    "コードが無効か期限切れです。再発行してください。"
+  ],
+  deliveryFailed: [
+    "Could not send a code. Check the address or contact the organizer.",
+    "無法傳送驗證碼，請確認信箱或聯絡主辦方。",
+    "Envoi impossible. Vérifiez votre adresse ou contactez l’organisateur.",
+    "Code konnte nicht gesendet werden. Prüfen Sie die Adresse oder wenden Sie sich an den Veranstalter.",
+    "コードを送信できません。アドレスを確認するか主催者に連絡してください。"
+  ],
+  failed: [
+    "Unable to complete the request. Check your connection and try again.",
+    "無法完成操作，請檢查網路後再試。",
+    "Échec de la requête. Vérifiez votre connexion et réessayez.",
+    "Anfrage fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+    "処理できませんでした。接続を確認して再試行してください。"
+  ],
+  conflict: [
+    "Another organizer updated the site. Export your changes and reload.",
+    "其他主辦人員已更新網站，請先匯出變更，再重新載入。",
+    "Le site a été modifié. Exportez vos changements et rechargez la page.",
+    "Die Website wurde geändert. Exportieren Sie Ihre Änderungen und laden Sie die Seite neu.",
+    "別の主催者が更新しました。変更を書き出して再読み込みしてください。"
+  ],
+  invalidFile: [
+    "Invalid site configuration. Check the JSON file.",
+    "網站設定無效，請檢查 JSON 檔。",
+    "Configuration incorrecte. Vérifiez le fichier JSON.",
+    "Ungültige Einstellungen. Prüfen Sie die JSON-Datei.",
+    "サイト設定が無効です。JSONファイルを確認してください。"
+  ],
+  duplicate: [
+    "This address already has an invitation or assignment at this gate.",
+    "該信箱已有此閘口的邀請或指派。",
+    "Cette adresse a déjà une invitation ou une affectation à cette entrée.",
+    "Diese Adresse ist bereits für diesen Eingang eingeladen oder eingeteilt.",
+    "このアドレスはすでにこのゲートに招待済みまたは割り当て済みです。"
+  ],
+  separate: [
+    "Use a separate work address for this role.",
+    "請為此身分使用另一個工作信箱。",
+    "Utilisez une adresse professionnelle distincte pour ce rôle.",
+    "Verwenden Sie eine eigene dienstliche Adresse für diese Rolle.",
+    "この役割には別の勤務先メールアドレスを使用してください。"
+  ],
+  unavailable: [
+    "Invitation expired or unavailable.",
+    "邀請已過期或無法使用。",
+    "Invitation expirée ou indisponible.",
+    "Einladung abgelaufen oder nicht verfügbar.",
+    "招待が期限切れか無効です。"
+  ],
+  noAccess: [
+    "No active assignment for this event and gate.",
+    "您沒有此活動及閘口的有效權限。",
+    "Aucune affectation active à cette entrée pour cet événement.",
+    "Kein aktiver Einsatz für diese Veranstaltung und diesen Eingang.",
+    "このイベントとゲートへの有効な割り当てがありません。"
+  ],
+  changedReport: [
+    "This report changed. Refresh before reviewing.",
+    "回報已變更，請重新整理後再審核。",
+    "Ce rapport a changé. Actualisez avant de l’examiner.",
+    "Bericht geändert. Vor der Prüfung aktualisieren.",
+    "報告が変わりました。更新してから確認してください。"
+  ],
+  sessionExpired: [
+    "Sign in again to continue.",
+    "請重新登入後繼續。",
+    "Reconnectez-vous pour continuer.",
+    "Bitte erneut anmelden.",
+    "もう一度ログインしてください。"
+  ],
+  offline: [
+    "Offline · Keep this tab open and save each verified scan to the queue.",
+    "已離線 · 請保持此頁面開啟，驗證後逐筆暫存。",
+    "Hors ligne · Gardez cet onglet ouvert et mettez chaque scan vérifié en attente.",
+    "Offline · Lassen Sie diesen Tab geöffnet und speichern Sie geprüfte Scans in der Warteschlange.",
+    "オフライン · このタブを開いたまま、確認した記録を1件ずつ保存してください。"
+  ],
+  verifiedAt: [
+    "Gate data updated {time}",
+    "驗票資料更新時間 {time}",
+    "Données de contrôle actualisées à {time}",
+    "Einlassdaten aktualisiert um {time}",
+    "入場データの更新時刻 {time}"
+  ],
+  syncReady: [
+    "Sync the queued scans before closing this gate.",
+    "請先同步佇列再關閉閘口。",
+    "Synchronisez les scans avant de fermer cette entrée.",
+    "Synchronisieren Sie die Scans vor dem Schließen des Eingangs.",
+    "このゲートを閉じる前に記録を同期してください。"
+  ],
+  blocked: [
+    "Ticket already scanned. Refer the guest to a supervisor.",
+    "此票已驗票，請交由主管處理。",
+    "Billet déjà scanné. Adressez-vous au responsable.",
+    "Ticket bereits gescannt. Bitte die Einlassleitung hinzuziehen.",
+    "使用済みのチケットです。責任者に連絡してください。"
+  ],
+  invalidPass: [
+    "Entry denied. Check the event and ask for the current pass.",
+    "拒絕入場。請核對活動並出示最新票券。",
+    "Entrée refusée. Vérifiez l’événement et demandez le billet en cours.",
+    "Einlass abgelehnt. Veranstaltung prüfen und aktuellen Pass anfordern.",
+    "入場できません。イベントを確認し、最新のチケットを提示してもらってください。"
+  ],
+  siteUpdateError: [
+    "Review the event details and use a unique website slug.",
+    "請確認活動資訊及網址代稱未重複。",
+    "Vérifiez les détails et choisissez un identifiant d’URL unique.",
+    "Details prüfen und ein eindeutiges URL-Kürzel verwenden.",
+    "イベントの詳細を確認し、未使用のURLを指定してください。"
+  ],
+  slowDown: [
+    "Too many attempts. Wait a minute and try again.",
+    "嘗試次數過多，請稍候一分鐘再試。",
+    "Trop de tentatives. Réessayez dans une minute.",
+    "Zu viele Versuche. Versuchen Sie es in einer Minute erneut.",
+    "試行回数が多すぎます。1分後に再試行してください。"
+  ],
+  notReady: [
+    "Connect to load verification data before scanning offline.",
+    "請先連線載入驗票資料，再進行離線驗票。",
+    "Connectez-vous pour charger les données avant le contrôle hors ligne.",
+    "Laden Sie zuerst die Prüfdaten über eine Verbindung.",
+    "接続して検証データを読み込んでからオフラインでスキャンしてください。"
+  ]
+} satisfies Record<string, [string, string, string, string, string]>;
+
+export type OperationsText = Record<keyof typeof translations, string>;
+
+export function messagesFor(locale: LocaleKey): OperationsText {
+  return Object.fromEntries(
+    Object.entries(translations).map(([key, text]) => [key, text[column[locale]]])
+  ) as OperationsText;
+}

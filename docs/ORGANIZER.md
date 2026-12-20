@@ -9,6 +9,12 @@ This guide covers the v0.7 work in progress. One deployment hosts one organizati
 3. Select **Site editor** to customize the website or **Gate team** to manage entrances.
 4. Try the staff flow in a separate browser profile at [Staff sign-in](http://localhost:3000/staff). Each profile has its own session. The sandbox shares its database across profiles. Resetting the sandbox removes edits, images, assignments and reports.
 
+## Choose your workspace language
+
+Choose English, Traditional Chinese, French, German or Japanese in the header on `/organizer` or `/staff`. The workspace starts in the published site language and remembers the employee’s selection in that browser profile when storage is available. Both workspaces share the preference. An employee can change it during a shift without losing the queue.
+
+To change what customers see, set **Language** in the site editor, check the preview and publish. Workspace language changes leave the preview and public website alone. Supply event names, ticket tiers and custom site copy in the languages your audience needs.
+
 ## Customize and publish
 
 - Start from the current website or import a public JSON file. **Use defaults** restores the deployment configuration in the editor. The [configuration guide](CUSTOMIZATION.md) explains paths, enabled features and importable fields.
@@ -28,7 +34,7 @@ This guide covers the v0.7 work in progress. One deployment hosts one organizati
 
 ## Configure a real deployment
 
-Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup creates the missing tables and OTP attempt column. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Old local queues should be synchronized before migration.
+Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup creates missing tables and adds the OTP attempt column and optional `offline_scan_id` and `operator_id` columns on `gate_checkins`. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Sync old queues before upgrading. Scans queued without an ID still follow the original duplicate review process.
 
 Set these private runtime values for the API in your hosting environment or [cloud secret manager](MULTICLOUD.md#private-configuration). Keep all of them out of `SITE_CONFIG_JSON`, public environment variables and version control.
 

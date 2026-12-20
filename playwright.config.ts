@@ -38,6 +38,9 @@ export default defineConfig({
   webServer: [
     sandbox(4417),
     sandbox(4422),
+    // Run translated sign-in flows against an independent rate-limit bucket.
+    sandbox(4423),
+    webServer(3423, {}, `http://${host}:4423`),
     webServer(3422, {}, `http://${host}:4422`),
     webServer(3417),
     webServer(3418, {

@@ -131,7 +131,8 @@ export class GateService {
     at: Date,
     offline: boolean,
     staffId?: string,
-    scoped = false
+    scoped = false,
+    scanId?: string
   ) {
     return this.db.transaction(async tx => {
       if (scoped) {
@@ -145,6 +146,29 @@ export class GateService {
       const actorIdentityId = staffId ?? null;
       if (ticket?.status === "CHECKED_IN") {
         if (offline) {
+          // A response can be lost after commit. Only the originating queue
+          // item may acknowledge the existing entry. Never issue a new receipt.
+          if (scanId && staffId && ticket.credentialVersion === pass.cv) {
+            const [recorded] = await tx
+              .select({ id: gateCheckins.id })
+              .from(gateCheckins)
+              .where(and(
+                eq(gateCheckins.ticketId, ticket.id),
+                eq(gateCheckins.eventId, event.id),
+                eq(gateCheckins.offlineScanId, scanId),
+                eq(gateCheckins.operatorId, staffId),
+                eq(gateCheckins.gateId, gateId),
+                eq(gateCheckins.checkedInAt, at),
+                eq(gateCheckins.ownerHash, pass.oh)
+              ));
+            if (recorded) {
+              return {
+                admitted: false as const,
+                reasonCode: "ALREADY_SYNCED" as const,
+                reasonMessage: "This offline entry is already recorded."
+              };
+            }
+          }
           await tx.insert(ticketAuditEvents).values({
             id: uid("aud"), ticketId: ticket.id, eventId: event.id, actorIdentityId,
             action: "OFFLINE_GATE_CROSS_CONFLICT",
@@ -175,6 +199,7 @@ export class GateService {
       }, event.ed25519PrivateKeyHex);
       await tx.insert(gateCheckins).values({
         id: uid("chk"), ticketId: ticket.id, eventId: event.id, gateId,
+        operatorId: actorIdentityId, offlineScanId: offline ? scanId ?? null : null,
         ownerHash: pass.oh, receiptSignatureHex: receipt.signatureHex, checkedInAt: at
       });
       await tx.update(tickets).set({ status: "CHECKED_IN", updatedAt: at }).where(eq(tickets.id, ticket.id));
@@ -212,7 +237,7 @@ export class GateService {
     eventId: string;
     staffId?: string;
     scoped?: boolean;
-    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>;
+    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number; scanId?: string }>;
   }) {
     const event = await this.getEvent(input.eventId);
     const results: Array<{
@@ -234,10 +259,11 @@ export class GateService {
         continue;
       }
       const entry = await this.recordEntry(
-        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000), true, input.staffId, input.scoped
+        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000),
+        true, input.staffId, input.scoped, scan.scanId
       );
-      if (entry.admitted) {
-        results.push({ gateId, status: "SYNCED", ticketId: entry.ticketId });
+      if (entry.admitted || entry.reasonCode === "ALREADY_SYNCED") {
+        results.push({ gateId, status: "SYNCED", ticketId: verified.payload.tid });
       } else {
         results.push({
           gateId, ticketId: verified.payload.tid, reasonCode: entry.reasonCode,

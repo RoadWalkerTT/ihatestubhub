@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [Organizer studio](docs/ORGANIZER.md) with theme presets, mobile and desktop preview, public JSON import/export, section ordering, navigation, image uploads, private drafts, publication and rollback.
 - Single-tier event creation, email sign-in through an operator-supplied relay, 48-hour invitations, assigned gates and staff revocation.
 - Device reports and supervisor review of rejected offline scans. Optional sign-in secret references for Google Cloud, AWS and Azure.
+- Independent language selection in the organizer and staff workspaces. The assigned scanner shows gate data freshness and offline instructions.
+
+### Fixed
+- Retrying a saved offline scan after a lost response clears that queue item without another admission or a false conflict. Independent scans still trigger duplicate review.
+- The staff scanner stops when the server reports a revoked assignment or an expired session. Pending scans stay in the original browser profile.
 
 ### Changed
 - Existing gate staff require accepted assignments outside the sandbox. Organizer telemetry is restricted to organizers. Direct cross-origin clients must configure `WEB_ORIGIN`. The first-party web proxy is the default.

@@ -1,16 +1,16 @@
+import { useOperations } from "./language";
 import { useRef } from "react";
 import { SUPPORTED_CURRENCIES, type SiteConfig, type SiteView } from "@ihatestubhub/core";
 import { LOCALES } from "@/lib/i18n";
 
 const presets = [
-  ["Harbor", "#103e42", "#ffd49a", "serif", 12],
-  ["Arena", "#0f1d4a", "#f5b800", "system", 18],
-  ["Plum", "#422449", "#ffb7be", "rounded", 22],
-  ["Grove", "#22422c", "#d1ef82", "system", 6]
+  ["harbor", "#103e42", "#ffd49a", "serif", 12],
+  ["arena", "#0f1d4a", "#f5b800", "system", 18],
+  ["plum", "#422449", "#ffb7be", "rounded", 22],
+  ["grove", "#22422c", "#d1ef82", "system", 6]
 ] as const;
 const views: SiteView[] = ["home", "marketplace", "tickets", "account", "ops"];
 const sectionOrder: NonNullable<SiteConfig["home"]["sections"]> = ["hero", "trust", "events"];
-const sectionNames = { hero: "Headline", trust: "Ticket guarantees", events: "Featured events" };
 
 function Rows<T>({
   items,
@@ -21,6 +21,7 @@ function Rows<T>({
   label: (item: T) => string;
   onChange: (items: T[]) => void;
 }) {
+  const { t } = useOperations();
   const start = useRef<number | null>(null);
   function move(from: number, to: number) {
     if (from === to || to < 0 || to >= items.length) return;
@@ -49,11 +50,15 @@ function Rows<T>({
           }}
         >
           <span>⠿ {label(item)}</span>
-          <button aria-label={"Move " + label(item) + " up"} disabled={!i} onClick={() => move(i, i - 1)}>
+          <button
+            aria-label={t.moveUp.replace("{name}", () => label(item))}
+            disabled={!i}
+            onClick={() => move(i, i - 1)}
+          >
             ↑
           </button>
           <button
-            aria-label={"Move " + label(item) + " down"}
+            aria-label={t.moveDown.replace("{name}", () => label(item))}
             disabled={i === items.length - 1}
             onClick={() => move(i, i + 1)}
           >
@@ -74,6 +79,8 @@ export function WebsiteFields({
   change: (next: SiteConfig) => void;
   upload: (file: File, key: "logo" | "banner") => void;
 }) {
+  const { t } = useOperations();
+  const sectionNames = { hero: t.headline, trust: t.guarantees, events: t.featured };
   const navigation = config.navigation ?? views;
   function patch<G extends keyof SiteConfig>(group: G, values: Partial<SiteConfig[G]>) {
     change({ ...config, [group]: { ...config[group], ...values } });
@@ -92,15 +99,16 @@ export function WebsiteFields({
       </label>
     );
   }
-  function asset(key: "logo" | "banner", title: string) {
+  function asset(key: "logo" | "banner") {
+    const title = key === "logo" ? t.uploadLogo : t.uploadBanner;
     return (
       <div>
-        {field(key === "logo" ? "site" : "home", key, title + " URL or path", 1024)}
+        {field(key === "logo" ? "site" : "home", key, key === "logo" ? t.logoPath : t.bannerPath, 1024)}
         <label className="work-file">
-          Upload {key}
+          {title}
           <input
             type="file"
-            aria-label={"Upload " + key}
+            aria-label={title}
             accept="image/png,image/webp,image/jpeg"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -109,7 +117,7 @@ export function WebsiteFields({
             }}
           />
         </label>
-        <small>PNG, JPG or WebP · 1 MiB</small>
+        <small>PNG / JPG / WebP · 1 MiB</small>
       </div>
     );
   }
@@ -142,7 +150,7 @@ export function WebsiteFields({
             <div key={i} className="work-link">
               {(["label", "href"] as const).map((key) => (
                 <label key={key}>
-                  {key === "label" ? "Label" : "Link URL"}
+                  {key === "label" ? t.label : t.url}
                   <input
                     value={item[key]}
                     onChange={(e) =>
@@ -151,15 +159,15 @@ export function WebsiteFields({
                   />
                 </label>
               ))}
-              <button onClick={() => update(items.filter((_, j) => i !== j))}>Remove link</button>
+              <button onClick={() => update(items.filter((_, j) => i !== j))}>{t.removeLink}</button>
             </div>
           )
         )}
         <button
           disabled={items.length >= max}
-          onClick={() => update([...items, { label: "Info", href: "/" }])}
+          onClick={() => update([...items, { label: t.info, href: "/" }])}
         >
-          Add link
+          {t.addLink}
         </button>
       </div>
     );
@@ -167,11 +175,11 @@ export function WebsiteFields({
   return (
     <>
       <details open>
-        <summary>Brand & theme</summary>
+        <summary>{t.brand}</summary>
         <div className="work-fields">
-          {field("site", "title", "Site name", 55)}
+          {field("site", "title", t.siteName, 55)}
           <div>
-            <b>Theme presets</b>
+            <b>{t.themes}</b>
             <div className="work-presets">
               {presets.map(([name, primary, accent, font, borderRadius]) => (
                 <button
@@ -185,32 +193,32 @@ export function WebsiteFields({
                   <span style={{ background: primary }}>
                     <i style={{ background: accent }} />
                   </span>
-                  {name}
+                  {t[name]}
                 </button>
               ))}
             </div>
           </div>
           <div className="work-pair">
-            {color("primary", "Primary", "#0f1d4a")}
-            {color("accent", "Accent", "#f5b800")}
+            {color("primary", t.primary, "#0f1d4a")}
+            {color("accent", t.accent, "#f5b800")}
           </div>
           <label>
-            Typography
+            {t.font}
             <select
               value={config.theme.font}
               onChange={(e) =>
                 patch("theme", { font: e.target.value as SiteConfig["theme"]["font"], fontUrl: undefined })
               }
             >
-              {["default", "serif", "system", "rounded"].map((k) => (
+              {(["default", "serif", "system", "rounded"] as const).map((k) => (
                 <option key={k} value={k}>
-                  {k}
+                  {k === "default" ? t.defaultFont : t[k]}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Corner radius · {config.theme.borderRadius ?? "Default"}
+            {t.radius} {config.theme.borderRadius ?? t.defaultFont}
             <input
               type="range"
               min="0"
@@ -219,36 +227,36 @@ export function WebsiteFields({
               onChange={(e) => patch("theme", { borderRadius: Number(e.target.value) })}
             />
           </label>
-          {asset("logo", "Logo")}
+          {asset("logo")}
         </div>
       </details>
       <details>
-        <summary>Homepage</summary>
+        <summary>{t.homepage}</summary>
         <div className="work-fields">
-          <b>Drag sections or use the arrows</b>
+          <b>{t.drag}</b>
           <Rows
             items={config.home.sections ?? sectionOrder}
             label={(item) => sectionNames[item]}
             onChange={(sections) => patch("home", { sections })}
           />
-          {field("home", "kicker", "Eyebrow", 65)}
-          {field("home", "heading", "Heading", 90)}
-          {field("home", "highlight", "Highlight", 55)}
-          {field("home", "subtitle", "Description", 320)}
-          {asset("banner", "Banner")}
+          {field("home", "kicker", t.eyebrow, 65)}
+          {field("home", "heading", t.heading, 90)}
+          {field("home", "highlight", t.highlight, 55)}
+          {field("home", "subtitle", t.description, 320)}
+          {asset("banner")}
         </div>
       </details>
       <details>
-        <summary>Navigation & footer</summary>
+        <summary>{t.navFooter}</summary>
         <div className="work-fields">
           <Rows
             items={navigation}
-            label={(item) => (typeof item === "string" ? item : item.label)}
+            label={(item) => (typeof item === "string" ? t[item] : item.label)}
             onChange={(next) => change({ ...config, navigation: next })}
           />
           {views.slice(1).map((view) => (
             <label key={view} className="work-toggle">
-              {view}
+              {t[view]}
               <input
                 type="checkbox"
                 checked={navigation.includes(view)}
@@ -264,20 +272,20 @@ export function WebsiteFields({
               />
             </label>
           ))}
-          {links("navigation", "Menu links", 6)}
-          {field("footer", "text", "Footer text", 180)}
-          {links("links", "Footer links", 8)}
-          {links("social", "Social links", 6)}
+          {links("navigation", t.menuLinks, 6)}
+          {field("footer", "text", t.footerText, 180)}
+          {links("links", t.footerLinks, 8)}
+          {links("social", t.socialLinks, 6)}
         </div>
       </details>
       <details>
-        <summary>Features & region</summary>
+        <summary>{t.region}</summary>
         <div className="work-fields">
           {Object.entries({
-            wallet: "Ticket wallet",
-            marketplace: "Marketplace",
-            lottery: "Lottery",
-            venueOps: "Venue Ops on public site"
+            wallet: t.wallet,
+            marketplace: t.marketplace,
+            lottery: t.lottery,
+            venueOps: t.showOps
           }).map(([key, label]) => (
             <label key={key} className="work-toggle">
               {label}
@@ -288,9 +296,9 @@ export function WebsiteFields({
               />
             </label>
           ))}
-          <small>Staff can always use the separate /staff sign-in.</small>
+          <small>{t.staffHintLink}</small>
           <label>
-            Language
+            {t.language}
             <select
               value={config.site.locale}
               onChange={(e) => patch("site", { locale: e.target.value as SiteConfig["site"]["locale"] })}
@@ -303,7 +311,7 @@ export function WebsiteFields({
             </select>
           </label>
           <label>
-            Currency
+            {t.currency}
             <select
               value={config.site.currency}
               onChange={(e) => patch("site", { currency: e.target.value as SiteConfig["site"]["currency"] })}
@@ -313,7 +321,7 @@ export function WebsiteFields({
               ))}
             </select>
           </label>
-          <small>The currency default applies to new events.</small>
+          <small>{t.currencyHint}</small>
         </div>
       </details>
     </>

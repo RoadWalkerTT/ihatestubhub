@@ -1,3 +1,4 @@
+import { useOperations, displayError } from "./language";
 import { useCallback, useEffect, useState } from "react";
 import type { SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord, type IdentityRecord } from "@/lib/api";
@@ -34,6 +35,7 @@ export function Team({
   identity: IdentityRecord;
   config: SiteConfig;
 }) {
+  const { locale, t } = useOperations();
   const [list, setList] = useState<Grant[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [events, setEvents] = useState<EventRecord[]>([]);
@@ -57,7 +59,7 @@ export function Team({
   useEffect(() => {
     setLink(window.location.origin + "/staff");
     void reload()
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(displayError(t, e)))
       .finally(() => setLoading(false));
   }, [reload]);
 
@@ -71,7 +73,7 @@ export function Team({
       setNotice(message);
       await reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(displayError(t, e));
     } finally {
       setBusy(false);
     }
@@ -86,10 +88,10 @@ export function Team({
           <button
             onClick={() => {
               setLane("");
-              void reload().catch((e) => setError(e.message));
+              void reload().catch((e) => setError(displayError(t, e)));
             }}
           >
-            All gates
+            {t.allGates}
           </button>
           <strong>
             {event.name} · {selected.gateId}
@@ -97,9 +99,16 @@ export function Team({
         </div>
         <FairTicketingConsole
           key={selected.id}
-          lane={{ id: selected.id, staff: identity, event, gateId: selected.gateId }}
+          lane={{
+            id: selected.id,
+            staff: identity,
+            event,
+            gateId: selected.gateId,
+            messages: t,
+            errorFor: (e) => displayError(t, e)
+          }}
           initialEvent={null}
-          initialLocale={config.site.locale}
+          initialLocale={locale}
           config={config}
         />
       </div>
@@ -108,15 +117,15 @@ export function Team({
   return (
     <section className="work-team">
       <div className="work-row">
-        <h1>{admin ? "Gate team" : "Your assignments"}</h1>
+        <h1>{admin ? t.team : t.yourAssignments}</h1>
         <button
           disabled={busy}
           onClick={() => {
             setError("");
-            void reload().catch((e) => setError(e.message));
+            void reload().catch((e) => setError(displayError(t, e)));
           }}
         >
-          Refresh
+          {t.refresh}
         </button>
       </div>
       {admin && <CreateEvent onCreated={reload} />}
@@ -127,22 +136,18 @@ export function Team({
             e.preventDefault();
             const form = e.currentTarget;
             const body = Object.fromEntries(new FormData(form));
-            void change(
-              route,
-              body,
-              "Invitation created. Share the staff link privately with the invited employee."
-            );
+            void change(route, body, t.invited);
           }}
         >
-          <h2>Invite gate staff</h2>
-          <p>Give one work address access to one gate. The employee has 48 hours to accept.</p>
+          <h2>{t.inviteStaff}</h2>
+          <p>{t.assignmentHint}</p>
           <div className="work-invite">
             <label>
-              Staff email
+              {t.staffEmail}
               <input name="email" type="email" autoComplete="off" required />
             </label>
             <label>
-              Event
+              {t.event}
               <select name="eventId" required>
                 {events.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -152,70 +157,61 @@ export function Team({
               </select>
             </label>
             <label>
-              Gate ID
+              {t.gate}
               <input name="gateId" placeholder="NORTH-03" maxLength={64} required />
             </label>
             <button className="work-primary" disabled={!events.length || busy}>
-              Create invitation
+              {t.invite}
             </button>
           </div>
           <label>
-            Staff sign-in link
+            {t.link}
             <input readOnly value={link} onFocus={(e) => e.target.select()} />
           </label>
-          <small>
-            Send this link yourself. Employees sign in with a one-time code. Use a separate address from a fan
-            or organizer account.
-          </small>
+          <small>{t.linkHelp}</small>
         </form>
       )}
       {admin && reports.length > 0 && (
         <div className="work-card">
-          <h2>Scanner reports · {reports.filter((r) => r.pending > 0).length} with outstanding scans</h2>
-          <p>
-            Latest reports per gate and device. Offline devices may have further scans. Refresh after
-            reconnecting.
-          </p>
+          <h2>{t.reports.replace("{count}", String(reports.filter((r) => r.pending > 0).length))}</h2>
+          <p>{t.reportHint}</p>
           {reports.map((report) => {
             const grant = list.find((s) => s.id === report.assignmentId);
             const stale = Date.now() - Date.parse(report.lastSeen) > 90000;
             return (
               <div key={report.id} className="work-report">
                 <strong>
-                  {grant?.event} · {grant?.gateId} · Device {report.deviceId.slice(0, 6)}
+                  {grant?.event} · {grant?.gateId} · {t.device} {report.deviceId.slice(0, 6)}
                 </strong>
                 <p>
-                  {report.pending} queued · {stale ? "Last seen" : "Reported"}{" "}
-                  {new Date(report.lastSeen).toLocaleString()}
+                  {t.queued.replace("{count}", String(report.pending))} · {stale ? t.lastSeen : t.reported}{" "}
+                  {new Date(report.lastSeen).toLocaleString(locale)}
                 </p>
                 {report.conflicts.length > 0 && (
                   <>
                     {report.conflicts.map((item) => (
                       <p key={item.ticketId}>
                         {item.ticketId} · {item.reason} ·{" "}
-                        {new Date(item.scannedAtUnixSec * 1000).toLocaleString()}
+                        {new Date(item.scannedAtUnixSec * 1000).toLocaleString(locale)}
                       </p>
                     ))}
                     {report.reviewed ? (
-                      <b>Reviewed. Waiting for the device to reconnect.</b>
+                      <b>{t.reviewWait}</b>
                     ) : (
                       <details>
-                        <summary>Review conflicts</summary>
-                        <p>
-                          Check the original entry with the gate lead. Acknowledging clears these rejected
-                          records when the scanner reconnects. It does not grant admission.
-                        </p>
+                        <summary>{t.review}</summary>
+                        <p>{t.reviewHint}</p>
                         <button
                           disabled={busy}
                           onClick={() =>
                             change(
                               "/api/organizer/reports/" + report.id + "/review",
                               { revision: report.revision },
-                              "Review recorded in the audit trail."
+                              t.reviewed
                             )
                           }
                         >
-                          Acknowledge rejected scans
+                          {t.acknowledge}
                         </button>
                       </details>
                     )}
@@ -237,64 +233,60 @@ export function Team({
         </div>
       )}
       <div className="work-card">
-        {admin && <h2>Assignments</h2>}
+        {admin && <h2>{t.assignments}</h2>}
         {loading ? (
-          "Loading…"
+          t.loading
         ) : !list.length ? (
-          <p>No assignments yet.</p>
+          <p>{t.none}</p>
         ) : (
           list.map((s) => {
             const state = s.revokedAt
-              ? "Revoked"
+              ? "revoked"
               : s.acceptedAt
-                ? "Active"
+                ? "active"
                 : Date.parse(s.expiresAt) <= Date.now()
-                  ? "Expired"
-                  : "Pending";
+                  ? "expired"
+                  : "pending";
             return (
               <div className="work-grant" key={s.id}>
                 <div>
                   <strong>
                     {s.event} · {s.gateId}
                   </strong>
-                  <p>
-                    {admin ? s.email : state === "Pending" ? "Accept to start scanning." : "Staff access"}
-                  </p>
+                  <p>{admin ? s.email : state === "pending" ? t.acceptHint : t.staffAccess}</p>
                 </div>
-                <span className={"work-state state-" + state.toLowerCase()}>{state}</span>
+                <span className={"work-state state-" + state.toLowerCase()}>{t[state]}</span>
                 {admin &&
                   !s.revokedAt &&
                   (confirm === s.id ? (
                     <div>
                       <button disabled={busy} onClick={() => setConfirm("")}>
-                        Cancel
+                        {t.cancel}
                       </button>
                       <button
                         className="work-danger"
                         disabled={busy}
-                        onClick={() =>
-                          change(route + "/" + s.id + "/revoke", {}, "Online gate access revoked.")
-                        }
+                        onClick={() => change(route + "/" + s.id + "/revoke", {}, t.revokedNotice)}
                       >
-                        Confirm revoke
+                        {t.confirmRevoke}
                       </button>
                     </div>
                   ) : (
                     <button disabled={busy} onClick={() => setConfirm(s.id)}>
-                      Revoke
+                      {t.revoke}
                     </button>
                   ))}
-                {!admin && state === "Pending" && (
+                {!admin && state === "pending" && (
                   <button
                     disabled={busy}
-                    onClick={() => change(route + "/" + s.id + "/accept", {}, "Invitation accepted.")}
+                    onClick={() => change(route + "/" + s.id + "/accept", {}, t.accepted)}
                   >
-                    Accept invitation
+                    {t.accept}
                   </button>
                 )}
-                {!admin && state === "Active" && (
+                {!admin && state === "active" && (
                   <button className="work-primary" disabled={busy} onClick={() => setLane(s.id)}>
-                    Open scanner
+                    {t.openScanner}
                   </button>
                 )}
               </div>

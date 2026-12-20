@@ -18,6 +18,12 @@ export function getSessionToken(): string | null {
   return activeSessionToken;
 }
 
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -35,8 +41,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const data = (await res.json()) as T & { error?: string; reasonCode?: string; reasonMessage?: string };
   if (!res.ok) {
-    if (data.reasonCode) throw new Error([data.reasonCode, data.reasonMessage].filter(Boolean).join(" · "));
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+    const message = data.reasonCode
+      ? [data.reasonCode, data.reasonMessage].filter(Boolean).join(" · ")
+      : data.error ?? `Request failed (${res.status})`;
+    throw new ApiError(res.status, message);
   }
   return data;
 }
@@ -341,7 +349,7 @@ export const api = {
     }),
   syncOfflineGateBatch: (
     eventId: string,
-    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>
+    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number; scanId?: string }>
   ) =>
     request<{
       syncedCount: number;

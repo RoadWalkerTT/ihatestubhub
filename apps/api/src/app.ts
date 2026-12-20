@@ -564,6 +564,7 @@ export function createApp(deps: AppDependencies) {
             z.object({
               token: z.string().min(10),
               gateId: z.string().trim().min(1).max(64),
+              scanId: z.string().uuid().optional(),
               scannedAtUnixSec: z.number().int().positive()
             })
           )

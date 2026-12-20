@@ -19,7 +19,8 @@ interface AppShellNavProps {
   t: UiStrings;
   locale: LocaleKey;
   activeView: AppView;
-  health: HealthStatus | null;
+  // Static previews omit health. The live site passes null when unavailable.
+  health?: HealthStatus | null;
   sessionIdentity: IdentityRecord | null;
   activeTicketsCount: number;
   onSelectView: (view: AppView) => void;
@@ -93,10 +94,12 @@ export function AppShellNav({
           <nav className="nav-links" aria-label={t.navigation}>{menu(false)}</nav>
 
           <div className="nav-right">
-            <span className={`live-dot-badge ${isOnline ? "" : "offline"}`}>
-              <span className={`live-dot ${isOnline ? "" : "offline"}`} />
-              {isOnline ? t.liveConnected : t.liveOffline}
-            </span>
+            {health !== undefined && (
+              <span className={`live-dot-badge ${isOnline ? "" : "offline"}`}>
+                <span className={`live-dot ${isOnline ? "" : "offline"}`} />
+                {isOnline ? t.liveConnected : t.liveOffline}
+              </span>
+            )}
 
             <select
               className="lang-select"

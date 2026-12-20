@@ -1,3 +1,4 @@
+import { useOperations } from "./language";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { SiteConfig } from "@ihatestubhub/core";
@@ -22,6 +23,7 @@ export function SitePreview({
   events: EventRecord[];
   mobile: boolean;
 }) {
+  const { t: labels } = useOperations();
   const ref = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [bounds, setBounds] = useState({ width: 900, height: 660 });
@@ -57,7 +59,7 @@ export function SitePreview({
         style={{ width: width * scale, height: height * scale }}
       >
         <iframe
-          title="Website preview"
+          title={labels.preview}
           width={width}
           height={height}
           sandbox="allow-same-origin"
@@ -79,7 +81,6 @@ export function SitePreview({
                 t={t}
                 locale={locale}
                 activeView="home"
-                health={null}
                 sessionIdentity={null}
                 activeTicketsCount={0}
                 onSelectView={noop}

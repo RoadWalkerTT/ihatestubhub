@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { request } from "./api";
 
 export interface QueuedOfflineScan {
+  // Older saved queues have no ID and continue to use duplicate detection.
+  scanId?: string;
   eventId: string;
   token: string;
   gateId: string;
@@ -17,6 +19,7 @@ function read(key: string): QueuedOfflineScan[] {
     !data.every(
       (s) =>
         s &&
+        (s.scanId === undefined || typeof s.scanId === "string") &&
         typeof s.eventId === "string" &&
         typeof s.token === "string" &&
         typeof s.ticketId === "string" &&
@@ -29,7 +32,12 @@ function read(key: string): QueuedOfflineScan[] {
   return data;
 }
 
-export function useOfflineQueue(eventId: string, scope?: string, assignmentId?: string) {
+export function useOfflineQueue(
+  eventId: string,
+  scope?: string,
+  assignmentId?: string,
+  onReportError?: (error: unknown) => void
+) {
   const key = scope ? "fairfirst.gate.v2." + scope : "fairfirst.gate.v1";
   const [scans, setScans] = useState<QueuedOfflineScan[]>([]);
   const [storageError, setStorageError] = useState(false);
@@ -108,8 +116,9 @@ export function useOfflineQueue(eventId: string, scope?: string, assignmentId?: 
           localStorage.setItem(key, JSON.stringify(retained));
           setScans(retained);
         }
-      } catch {
+      } catch (error) {
         // An outage or a revoked session must leave the local queue untouched.
+        if (!controller.signal.aborted) onReportError?.(error);
       } finally {
         pending = false;
       }
@@ -122,16 +131,17 @@ export function useOfflineQueue(eventId: string, scope?: string, assignmentId?: 
       clearInterval(timer);
       window.removeEventListener("online", report);
     };
-  }, [assignmentId, key, scans, storageError]);
+  }, [assignmentId, key, scans, storageError, onReportError]);
 
   return {
     storageError,
     offlineQueue: scans.filter((s) => s.eventId === eventId),
     enqueue(scan: QueuedOfflineScan) {
+      const item = { ...scan, scanId: globalThis.crypto?.randomUUID?.() };
       return commit((current) =>
         current.some((s) => s.eventId === scan.eventId && s.ticketId === scan.ticketId)
           ? current
-          : [...current, scan]
+          : [...current, item]
       );
     },
     reconcile(
@@ -139,10 +149,10 @@ export function useOfflineQueue(eventId: string, scope?: string, assignmentId?: 
       results: { status: string; reasonCode?: string; ticketId?: string }[]
     ) {
       // The batch API returns results in input order, including rejections without a ticket ID.
-      const outcomes = new Map(batch.map((s, i) => [s.token, results[i]]));
+      const outcomes = new Map(batch.map((s, i) => [s.scanId ?? s.token, results[i]]));
       return commit((current) =>
         current.flatMap((scan) => {
-          const result = outcomes.get(scan.token);
+          const result = outcomes.get(scan.scanId ?? scan.token);
           if (scan.eventId !== eventId || !result) return [scan];
           if (result.status === "SYNCED" && result.ticketId === scan.ticketId) return [];
           return [{ ...scan, reason: result.reasonCode ?? result.status }];

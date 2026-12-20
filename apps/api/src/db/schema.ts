@@ -211,6 +211,8 @@ export const gateCheckins = pgTable("gate_checkins", {
   gateId: text("gate_id").notNull(),
   ownerHash: text("owner_hash").notNull(),
   receiptSignatureHex: text("receipt_signature_hex").notNull(),
+  offlineScanId: text("offline_scan_id"),
+  operatorId: text("operator_id"),
   checkedInAt: timestamp("checked_in_at", { withTimezone: true }).notNull().defaultNow()
 });
 

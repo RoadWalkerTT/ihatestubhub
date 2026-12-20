@@ -22,13 +22,14 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Event and gate assignments, invitation acceptance, revocation, a dedicated staff scanner and checks for online and offline submissions.
 - [x] Queue counts per device and assignment, conflict review and audit records. Acknowledging a rejection never issues an admission.
 - [x] Regression tests for publication, role boundaries, duplicate entry, staff onboarding and offline reconciliation. Local cloud plans support optional private sign-in settings.
+- [x] Organizer and staff workspaces in English, Traditional Chinese, French, German and Japanese. Browser tests cover sign-in, publishing, rollback, invitation acceptance, gate entry and revocation in each language.
+- [x] Local recovery drill with a simulated hour offline, a lost sync reply and a Chromium restart. One confirmed admission survives the retry. Other devices and independent scans still require duplicate review.
 
 ### Remaining before a public v0.7 release
 
 - [ ] Verify delivery and failure handling with the operator's actual email service and HTTPS origin.
 - [ ] Pilot cameras and keyboard-style QR readers on physical devices. Test low light, permission changes, expiring codes and multiple lanes.
-- [ ] Rehearse prolonged outages, browser restarts and reconnection. Reconcile every device with recorded attendance before shift closeout. Live report counts can be stale during outages.
-- [ ] Translate the new English organizer and staff onboarding screens and verify the full workflow in each supported language.
+- [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 
 ## v0.8.0 · Multiple companies on one installation
 

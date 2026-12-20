@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, QrScanIcon, ShieldIcon } from "./Icons";
+import type { OperationsText } from "@/lib/operations-messages";
 import type { QueuedOfflineScan } from "@/lib/useOfflineQueue";
 
 interface VenueOpsViewProps {
@@ -32,6 +33,8 @@ interface VenueOpsViewProps {
   busy: boolean;
   demo: boolean;
   assignedGate?: string;
+  laneMessages?: OperationsText;
+  connected: boolean;
   onSwitchRoleEmail: (email: string) => void;
   onOfflineVerify: () => void;
   onQueueOfflineScan: (gateId: string) => void;
@@ -70,6 +73,8 @@ export function VenueOpsView({
   busy,
   demo,
   assignedGate,
+  laneMessages,
+  connected,
   onSwitchRoleEmail,
   onOfflineVerify,
   onQueueOfflineScan,
@@ -87,6 +92,10 @@ export function VenueOpsView({
   const [gateId, setGateId] = useState(assignedGate ?? "GATE-1");
   const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
   const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
+  useEffect(() => {
+    // Load the fallback decoder before a connection loss, even if the camera is still closed.
+    if (assignedGate && connected) void import("jsqr").catch(() => {});
+  }, [assignedGate, connected]);
   useEffect(() => {
     if (assignedGate) return;
     try {
@@ -241,6 +250,19 @@ export function VenueOpsView({
             <div className="card-padded stack-md">
               <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{t.scannerDesc}</p>
 
+              {laneMessages && gateBundle && (
+                <small>
+                  {laneMessages.verifiedAt.replace("{time}", new Date(
+                    gateBundle.revocationList.generatedAtUnixSec * 1000
+                  ).toLocaleTimeString(t.intlLocale))}
+                </small>
+              )}
+              {laneMessages && !connected && (
+                <p role="alert" className="work-connection">{gateBundle ? laneMessages.offline : laneMessages.notReady}</p>
+              )}
+              {laneMessages && connected && offlineQueue.some(scan => !scan.reason) && (
+                <p aria-live="polite" className="work-connection">{laneMessages.syncReady}</p>
+              )}
               {!staff && <strong style={{ fontSize: 13 }}>{t.staffRequired}</strong>}
               <label className="row-wrap">
                 <strong>{t.gateLabel}</strong>
@@ -309,7 +331,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green sm"
-                  disabled={!canRecord || !scannerToken.trim()}
+                  disabled={!connected || !canRecord || !scannerToken.trim()}
                   onClick={() => onCommitGateCheckIn(gateId.trim())}
                 >
                   {t.commitCheckInBtn}
@@ -324,7 +346,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green full sm"
-                  disabled={!staff || busy || cameraActive || storageError}
+                  disabled={!connected || !staff || busy || cameraActive || storageError}
                   onClick={onSyncOfflineQueue}
                 >
                   {t.syncQueuePrefix} {offlineQueue.length} {t.syncQueueSuffix}
@@ -352,7 +374,9 @@ export function VenueOpsView({
                     </div>
                   ) : (
                     <div>
-                      {t.gateDeniedStamp} [{offlineResult.reasonCode}]: {offlineResult.reasonMessage}
+                      {t.gateDeniedStamp} [{offlineResult.reasonCode}] · {laneMessages
+                        ? offlineResult.reasonCode === "DUPLICATE_SCAN" ? laneMessages.blocked : laneMessages.invalidPass
+                        : offlineResult.reasonMessage}
                     </div>
                   )}
                 </div>

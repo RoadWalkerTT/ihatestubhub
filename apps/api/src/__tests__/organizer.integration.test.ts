@@ -173,21 +173,37 @@ describe("organizer and assigned gate access", () => {
   it("delivers codes privately, allows one redemption and caps guesses", async () => {
     vi.stubEnv("NODE_ENV", "production");
     let last = "";
-    const { admin, services, call } = await setup(async (address, code) => {
-      expect(address).toBe("office@example.invalid");
-      last = code;
+    const token = crypto.randomUUID();
+    vi.stubEnv("OTP_DELIVERY_URL", "https://mail.example.invalid/otp");
+    vi.stubEnv("OTP_DELIVERY_TOKEN", token);
+    const relay = vi.fn(async (url: URL, init: RequestInit) => {
+      expect(url.href).toBe("https://mail.example.invalid/otp");
+      expect(init).toMatchObject({
+        method: "POST",
+        redirect: "error",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" }
+      });
+      const message = JSON.parse(String(init.body));
+      expect(message.email).toBe("office@example.invalid");
+      expect(Date.parse(message.expiresAt)).toBeGreaterThan(Date.now());
+      last = message.code;
+      return new Response(null, { status: 202 });
     });
+    vi.stubGlobal("fetch", relay);
+    const { admin, services, call } = await setup(deliveryFromEnvironment());
     const challenge = (await (await call("auth/otp/request", undefined, { email: admin.email })).json()) as {
       challengeId: string;
     };
     expect(challenge).not.toHaveProperty("devPreviewCode");
+    expect(relay).toHaveBeenCalledTimes(1);
     expect(last).toMatch(/^\d{6}$/);
     const redeem = () => services.auth.verifyOtp({ ...challenge, code: last });
     const results = await Promise.allSettled([redeem(), redeem()]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const next = await services.auth.requestOtp(admin.email);
+    const wrong = last === "000000" ? "111111" : "000000";
     for (let i = 0; i < 5; i++)
-      await expect(services.auth.verifyOtp({ ...next, code: "000000" })).rejects.toThrow();
+      await expect(services.auth.verifyOtp({ ...next, code: wrong })).rejects.toThrow();
     await expect(services.auth.verifyOtp({ ...next, code: last })).rejects.toThrow();
   });
 

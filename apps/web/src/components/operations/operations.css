@@ -65,6 +65,7 @@
 .work-sort,
 .work-grant,
 .work-brand,
+.work-session,
 .work-bar nav {
   display: flex;
   align-items: center;
@@ -92,6 +93,25 @@
 }
 .work-bar {
   min-height: 64px;
+}
+.work-session {
+  flex-wrap: wrap;
+}
+.work-session select {
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+.workspace button {
+  overflow-wrap: anywhere;
+}
+.work-connection {
+  padding: 12px;
+  background: #fff4d6;
+  border-radius: 8px;
 }
 .work-brand {
   font-size: 18px;

@@ -1,8 +1,10 @@
+import { useOperations, displayError } from "./language";
 import { useState } from "react";
 import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import { request } from "@/lib/api";
 
 export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
+  const { locale, t } = useOperations();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
@@ -17,13 +19,11 @@ export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
       const data = new FormData(form);
       const text = (name: string) => String(data.get(name) ?? "").trim();
       const startsAt = new Date(text("start"));
-      if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now())
-        throw new Error("Choose a future date and time.");
+      if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now()) throw new Error(t.future);
       const price = text("price");
-      if (!(decimals === 0 ? /^\d+$/ : /^\d+(\.\d{1,2})?$/).test(price))
-        throw new Error("Check the number of decimal places for this currency.");
+      if (!(decimals === 0 ? /^\d+$/ : /^\d+(\.\d{1,2})?$/).test(price)) throw new Error(t.decimals);
       const amount = Math.round(Number(price) * 10 ** decimals);
-      if (!Number.isSafeInteger(amount) || amount > 2147483647) throw new Error("Check the ticket price.");
+      if (!Number.isSafeInteger(amount) || amount > 2147483647) throw new Error(t.priceError);
       const policyConfig = POLICY_PRESETS[text("policy") as keyof typeof POLICY_PRESETS];
       const body = {
         name: text("name"),
@@ -37,17 +37,17 @@ export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
       };
       await request("/api/events", { method: "POST", body: JSON.stringify(body) });
       form.reset();
-      setResult("Event created. Select it below to invite gate staff.");
+      setResult(t.created);
       await onCreated();
     } catch (e) {
-      setError((e as Error).message);
+      setError(displayError(t, e, t.siteUpdateError));
     } finally {
       setBusy(false);
     }
   }
   return (
     <details className="work-card work-create">
-      <summary>Create an event</summary>
+      <summary>{t.createEvent}</summary>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -55,54 +55,58 @@ export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
         }}
         className="work-fields"
       >
-        <p>
-          Create a public event with one ticket tier. Check the policy preset, currency and venue time before
-          publishing.
-        </p>
+        <p>{t.createHint}</p>
         <div className="work-pair">
           <label>
-            Event name
+            {t.eventName}
             <input name="name" minLength={2} maxLength={100} required />
           </label>
           <label>
-            Website slug
+            {t.slug}
             <input name="slug" placeholder="summer-show" pattern="[a-z0-9][a-z0-9\-]{1,100}" required />
           </label>
           <label>
-            City
+            {t.city}
             <input name="city" minLength={2} required />
           </label>
           <label>
-            Venue
+            {t.venue}
             <input name="venue" minLength={2} required />
           </label>
           <label>
-            Start in this device’s time zone
+            {t.start}
             <input type="datetime-local" name="start" required />
           </label>
           <label>
-            Policy preset
+            {t.policy}
             <select name="policy" required defaultValue="">
               <option value="" disabled>
-                Choose a preset
+                {t.choosePolicy}
               </option>
               {Object.entries(POLICY_PRESETS).map(([key, p]) => (
                 <option value={key} key={key}>
-                  {p.jurisdictionCode} · {key.replaceAll("_", " ")}
+                  {p.jurisdictionCode} ·{" "}
+                  {new Intl.DisplayNames([locale], { type: "region" }).of(
+                    p.jurisdictionCode.startsWith("US-")
+                      ? "US"
+                      : p.jurisdictionCode === "UK"
+                        ? "GB"
+                        : p.jurisdictionCode.replace("EU-", "")
+                  )}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Ticket tier
-            <input name="tier" defaultValue="General admission" required />
+            {t.tier}
+            <input name="tier" defaultValue={t.general} required />
           </label>
           <label>
-            Capacity
+            {t.capacity}
             <input type="number" name="capacity" required min={1} max={1000000} />
           </label>
           <label>
-            Currency
+            {t.currency}
             <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
               {SUPPORTED_CURRENCIES.map((c) => (
                 <option key={c}>{c}</option>
@@ -110,14 +114,14 @@ export function CreateEvent({ onCreated }: { onCreated: () => Promise<void> }) {
             </select>
           </label>
           <label>
-            Face value ({currency})
+            {t.faceValue} ({currency})
             <input name="price" type="number" min="0" step={decimals === 0 ? 1 : 0.01} required />
           </label>
         </div>
         {error && <p role="alert">{error}</p>}
         {result && <p role="status">{result}</p>}
         <button disabled={busy} className="work-primary">
-          Publish event
+          {t.publishEvent}
         </button>
       </form>
     </details>

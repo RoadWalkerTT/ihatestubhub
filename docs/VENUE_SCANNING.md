@@ -1,6 +1,6 @@
 # Scanning tickets at the door
 
-One phone or tablet per lane can read a FairPass QR in the web browser. The guest opens **Tickets** and presents the current QR. The staff member opens `/staff` on a separate device and signs in with their invited work address. Scan each seat separately.
+One phone or tablet per lane can read a FairPass QR in the web browser. The guest opens **Tickets** and presents the current QR. The staff member opens `/staff` on a separate device and signs in with their invited work address. Choose your language in the header. Scan each seat separately.
 
 **For online entry, wait for “Ticket admitted and signed receipt issued” with the correct gate and seat.** Reading a QR or seeing “Verified locally. Entry pending.” does not record admission.
 
@@ -20,7 +20,7 @@ The original **Venue Ops → Gate Scanner (Staff)** remains available for organi
 - Confirm the employee can sign in at `/staff` and select the assigned gate. Each online entry and offline batch is checked against the current assignment. A fan account cannot record entry. Organizer accounts can scan all events in this installation. Use separate deployments for independent companies.
 - `features.venueOps` and the `"ops"` navigation item control access to the public website's venue controls. The staff portal remains independent of that menu.
 - Use a managed device, one active scanner tab per device, a synchronized clock, a charged battery and a backup connection. Check the event and gate ID each shift. The browser remembers the gate label when local storage is available.
-- Before opening, rehearse on the actual hardware with test tickets. While online, select the event, wait for the gate data to load and exercise the camera once to load the QR decoder. Assign a supervisor to review uncertain results and offline conflicts.
+- Before opening, rehearse on the actual hardware with test tickets. While online, select the event, check the **Gate data updated** time on the assigned scanner and make a trial scan with the camera. The scanner preloads the fallback QR decoder while connected. Assign a supervisor to review uncertain results and offline conflicts.
 
 ## Admit a guest online
 
@@ -40,10 +40,21 @@ The original **Venue Ops → Gate Scanner (Staff)** remains available for organi
 
 **Two disconnected lanes can both accept the same pass.** Use online check-in wherever possible. If the venue cannot accept this risk, pause entry until connectivity returns. Otherwise, direct guests to a single controlled offline lane.
 
-1. Keep the prepared tab open on the same event. Reloading the page offline may leave the scanner without its verification data. The device only knows about revocations and check-ins available at its last refresh and its own queue.
+1. Keep the prepared tab open on the same event. When the browser reports a lost connection, the assigned scanner disables online entry and sync. If the site cannot reach the server even though the browser appears connected, pause online admissions. Reloading the page offline may leave the scanner without its verification data. The device only knows about revocations and check-ins available at its last refresh and its own queue.
 2. Capture the QR and tap **1. Offline Verify**. On success, tap **Queue Offline** before the pass expires. Wait for the saved confirmation before following the venue's provisional entry policy. Stop if storage fails.
 3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
 4. Reconcile retained records and attendance with the supervisor before retiring the device. Queues contain pass data in browser storage. Protect the device, avoid sharing profiles and keep pass values out of chat, logs and support tickets. Do not clear storage while any records need review.
+
+## Rehearse recovery before opening
+
+Use test tickets in a separate rehearsal environment. Check the initial attendance and record the device and assigned gate. Keep a supervisor present for the drill.
+
+1. With the scanner ready, disconnect the phone from both mobile data and Wi-Fi. Verify a fresh pass and queue it. Verify it again and check for a duplicate warning. A second disconnected phone cannot see this queue.
+2. Restore connectivity. If the browser closed, wait for connectivity before reopening `/staff`. Use the same device, browser profile, site address, employee account, event and gate. Sign in again if needed. Check the queue count before syncing. Private browsing, cleared site data or a different profile can make the queue unavailable.
+3. Select **Sync … Offline Scans**. If the response is lost, retry the existing queue item. New scans saved with an ID can acknowledge the original entry without adding a second admission. A fresh scan of the same ticket remains a duplicate. Keep the device available until the supervisor has checked attendance.
+4. Verify one additional check-in and an empty queue for the test ticket. For a separate test assignment, revoke access while the phone is offline. Reconnect and verify that the scanner closes when the server reports the revocation. Pending scans stay on the device. Secure it and refer any unresolved records to the supervisor.
+
+The local Chromium test simulates an hour offline and a dropped sync response, then restarts the browser with the same profile. Run `npm run build` and `npm run test:e2e -- e2e/organizer.spec.ts -g one-hour` to repeat it. Loading the app from a cold start requires connectivity.
 
 ## Close a shift
 
