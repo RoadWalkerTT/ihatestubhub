@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { certificateExpiry, companyReady } from "./company-admin.mjs";
+import { administer, certificateExpiry, companyReady, runCertificateHook } from "./company-admin.mjs";
 import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
@@ -24,33 +24,39 @@ if (process.argv[2] === "--worker") {
   await exerciseSignIn(process.argv[3]);
 } else {
   const dir = mkdtempSync(join(tmpdir(), "ticketing-signin-"));
-  const cert = join(dir, "cert.pem");
+  const trust = join(dir, "ca.pem");
   try {
-    execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=localhost",
-        "-addext",
-        "subjectAltName=IP:127.0.0.1,DNS:hall.example.invalid",
-        "-keyout",
-        join(dir, "key.pem"),
-        "-out",
-        cert
-      ],
-      { stdio: "pipe" }
+    for (const prefix of ["", "renewed-"]) {
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-days",
+          prefix ? "60" : "1",
+          "-subj",
+          "/CN=" + prefix + "localhost",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1,DNS:hall.example.invalid",
+          "-keyout",
+          join(dir, prefix + "key.pem"),
+          "-out",
+          join(dir, prefix + "cert.pem")
+        ],
+        { stdio: "pipe" }
+      );
+    }
+    writeFileSync(
+      trust,
+      Buffer.concat([readFileSync(join(dir, "cert.pem")), readFileSync(join(dir, "renewed-cert.pem"))])
     );
     execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", dir], {
       stdio: "inherit",
       timeout: 45000,
-      env: { NODE_ENV: "production", NODE_EXTRA_CA_CERTS: cert }
+      env: { NODE_ENV: "production", NODE_EXTRA_CA_CERTS: trust }
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -71,17 +77,52 @@ async function exerciseSignIn(dir) {
   try {
     const probe = await listen((request, response) => {
       if (request.url === "/companies/hall/ready") {
-        response.writeHead(200).end(JSON.stringify({status:"ready"}));
+        response.writeHead(200).end(JSON.stringify({ status: "ready" }));
       } else {
-        response.writeHead(302,{location:"/companies/hall/ready"}).end();
+        response.writeHead(302, { location: "/companies/hall/ready" }).end();
       }
     });
     const port = Number(new URL(probe).port);
     assert.ok((await certificateExpiry("hall.example.invalid", port, "127.0.0.1")) > Date.now());
-    await assert.rejects(certificateExpiry("other.example.invalid", port, "127.0.0.1"),{code:"ERR_TLS_CERT_ALTNAME_INVALID"});
-    assert.equal(await companyReady({api:probe, id:"hall"}),true);
-    await assert.rejects(companyReady({api:probe, id:"wrong"}));
-    console.log("Local certificate hostname and scoped API redirect checks passed.");
+    await assert.rejects(certificateExpiry("other.example.invalid", port, "127.0.0.1"), {
+      code: "ERR_TLS_CERT_ALTNAME_INVALID"
+    });
+    assert.equal(await companyReady({ api: probe, id: "hall" }), true);
+    await assert.rejects(companyReady({ api: probe, id: "wrong" }));
+    const registry = join(dir, "companies.local.json");
+    const domain = "hall.example.invalid";
+    await administer(registry, ["init"]);
+    const record = await administer(registry, ["register", "hall", domain, probe]);
+    const hook = join(dir, "issue.sh");
+    writeFileSync(
+      hook,
+      '#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = "hall.example.invalid" ] && [ -z "$COMPANY_CERTIFICATE_HOOK" ]\n',
+      { mode: 0o700 }
+    );
+    process.env.COMPANY_CERTIFICATE_HOOK = hook;
+    let installed = false;
+    const checks = {
+      txt: async (name) => (name === "_fairfirst." + domain ? [[record.split(" ")[2]]] : []),
+      ready: companyReady,
+      expiry: (host) => certificateExpiry(host, port, "127.0.0.1"),
+      issue: async (host) => {
+        await runCertificateHook(host);
+        servers[0].setSecureContext({
+          cert: readFileSync(join(dir, "renewed-cert.pem")),
+          key: readFileSync(join(dir, "renewed-key.pem"))
+        });
+        installed = true;
+      }
+    };
+    await administer(registry, ["verify", "hall"], checks);
+    const previous = await checks.expiry(domain);
+    assert.match(await administer(registry, ["renew"], checks), /Updated hall/);
+    assert.ok(installed);
+    const actual = await checks.expiry(domain);
+    assert.ok(actual > previous);
+    assert.equal(JSON.parse(readFileSync(registry, "utf8")).companies[0].expiresAt, actual);
+    assert.match(await administer(registry, ["renew"], checks), /No certificates due/);
+    console.log("Local certificate rotation, hostname and scoped API redirect checks passed.");
 
     const email = randomUUID() + "@example.invalid";
     const secret = randomUUID();
@@ -126,7 +167,9 @@ async function exerciseSignIn(dir) {
     assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
     assert.equal(calls, 0);
     const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles];
-    const addresses = new Map(roles.map(role => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"]));
+    const addresses = new Map(
+      roles.map((role) => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"])
+    );
     for (const role of roles) {
       const address = addresses.get(role);
       if (!teamRoles.includes(role)) await provisionOperator(handle.db, address, role);

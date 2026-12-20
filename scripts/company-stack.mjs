@@ -1,0 +1,361 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  closeSync,
+  createReadStream,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { companyId, parseSiteConfig } from "@ihatestubhub/core";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const composeFile = join(root, "deploy", "compose.company.yml");
+const random = () => randomBytes(32).toString("hex");
+const handle = () => randomBytes(12).toString("hex");
+const databaseName = /^(tickets|recovery_[a-f0-9]{24})$/;
+const privateFile = "instance.private.json";
+const secretFields = [
+  "POSTGRES_PASSWORD",
+  "APP_PASSWORD",
+  "IDENTITY_PEPPER",
+  "STRIPE_WEBHOOK_SECRET",
+  "EXTERNAL_ISSUER_WEBHOOK_SECRET"
+];
+
+export function loopbackOrigin(port) {
+  if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+    throw new Error("Choose a loopback port between 1024 and 65535.");
+  return "http://127.0.0.1:" + port;
+}
+
+function inside(parent, child) {
+  const path = relative(parent, child);
+  return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
+}
+
+function directoryFor(registry, id) {
+  const raw = process.env.COMPANY_STATE_DIR;
+  if (!raw || !isAbsolute(raw)) throw new Error("Set COMPANY_STATE_DIR to a private absolute directory.");
+  if (!companyId(id)) throw new Error("Invalid company ID.");
+  const dir = realpathSync(raw);
+  if (
+    inside(realpathSync(root), dir) ||
+    inside(realpathSync(dirname(registry)), dir) ||
+    statSync(dir).mode & 0o077
+  )
+    throw new Error("Use a private 0700 state directory outside the checkout and registry mount.");
+  const location = join(dir, id);
+  mkdirSync(location, { mode: 0o700, recursive: true });
+  if (realpathSync(location) !== location || statSync(location).mode & 0o077)
+    throw new Error("Company storage must be a private local directory.");
+  return location;
+}
+
+function writePrivate(path, value) {
+  const temp = path + "." + handle();
+  const fd = openSync(temp, "wx", 0o600);
+  try {
+    writeFileSync(fd, JSON.stringify(value, null, 2) + "\n");
+    fsyncSync(fd);
+    renameSync(temp, path);
+  } finally {
+    closeSync(fd);
+    if (existsSync(temp)) unlinkSync(temp);
+  }
+}
+
+function readPrivate(path) {
+  try {
+    if (realpathSync(path) !== path || statSync(path).mode & 0o077) throw new Error();
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error(
+      "Missing, invalid or non-private company file. Check the state directory and permissions."
+    );
+  }
+}
+
+function openState(dir, entry, create) {
+  const path = join(dir, privateFile);
+  const { id, host, api } = entry;
+  if (!existsSync(path) && create) {
+    const credentials = Object.fromEntries(secretFields.map((key) => [key, random()]));
+    writePrivate(path, {
+      id,
+      host,
+      api,
+      project: "fairfirst-" + handle(),
+      credentials,
+      current: "tickets",
+      databases: ["tickets"],
+      initialized: false
+    });
+  }
+  const state = readPrivate(path);
+  if (
+    state?.id !== id ||
+    state.host !== host ||
+    state.api !== api ||
+    !/^fairfirst-[a-f0-9]{24}$/.test(state.project) ||
+    !Array.isArray(state.databases) ||
+    !state.databases.every((db) => databaseName.test(db)) ||
+    !state.databases.includes(state.current) ||
+    typeof state.initialized !== "boolean" ||
+    Object.keys(state.credentials ?? {}).length !== secretFields.length ||
+    !secretFields.every((key) => /^[a-f0-9]{64}$/.test(state.credentials?.[key]))
+  )
+    throw new Error("Company state does not match this registration.");
+  return state;
+}
+
+function settings(dir) {
+  const path = join(dir, "settings.private.json");
+  const config = existsSync(path) ? readPrivate(path) : {};
+  const allowed = ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"];
+  if (
+    !config ||
+    typeof config !== "object" ||
+    Array.isArray(config) ||
+    Object.keys(config).some((key) => !allowed.includes(key))
+  )
+    throw new Error("Unknown company settings. Check settings.private.json.");
+  const publicFile = join(dir, "site.local.json");
+  const env = {
+    SITE_CONFIG_JSON: JSON.stringify(
+      parseSiteConfig(existsSync(publicFile) ? readFileSync(publicFile, "utf8") : undefined)
+    )
+  };
+  for (const key of allowed) {
+    if (Object.hasOwn(config, key) && (typeof config[key] !== "string" || !config[key].trim()))
+      throw new Error("Invalid private sign-in settings.");
+    env[key] = config[key] ?? "";
+  }
+  if (!!env.OTP_DELIVERY_URL !== !!env.OTP_DELIVERY_TOKEN)
+    throw new Error("Supply both email relay settings.");
+  return env;
+}
+
+function dockerFor(state, dir) {
+  const dockerEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    DOCKER_CONFIG: process.env.DOCKER_CONFIG,
+    DOCKER_CONTEXT: process.env.DOCKER_CONTEXT,
+    DOCKER_HOST: process.env.DOCKER_HOST
+  };
+  const endpoint =
+    dockerEnv.DOCKER_HOST ||
+    execFileSync("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], {
+      env: dockerEnv,
+      encoding: "utf8",
+      stdio: "pipe"
+    }).trim();
+  if (!endpoint.startsWith("unix://") || (dockerEnv.DOCKER_CONTEXT && dockerEnv.DOCKER_HOST))
+    throw new Error("Select a local Docker socket.");
+  const env = {
+    ...dockerEnv,
+    ...settings(dir),
+    ...state.credentials,
+    COMPANY_ID: state.id,
+    COMPANY_PORT: new URL(state.api).port,
+    DATABASE_URL: `postgres://ticket_app:${state.credentials.APP_PASSWORD}@postgres:5432/${state.current}`
+  };
+  // Do not inherit arbitrary Compose overrides or a developer's .env file.
+  return (args, options = {}) => {
+    try {
+      return execFileSync(
+        "docker",
+        ["compose", "--env-file", "/dev/null", "-p", state.project, "-f", composeFile, ...args],
+        { env, encoding: "utf8", stdio: "pipe", ...options }
+      )?.trim();
+    } catch {
+      // Never surface raw Docker errors, command lines or SQL.
+      const phase = args[0] === "exec" ? args[3] : args[0] + " " + args.at(-1);
+      throw new StackError("Docker step failed (" + phase + ").");
+    }
+  };
+}
+
+class StackError extends Error {}
+
+const pg = ["exec", "-T", "postgres"];
+function sql(compose, database, query) {
+  return compose([...pg, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database], {
+    input: query
+  });
+}
+function checkScope(compose, database, id) {
+  if (sql(compose, database, "SELECT company_id FROM installation_scope WHERE id=1;") !== id)
+    throw new StackError("Storage binding mismatch.");
+}
+
+async function start(state, dir, ready, build = false) {
+  const compose = dockerFor(state, dir);
+  compose(["up", "--wait", "-d", "postgres", "redis"]);
+  if (!state.initialized) {
+    // All SQL identifiers are fixed. The generated password is validated hex and sent on stdin.
+    if (!sql(compose, "postgres", "SELECT 1 FROM pg_roles WHERE rolname='ticket_app';"))
+      sql(compose, "postgres", `CREATE ROLE ticket_app LOGIN PASSWORD '${state.credentials.APP_PASSWORD}';`);
+    if (!sql(compose, "postgres", "SELECT 1 FROM pg_database WHERE datname='tickets';"))
+      compose([...pg, "createdb", "-U", "postgres", "-O", "ticket_app", "tickets"]);
+  } else {
+    // A lost volume must not silently initialize a replacement company.
+    checkScope(compose, state.current, state.id);
+  }
+  compose(["up", "--wait", build ? "--build" : "--no-build", "-d", "api"]);
+  for (let attempt = 0; ; attempt++) {
+    if (await ready(state).catch(() => false)) break;
+    if (attempt === 4) throw new StackError("Scoped readiness failed.");
+    await sleep(500);
+  }
+  checkScope(compose, state.current, state.id);
+  state.initialized = true;
+  writePrivate(join(dir, privateFile), state);
+}
+
+async function checksum(file) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function backup(compose, state, dir) {
+  checkScope(compose, state.current, state.id);
+  const key = handle();
+  const file = join(dir, key + ".dump");
+  const fd = openSync(file, "wx", 0o600);
+  try {
+    compose(
+      [
+        ...pg,
+        "pg_dump",
+        "-U",
+        "ticket_app",
+        "-Fc",
+        "--no-owner",
+        "--no-acl",
+        "--exclude-table-data=public.auth_sessions",
+        "--exclude-table-data=public.auth_challenges",
+        state.current
+      ],
+      { stdio: ["ignore", fd, "pipe"] }
+    );
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  writePrivate(file + ".json", {
+    company: state.id,
+    createdAt: new Date().toISOString(),
+    digest: await checksum(file)
+  });
+  return key;
+}
+
+async function restore(compose, state, dir, key) {
+  if (!/^[a-f0-9]{24}$/.test(key)) throw new Error("Invalid backup ID.");
+  const file = join(dir, key + ".dump");
+  const manifest = readPrivate(file + ".json");
+  if (
+    manifest.company !== state.id ||
+    realpathSync(file) !== file ||
+    statSync(file).mode & 0o077 ||
+    (await checksum(file)) !== manifest.digest
+  )
+    throw new StackError("Backup does not match this company or checksum.");
+  const database = "recovery_" + handle();
+  compose([...pg, "createdb", "-U", "postgres", "-O", "ticket_app", database]);
+  const fd = openSync(file, "r");
+  try {
+    compose(
+      [
+        ...pg,
+        "pg_restore",
+        "-U",
+        "ticket_app",
+        "--no-owner",
+        "--no-acl",
+        "--single-transaction",
+        "-d",
+        database
+      ],
+      { stdio: [fd, "ignore", "pipe"] }
+    );
+  } finally {
+    closeSync(fd);
+  }
+  checkScope(compose, database, state.id);
+  if (
+    sql(
+      compose,
+      database,
+      "SELECT (SELECT count(*) FROM auth_sessions)+(SELECT count(*) FROM auth_challenges);"
+    ) !== "0"
+  )
+    throw new StackError("Restored sign-in state is not empty.");
+  state.databases.push(database);
+  writePrivate(join(dir, privateFile), state);
+  return database;
+}
+
+export async function manageStack(registry, entry, command, argument, ready) {
+  if ((command === "switch" || command === "stop") && entry.status === "active")
+    throw new Error("Suspend this site before stopping or switching its database.");
+  const dir = directoryFor(registry, entry.id);
+  const state = openState(dir, entry, command === "provision");
+  if (command === "databases")
+    return state.databases.map((db) => db + (db === state.current ? " (selected)" : "")).join("\n");
+  try {
+    if (command === "provision" || command === "start") {
+      await start(state, dir, ready, command === "provision");
+      return "Company API ready.";
+    }
+    const compose = dockerFor(state, dir);
+    if (command === "stop") {
+      compose(["stop"]);
+      return "Company stopped. Storage retained.";
+    }
+    if (command === "backup") return await backup(compose, state, dir);
+    if (command === "restore") return await restore(compose, state, dir, argument);
+    if (command === "switch") {
+      if (!state.databases.includes(argument) || argument === state.current)
+        throw new StackError("Unknown or current database.");
+      checkScope(compose, argument, state.id);
+      compose(["stop", "api"]);
+      // Neither a restore nor a rollback may bring earlier sign-in sessions back.
+      sql(
+        compose,
+        argument,
+        "BEGIN; DELETE FROM auth_sessions; DELETE FROM auth_challenges; UPDATE identities SET passkey_registered=false,passkey_public_key_hex=NULL; COMMIT;"
+      );
+      try {
+        await start({ ...state, current: argument }, dir, ready);
+      } catch (error) {
+        // Keep the site closed on failure. A subsequent start uses the last confirmed selection.
+        compose(["stop", "api"]);
+        throw error;
+      }
+      return "Selected " + argument + ". Review access before reopening.";
+    }
+    throw new Error("Unknown stack operation.");
+  } catch (error) {
+    if (error instanceof StackError) throw new Error("Company " + command + " failed. " + error.message);
+    // Docker and database errors can include private environment values.
+    throw new Error(
+      "Company " +
+        command +
+        " failed. Check local Docker, storage, backup integrity and settings. The registry was not changed."
+    );
+  }
+}

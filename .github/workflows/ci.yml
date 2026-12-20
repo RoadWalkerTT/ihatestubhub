@@ -65,3 +65,8 @@ jobs:
         run: npm run test:cloud
       - name: Exercise Linux containers and dependency recovery
         run: npm run test:containers
+      - name: Rehearse two-company provisioning and database recovery
+        run: |
+          npm ci
+          npm run build --workspace=@ihatestubhub/core
+          npm run test:company

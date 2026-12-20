@@ -56,7 +56,8 @@ test("flags personal config and literal credentials without retaining the matche
 });
 
 test("rejects cloud state and local credential paths even if force-added", () => {
-  for (const path of ["site.local.json", "prod.tfvars", "local.tfvars.json", "env.tfstate.backup", "out.tfplan",
+  for (const path of ["site.local.json", "companies.local.json", "north/instance.private.json", "settings.private.json",
+    "archive.dump", "archive.dump.json", "prod.tfvars", "local.tfvars.json", "env.tfstate.backup", "out.tfplan",
     "deploy/.terraform/providers/file", ".aws/credentials", ".azure/config", "application_default_credentials.json"]) {
     assert.equal(scanContent(path, "")[0]?.rule, "Forbidden Secret/Credential File", path);
   }

@@ -46,7 +46,7 @@ Each API accepts business routes under `/companies/<id>`. A mismatched company p
 
 ## Manage company domains
 
-Use the `npm run company` command on a trusted operator machine with the built project. It manages routing for companies with their own private APIs. A company administrator cannot add or suspend other companies through the website. The operator supplies the API, database, DNS records and certificates separately.
+Use the `npm run company` command on a trusted operator machine with the built project. It manages routing for companies with their own private APIs. A company administrator cannot add or suspend other companies through the website. The operator can [provision an isolated Docker stack and configure certificate automation](COMPANY_OPERATIONS.md) or register an existing API. DNS changes remain with the domain owner.
 
 ### Register and activate
 
@@ -63,7 +63,7 @@ npm run company -- list
 
 4. Publish the TXT value printed by `register` under `_fairfirst.<hostname>`. Use `npm run company -- challenge harbor` to display it again. Point the hostname at the intended front end and configure its HTTPS certificate. The example domain is fictional. No command writes to a DNS provider.
 5. Run `npm run company -- verify harbor`. The operator checks the exact DNS TXT value, connects to the hostname on port 443 with certificate and hostname validation, and requires a ready response from `/companies/harbor/ready` on the selected API without following redirects. Only after all checks succeed does the web service start routing new requests for that company.
-6. Use `npm run company -- list` to check status and certificate expiry in UTC. Keep the TXT record in place. After renewing the certificate, repeat `verify` before the recorded expiry. A failed verification leaves the previous registry unchanged. Expired entries stop routing even when the front end already has a replacement certificate.
+6. Use `npm run company -- list` to check status and certificate expiry in UTC. Keep the TXT record in place. Schedule [renewal checks](COMPANY_OPERATIONS.md#issue-and-renew-certificates) or repeat `verify` after installing a replacement certificate and before the recorded expiry. A failed verification leaves the previous registry unchanged. Expired entries stop routing even when the front end already has a replacement certificate.
 
 ### Suspend and restore
 
@@ -99,7 +99,7 @@ Use this example as the value of **`COMPANY_ROUTES_JSON`** on the web service on
 3. Supply independent runtime credentials for identity, payments, webhook verification and [organizer sign-in](ORGANIZER.md#configure-a-real-deployment). Follow the [deployment guide](DEPLOYMENT.md). Disable demo seeding and sandbox mode. For Stripe, the public callback path is `/api-proxy/webhooks/stripe` on that company's hostname.
 4. Verify the intended domain, site title, currency, payment account and email relay for each company. Rehearse sign-in, publishing, webhook handling and [gate recovery](VENUE_SCANNING.md) on both sites. Use test data before accepting orders.
 
-The web service is trusted to reach all configured APIs. Operators control DNS, certificate issuance, API deployment, secrets and backups. The cloud templates provision a standalone stack. Automated infrastructure provisioning, certificate renewal and live checks remain on the [roadmap](../ROADMAP.md).
+The web service is trusted to reach all configured APIs. The [single-host operations guide](COMPANY_OPERATIONS.md) covers local provisioning, certificate hooks and database recovery. The cloud templates provision a standalone stack. Cloud automation for multiple companies and live checks remain on the [roadmap](../ROADMAP.md).
 
 ## Existing installations and migration
 
@@ -118,6 +118,7 @@ Require exactly one returned row. Start only the matching company service, confi
 
 ## Regression checks
 
+- `npm run test:company` provisions two private stacks and exercises per-company recovery and rollback.
 - `npm test` covers mapping validation, storage binding and cross-company API access.
 - `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/platform.spec.ts` exercises the workspaces, domain suspension and both sites through a single web server after building and installing Chromium.
 - `npm run test:containers` checks database binding and simultaneous role changes with PostgreSQL and separate Redis locks and rate limits on disposable local containers.

@@ -8,6 +8,10 @@ coverage/
 site.local.json
 companies.local.json
 companies.local.json.*
+*.private.json
+*.private.json.*
+*.dump
+*.dump.json
 apps/web/public/branding/
 .env.*
 !.env.example

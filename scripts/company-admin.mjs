@@ -1,5 +1,8 @@
 // Administrative access is local write access to the registry. The web service
 // only needs a read-only mount of its parent directory.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { loopbackOrigin, manageStack } from "./company-stack.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Resolver } from "node:dns/promises";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -9,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { companyPath, parseManagedRegistry, verificationPrefix } from "@ihatestubhub/core";
 
 const usage =
-  "Usage: npm run company -- init | list | register ID HOST API | challenge ID | verify ID | suspend ID | resume ID";
+  "Usage: npm run company -- init | list | register ID HOST API | challenge ID | verify ID | suspend ID | resume ID | provision ID HOST PORT | start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE | issue ID | renew";
 const nonce = () => randomBytes(24).toString("hex");
 const txtName = ({ host }) => verificationPrefix + host;
 const txtValue = ({ challenge }) => "fairfirst-site-verification=" + challenge;
@@ -50,18 +53,78 @@ export async function companyReady({ api, id }) {
 const liveChecks = {
   txt: (name) => new Resolver({ timeout: 3000, tries: 2 }).resolveTxt(name),
   expiry: certificateExpiry,
-  ready: companyReady
+  ready: companyReady,
+  issue: runCertificateHook
 };
 
-async function activate(entry, checks) {
+export async function runCertificateHook(host) {
+  const hook = process.env.COMPANY_CERTIFICATE_HOOK;
+  if (!hook || !isAbsolute(hook)) throw new Error("Missing certificate hook.");
+  // Operator-owned executable. Only the validated hostname is passed as an argument.
+  await promisify(execFile)(hook, [host], {
+    timeout: 120000,
+    killSignal: "SIGKILL",
+    env: { PATH: process.env.PATH, HOME: process.env.HOME }
+  });
+}
+
+async function verifyDns(entry, checks) {
   const records = await checks.txt(txtName(entry)).catch(() => []);
   if (!records.some((parts) => parts.join("") === txtValue(entry)))
     throw new Error("DNS verification failed. Check the current TXT challenge.");
+}
+
+async function activate(entry, checks) {
+  await verifyDns(entry, checks);
   const expiresAt = await checks.expiry(entry.host).catch(() => NaN);
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
     throw new Error("TLS verification failed. Check the certificate, hostname and expiry.");
   if (!(await checks.ready(entry).catch(() => false))) throw new Error("Scoped company API is unavailable.");
   return { ...entry, status: "active", verifiedAt: Date.now(), expiresAt };
+}
+
+// Issue or renew only after ownership and scoped API checks. The hook must
+// install the certificate. Its exit code alone never activates a route.
+async function issueCertificate(entry, checks) {
+  await verifyDns(entry, checks);
+  if (!(await checks.ready(entry).catch(() => false))) throw new Error("Scoped company API is unavailable.");
+  try {
+    await checks.issue(entry.host);
+  } catch {
+    throw new Error("Certificate hook failed. Check COMPANY_CERTIFICATE_HOOK.");
+  }
+  return activate(entry, checks);
+}
+
+const renewalWindow = 30 * 24 * 60 * 60 * 1000;
+async function renew(file, registry, checks) {
+  const failed = [];
+  const renewed = [];
+  for (const [i, entry] of registry.companies.entries()) {
+    if (entry.status !== "active" || entry.expiresAt > Date.now() + renewalWindow) continue;
+    try {
+      // Managed edges may already have rotated the certificate. Check before requesting issuance.
+      await verifyDns(entry, checks);
+      const expiry = await checks.expiry(entry.host).catch(() => NaN);
+      const next =
+        expiry > Math.max(entry.expiresAt, Date.now())
+          ? await activate(entry, checks)
+          : await issueCertificate(entry, checks);
+      if (next.expiresAt <= entry.expiresAt) throw new Error("No newer certificate.");
+      const updated = { ...registry, companies: [...registry.companies] };
+      updated.companies[i] = next;
+      saveRegistry(file, updated);
+      registry = updated;
+      renewed.push(entry.id);
+    } catch {
+      failed.push(entry.id);
+    }
+  }
+  if (failed.length)
+    throw new Error(
+      "Certificate renewal failed for " + failed.join(", ") + ". Successful updates were saved."
+    );
+  return renewed.length ? "Updated " + renewed.join(", ") : "No certificates due.";
 }
 
 function readRegistry(file) {
@@ -115,7 +178,24 @@ function find(registry, id) {
 
 export async function administer(file, args, checks = liveChecks) {
   const [command, id, host, api] = args;
-  const counts = { init: 1, list: 1, register: 4, challenge: 2, verify: 2, suspend: 2, resume: 2 };
+  const counts = {
+    provision: 4,
+    start: 2,
+    stop: 2,
+    backup: 2,
+    restore: 3,
+    databases: 2,
+    switch: 3,
+    issue: 2,
+    renew: 1,
+    init: 1,
+    list: 1,
+    register: 4,
+    challenge: 2,
+    verify: 2,
+    suspend: 2,
+    resume: 2
+  };
   if (!Object.hasOwn(counts, command) || args.length !== counts[command]) throw new Error(usage);
   if (!file || !isAbsolute(file))
     throw new Error("Set COMPANY_ROUTES_FILE to an absolute path in a private directory.");
@@ -143,6 +223,15 @@ export async function administer(file, args, checks = liveChecks) {
       return "Initialized an empty registry.";
     }
     const registry = readRegistry(file);
+    if (command === "renew") return await renew(file, registry, checks);
+    if (command === "provision") {
+      const entry = { id, host, api: loopbackOrigin(api), status: "pending", challenge: nonce() };
+      registry.companies.push(entry);
+      parseManagedRegistry(JSON.stringify(registry));
+      await manageStack(file, entry, command, undefined, checks.ready);
+      saveRegistry(file, registry);
+      return instructions(entry);
+    }
     if (command === "register") {
       const entry = { id, host, api, status: "pending", challenge: nonce() };
       registry.companies.push(entry);
@@ -151,7 +240,13 @@ export async function administer(file, args, checks = liveChecks) {
     }
     const current = find(registry, id);
     let next;
-    if (command === "suspend") {
+    if (["start", "stop", "backup", "restore", "switch", "databases"].includes(command))
+      return await manageStack(file, current, command, host, checks.ready);
+    if (command === "issue") {
+      if (current.status !== "pending")
+        throw new Error("Only pending registrations can request initial issuance.");
+      next = await issueCertificate(current, checks);
+    } else if (command === "suspend") {
       if (current.status === "suspended") throw new Error("Already suspended.");
       next = { id, host: current.host, api: current.api, status: "suspended", challenge: nonce() };
     } else {

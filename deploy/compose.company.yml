@@ -1,0 +1,57 @@
+# Managed by scripts/company-stack.mjs. One private Docker project per company.
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      - POSTGRES_PASSWORD
+    volumes:
+      - company_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${COMPANY_PORT:?Run the company CLI}:4000"
+    environment:
+      NODE_ENV: production
+      CLOUD_DEPLOYMENT: "true"
+      DEMO_SANDBOX_MODE: "false"
+      SEED_DEMO_DATA: "false"
+      PAYMENT_PROVIDER: mock
+      REDIS_URL: redis://redis:6379
+      COMPANY_ID: ${COMPANY_ID:?Run the company CLI}
+      DATABASE_URL: ${DATABASE_URL:?Run the company CLI}
+      IDENTITY_PEPPER: ${IDENTITY_PEPPER:?Run the company CLI}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?Run the company CLI}
+      EXTERNAL_ISSUER_WEBHOOK_SECRET: ${EXTERNAL_ISSUER_WEBHOOK_SECRET:?Run the company CLI}
+      SITE_CONFIG_JSON: ${SITE_CONFIG_JSON:?Run the company CLI}
+      ORGANIZER_EMAIL: ${ORGANIZER_EMAIL:-}
+      OTP_DELIVERY_URL: ${OTP_DELIVERY_URL:-}
+      OTP_DELIVERY_TOKEN: ${OTP_DELIVERY_TOKEN:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/companies/'+process.env.COMPANY_ID+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 4s
+      retries: 25
+volumes:
+  company_data:

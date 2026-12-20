@@ -145,3 +145,89 @@ test("rejects invalid or overlapping routes, reinitialization and concurrent wri
     assert.throws(() => managedCompanyRoutes(invalid), /Invalid company registry/);
   }
 });
+
+test("initial issuance requires DNS and the assigned API before running the certificate hook", async (t) => {
+  const { run, checks, target, setProof } = await fixture(t);
+  const proof = (await run("challenge", "hall")).split(" ")[2];
+  const calls = [];
+  checks.issue = async (domain) => {
+    calls.push(domain);
+  };
+  setProof("different");
+  await assert.rejects(run("issue", "hall"), /DNS/);
+  setProof(proof);
+  checks.ready = async () => false;
+  await assert.rejects(run("issue", "hall"), /unavailable/);
+  assert.deepEqual(calls, []);
+  checks.ready = async () => true;
+  const good = checks.expiry;
+  checks.expiry = async () => NaN;
+  await assert.rejects(run("issue", "hall"), /TLS/);
+  assert.equal(target(), undefined);
+  checks.expiry = good;
+  assert.match(await run("issue", "hall"), /active/);
+  assert.deepEqual(calls, [host, host]);
+  await assert.rejects(run("issue", "hall"), /pending/);
+});
+
+test("renew picks up an edge rotation, skips healthy and suspended sites, and checks hook results", async (t) => {
+  const { run, checks, expiry, read, target } = await fixture(t);
+  await run("verify", "hall");
+  const original = read();
+  let calls = 0;
+  checks.issue = async () => {
+    calls++;
+  };
+  await assert.rejects(run("renew"), /failed for hall/);
+  assert.equal(read(), original);
+  assert.equal(calls, 1);
+  checks.issue = async (domain) => {
+    calls++;
+    assert.equal(domain, host);
+    checks.expiry = async () => expiry + 86400000;
+  };
+  assert.match(await run("renew"), /Updated hall/);
+  assert.equal(target(expiry).company, "hall");
+  checks.expiry = async () => expiry + 86400000 * 60;
+  assert.match(await run("renew"), /Updated hall/);
+  assert.match(await run("renew"), /No certificates due/);
+  assert.equal(calls, 2);
+  await run("suspend", "hall");
+  assert.match(await run("renew"), /No certificates due/);
+  assert.equal(target(), undefined);
+});
+
+test("one broken provider does not prevent renewal in another company", async (t) => {
+  const { run, checks, read, expiry, setProof } = await fixture(t);
+  const second = "second.example.invalid";
+  const next = await run("register", "second", second, "http://second:4000");
+  const firstTxt = checks.txt;
+  checks.txt = async (name) => (name === "_fairfirst." + second ? [[next.split(" ")[2]]] : firstTxt(name));
+  checks.expiry = async () => expiry;
+  checks.ready = async () => true;
+  for (const id of ["hall", "second"]) await run("verify", id);
+  setProof("unverified");
+  checks.expiry = async () => expiry + 86400000 * 90;
+  await assert.rejects(run("renew"), /failed for hall\./);
+  assert.deepEqual(
+    JSON.parse(read()).companies.map((c) => c.expiresAt),
+    [expiry, expiry + 86400000 * 90]
+  );
+});
+
+test("invalid ports, conflicting registration and private storage overlap fail before provisioning", async (t) => {
+  const { run, file, read } = await fixture(t);
+  const prior = process.env.COMPANY_STATE_DIR;
+  t.after(() => {
+    if (prior === undefined) delete process.env.COMPANY_STATE_DIR;
+    else process.env.COMPANY_STATE_DIR = prior;
+  });
+  process.env.COMPANY_STATE_DIR = join(file, "..");
+  const original = read();
+  for (const port of ["80", "01234", "65536", "4400/path", "4000@host"]) {
+    await assert.rejects(run("provision", "new", "new.example.invalid", port), /loopback port/);
+  }
+  await assert.rejects(run("provision", "new", host, "4500"), /Invalid company registry/);
+  await assert.rejects(run("provision", "new", "new.example.invalid", "4500"), /private 0700/);
+  assert.equal(read(), original);
+});

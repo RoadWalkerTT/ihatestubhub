@@ -43,8 +43,11 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Exercise two sites concurrently in one browser, including same-slug events, different currencies, independent publication, rollback and sign-out.
 - [x] Add [company roles](docs/ORGANIZER.md#delegate-company-access) for designers, event managers, gate supervisors and finance staff. Record access changes, invalidate earlier sessions and codes, and test conflicting edits.
 - [x] Add [operator commands](docs/COMPANIES.md#manage-company-domains) for registration, DNS ownership checks, TLS certificate validation, scoped API readiness, suspension and verified reactivation. Rehearse locally with simulated DNS and temporary certificates.
-- [ ] Automate provisioning of company APIs and databases, certificate issuance and renewal, and registry distribution across web replicas. Verify on a live test domain with operator approval.
-- [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse backup and restore for a single company. Test isolation of exported reports and offboarding of offline devices.
+- [x] [Provision isolated company stacks](docs/COMPANY_OPERATIONS.md) on one Docker host. Test certificate issuance hooks, automatic renewal checks and local HTTPS rotation.
+- [x] Rehearse backup, restore and rollback for one company while a second company stays online. Exclude sessions and sign-in codes and verify the restored order and gate entry.
+- [ ] Test isolation of exported reports and offboarding of offline devices.
+- [ ] Automate cloud provisioning and registry distribution across web replicas. Verify DNS and certificate renewal on an authorized live domain.
+- [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse recovery after loss of an entire host.
 
 ## v0.9.0 · Themes and integrations
 

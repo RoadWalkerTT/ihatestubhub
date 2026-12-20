@@ -147,6 +147,8 @@ Open [Organizer studio](http://localhost:3000/organizer) after starting the sand
 
 Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md). Operators can [register, verify and suspend domains](./docs/COMPANIES.md#manage-company-domains) using `npm run company` and a private registry file.
 
+For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies with mock payments.
+
 ### Customize the website
 
 Use one public JSON configuration per company to set the site name, logo, colors, typography, homepage, event artwork, navigation, footer, language, currency and visible screens. Start with the [example](./site.example.json) and follow the [customization guide](./docs/CUSTOMIZATION.md).

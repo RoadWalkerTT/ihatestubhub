@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Only administrators can configure issuer webhooks. Event responses omit webhook URLs. Event creation records the signed-in operator in the audit log.
 
 ### Added
+- [Company operations](docs/COMPANY_OPERATIONS.md) for local Docker provisioning, certificate hooks, expiry checks, and restoring a PostgreSQL backup to a separate database before switching over. The recovery drill checks site data, ticket purchases, gate admissions and company isolation.
 - [Platform administration](docs/COMPANIES.md#manage-company-domains) with an optional managed registry. Operators can register domains, verify TXT records and TLS certificates, and suspend or restore a company without restarting the shared web service.
 - [Multi-company preview](docs/COMPANIES.md) with an exact hostname registry, separate APIs and databases, company-specific sessions and Redis keys. Run `npm run demo:companies` for a disposable local installation.
 - [Team access](docs/ORGANIZER.md#delegate-company-access) for company administrators, website designers, event managers, gate supervisors and read-only finance staff. Access changes are audited and invalidate prior sign-ins.
