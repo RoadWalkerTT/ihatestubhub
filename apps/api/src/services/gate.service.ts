@@ -10,7 +10,8 @@ import {
   type RevocationListBundle
 } from "@ihatestubhub/core";
 import type { AppDb } from "../db/client.js";
-import { events, gateCheckins, ticketAuditEvents, tickets } from "../db/schema.js";
+import { activeAssignment } from "./staff.service.js";
+import { events, gateAssignments, gateCheckins, ticketAuditEvents, tickets } from "../db/schema.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
@@ -129,9 +130,15 @@ export class GateService {
     gateId: string,
     at: Date,
     offline: boolean,
-    staffId?: string
+    staffId?: string,
+    scoped = false
   ) {
     return this.db.transaction(async tx => {
+      if (scoped) {
+        const [grant] = await tx.select({ id: gateAssignments.id }).from(gateAssignments)
+          .where(activeAssignment(staffId!, event.id, gateId)).for("share");
+        if (!grant) throw new Error("Gate assignment has been revoked.");
+      }
       const [ticket] = await tx.select().from(tickets)
         .where(and(eq(tickets.id, pass.tid), eq(tickets.eventId, event.id)))
         .for("update");
@@ -185,6 +192,7 @@ export class GateService {
     token: string;
     gateId: string;
     staffId?: string;
+    scoped?: boolean;
     now?: Date;
   }) {
     const event = await this.getEvent(input.eventId);
@@ -197,12 +205,13 @@ export class GateService {
     if (!verified.valid || !verified.payload) {
       return { admitted: false as const, reasonCode: verified.reasonCode, reasonMessage: verified.reasonMessage };
     }
-    return this.recordEntry(event, verified.payload, input.gateId, now, false, input.staffId);
+    return this.recordEntry(event, verified.payload, input.gateId, now, false, input.staffId, input.scoped);
   }
 
   async syncOfflineCheckInBatch(input: {
     eventId: string;
     staffId?: string;
+    scoped?: boolean;
     scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>;
   }) {
     const event = await this.getEvent(input.eventId);
@@ -225,7 +234,7 @@ export class GateService {
         continue;
       }
       const entry = await this.recordEntry(
-        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000), true, input.staffId
+        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000), true, input.staffId, input.scoped
       );
       if (entry.admitted) {
         results.push({ gateId, status: "SYNCED", ticketId: entry.ticketId });

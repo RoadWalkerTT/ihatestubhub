@@ -1,3 +1,5 @@
+import { deliveryFromEnvironment } from "./adapters/code-delivery.js";
+import { provisionOperator } from "./services/staff.service.js";
 import { parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
@@ -57,6 +59,9 @@ async function main() {
     pgliteDataDir: databaseUrl ? undefined : pgliteDataDir
   });
 
+  if (!demoSandboxMode && process.env.ORGANIZER_EMAIL?.trim()) {
+    await provisionOperator(dbHandle.db, process.env.ORGANIZER_EMAIL, "ORGANIZER_ADMIN");
+  }
   const coordinator = createCoordinator(process.env.REDIS_URL || undefined);
   const paymentAdapter = createPaymentAdapter();
   const identityAdapter = new DefaultIdentityAdapter();
@@ -65,6 +70,7 @@ async function main() {
   const { app, services } = createApp({
     db: dbHandle.db,
     defaultCurrency: site.currency,
+    deliverCode: demoSandboxMode ? undefined : deliveryFromEnvironment(),
     paymentAdapter,
     identityAdapter,
     externalIssuerAdapter,

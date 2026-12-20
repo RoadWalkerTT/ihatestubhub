@@ -189,6 +189,7 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
       paymentAdapter: new MockPaymentAdapter(),
       identityAdapter: new DefaultIdentityAdapter(crypto.randomUUID()),
       webhookSecret: crypto.randomUUID(),
+      deliverCode: async () => {},
       demoSandboxMode
     });
 

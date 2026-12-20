@@ -1,30 +1,30 @@
 # Scanning tickets at the door
 
-One phone or tablet per lane can read a FairPass QR in the web browser. The guest opens **Tickets** and presents the current QR. The staff member operates **Venue Ops → Gate Scanner (Staff)** on a separate device. Scan each seat separately.
+One phone or tablet per lane can read a FairPass QR in the web browser. The guest opens **Tickets** and presents the current QR. The staff member opens `/staff` on a separate device and signs in with their invited work address. Scan each seat separately.
 
 **For online entry, wait for “Ticket admitted and signed receipt issued” with the correct gate and seat.** Reading a QR or seeing “Verified locally. Entry pending.” does not record admission.
 
 ## Rehearse with sample tickets
 
 1. Follow the [local quickstart](../README.md#quickstart-zero-docker-local-development) with the default theme, mock payments, demo seeding and sandbox mode. Use a disposable in-memory database.
-2. Open the site in two separate browser profiles. In the guest profile, open **Tickets** and choose an unlocked pass. In the other profile, open **Venue Ops** and use the sandbox **Gate staff** button. On the default mobile layout, open the venue scanner from **Home**.
-3. Select the same **Active Event** on the scanner. Enter a unique **Gate ID** such as `NORTH-03`. Scan and commit as described below.
+2. Use the [organizer studio](ORGANIZER.md) to invite a fictional work address to an event and gate. Sign in at `/staff` in a separate browser profile. Enter the sandbox test code, choose **Accept invitation**, then **Open scanner**.
+3. In the guest profile, open **Tickets** and choose an unlocked pass for that event. The employee's gate ID is read-only. Scan and commit as described below.
 4. Present the same current pass again. Expect a duplicate denial. Repeat with another ticket and the wrong event. Expect a denial without a receipt. Use fresh sample tickets for the outage drill.
 
-The sandbox role buttons and preview codes are for local demonstrations only. Keep them off public networks.
+The original **Venue Ops → Gate Scanner (Staff)** remains available for organizer checks and the demo role switcher. The demo role buttons and preview codes are for local demonstrations only. Keep them off public networks.
 
 ## Prepare company devices
 
 - Serve the ticketing site over HTTPS and allow camera access in the browser. `localhost` works for tests on the same computer. A phone visiting a computer's plain HTTP network address may block the camera.
-- Enable `features.venueOps`. If you customize `navigation`, include `"ops"` to expose the tab. [The example theme](../site.example.json) hides it. [Configure both services](CUSTOMIZATION.md) with the same public JSON.
-- Give each operator a separate authenticated `GATE_STAFF` session. `ORGANIZER_ADMIN` can also scan. A fan account cannot record entry. The server records the operator responsible for online check-in or batch submission.
-- **Production prerequisite for v0.6** — The operator must provision staff identities and integrate sign-in and OTP delivery. Public registration creates fans. There is no staff invitation screen yet. Staff access spans the deployment, so use separate deployments for independent companies. Gate IDs label receipts and do not restrict permissions.
+- [Configure the organizer inbox and email delivery](ORGANIZER.md#configure-a-real-deployment). In **Gate team**, invite a separate address for each employee, select an event and assign a gate. Send the staff sign-in URL privately. Each invitation expires after 48 hours if unaccepted.
+- Confirm the employee can sign in at `/staff` and select the assigned gate. Each online entry and offline batch is checked against the current assignment. A fan account cannot record entry. Organizer accounts can scan all events in this installation. Use separate deployments for independent companies.
+- `features.venueOps` and the `"ops"` navigation item control access to the public website's venue controls. The staff portal remains independent of that menu.
 - Use a managed device, one active scanner tab per device, a synchronized clock, a charged battery and a backup connection. Check the event and gate ID each shift. The browser remembers the gate label when local storage is available.
 - Before opening, rehearse on the actual hardware with test tickets. While online, select the event, wait for the gate data to load and exercise the camera once to load the QR decoder. Assign a supervisor to review uncertain results and offline conflicts.
 
 ## Admit a guest online
 
-1. Check **Active Event** and **Gate ID**. Select **Start Camera** and point the rear camera at the guest's QR. The camera stops after capture.
+1. Check the event name and **Gate ID**. Select **Start Camera** and point the rear camera at the guest's QR. The camera stops after capture.
 2. If the camera is unavailable, paste the full FairPass value beginning with `FP1.` into the scanner field. A QR reader configured as a keyboard can type into that field. Test the reader with your devices first. A booking number alone cannot be scanned.
 3. Press **Commit Entry (Staff)** once. The server checks the pass against the current ticket and records one entry. Wait for the signed receipt confirmation and verify the gate and seat.
 4. Start the camera again for the next ticket. If the response times out, have the supervisor check the recorded entry before allowing another attempt.
@@ -45,4 +45,10 @@ The sandbox role buttons and preview codes are for local demonstrations only. Ke
 3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
 4. Reconcile retained records and attendance with the supervisor before retiring the device. Queues contain pass data in browser storage. Protect the device, avoid sharing profiles and keep pass values out of chat, logs and support tickets. Do not clear storage while any records need review.
 
-The [roadmap](../ROADMAP.md) tracks staff onboarding, event-specific access, physical device trials and offline reconciliation.
+## Close a shift
+
+The assigned scanner reports its latest queue count on connection, queue changes and every 30 seconds while open. It sends ticket references and outcomes for rejected items. Full FairPass values stay out of device reports. Reports are grouped by assignment and browser device. A disconnected device can hold additional records.
+
+In **Organizer studio → Gate team**, choose **Refresh**. For each outstanding device, reconnect it, open the same gate and synchronize. Select **Review conflicts**, verify the original entry with a supervisor and choose **Acknowledge rejected scans**. This records the decision in the audit trail. It clears only the matching rejected items on the next device report and never grants entry. Verify empty queues on each actual device before signing out or revoking an assignment.
+
+The [roadmap](../ROADMAP.md) tracks remaining physical device and network outage trials.

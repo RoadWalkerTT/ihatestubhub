@@ -18,7 +18,7 @@ export function getSessionToken(): string | null {
   return activeSessionToken;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
     ...((init?.headers as Record<string, string>) ?? {})

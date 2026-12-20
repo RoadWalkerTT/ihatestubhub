@@ -390,7 +390,11 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     const bananaEvent = eventsJson.events.find((e) => e.slug === "banana-ball-savannah-2026");
     expect(bananaEvent).toBeDefined();
 
-    const telRes = await app.request(`/api/events/${bananaEvent!.id}/telemetry`);
+    const organizer = (await services.ticketing.listIdentities()).find(i => i.role === "ORGANIZER_ADMIN")!;
+    const session = await services.auth.mintSession(organizer.id);
+    const telRes = await app.request(`/api/events/${bananaEvent!.id}/telemetry`, {
+      headers: { authorization: "Bearer " + session.sessionToken }
+    });
     expect(telRes.status).toBe(200);
     const telJson = (await telRes.json()) as {
       metrics: { faceValueResalesCompleted: number; platformProfitCents: number };

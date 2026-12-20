@@ -1,6 +1,6 @@
 # Product roadmap
 
-The next priority is a visual website editor. In parallel, venue tools need staff onboarding before a company can run its doors without developer help. Milestones describe the intended order. They have no committed delivery dates.
+The v0.7 preview focuses on organizer self-service. The next checks are live email delivery and a rehearsal on real gate equipment. Milestones describe the intended order. They have no committed delivery dates.
 
 ## Available in v0.6.0
 
@@ -10,16 +10,25 @@ The next priority is a visual website editor. In parallel, venue tools need staf
 
 See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy, lotteries, exchange, global payment adapters and the mobile web wallet.
 
-## v0.7.0 · Visual editor and venue staff onboarding
+## v0.7.0 · Organizer self-service · In development
 
-**First delivery** — An organizer can import a valid `site.local.json`, change the logo, colors and homepage text, preview desktop and mobile layouts and export a file that passes `npm run site:check`. Existing configurations should round-trip without losing other settings.
+[Organizer studio guide](docs/ORGANIZER.md) · [Gate operations](docs/VENUE_SCANNING.md)
 
-- Add theme presets, image uploads for logos and banners, drag-to-reorder homepage sections, navigation and footer editing.
-- Save drafts privately, review changes, publish a validated version and roll back to the last working site. Restrict publishing to authorized organizers.
-- Connect production sign-in and code delivery. Let organizers invite, assign and revoke staff for specific events and gates. Give staff a dedicated scanner view with only the information needed at the door.
-- Pilot real phones and keyboard-style QR readers. Test camera permissions, low light, expiring codes, multiple lanes, network loss, restart and reconnect. Add a supervisor view to resolve offline conflicts and count outstanding devices.
+### Implemented and checked locally
 
-**Release checks** — A nontechnical organizer can preview, publish and undo a site change. An invited staff member can scan only the assigned event, a revoked account loses online access, concurrent online submissions issue one receipt and an outage drill accounts for every queued scan.
+- [x] Visual editor with desktop and mobile preview, import and export, presets, logo and banner uploads, section order, navigation, footer and region settings.
+- [x] Private drafts, review, organizer-only publishing, stale-edit protection and one-step rollback.
+- [x] First-event setup with one ticket tier. Work email sign-in with a configurable code delivery relay. Invitation links are shared manually.
+- [x] Event and gate assignments, invitation acceptance, revocation, a dedicated staff scanner and checks for online and offline submissions.
+- [x] Queue counts per device and assignment, conflict review and audit records. Acknowledging a rejection never issues an admission.
+- [x] Regression tests for publication, role boundaries, duplicate entry, staff onboarding and offline reconciliation. Local cloud plans support optional private sign-in settings.
+
+### Remaining before a public v0.7 release
+
+- [ ] Verify delivery and failure handling with the operator's actual email service and HTTPS origin.
+- [ ] Pilot cameras and keyboard-style QR readers on physical devices. Test low light, permission changes, expiring codes and multiple lanes.
+- [ ] Rehearse prolonged outages, browser restarts and reconnection. Reconcile every device with recorded attendance before shift closeout. Live report counts can be stale during outages.
+- [ ] Translate the new English organizer and staff onboarding screens and verify the full workflow in each supported language.
 
 ## v0.8.0 · Multiple companies on one installation
 

@@ -4,6 +4,17 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- [Organizer studio](docs/ORGANIZER.md) with theme presets, mobile and desktop preview, public JSON import/export, section ordering, navigation, image uploads, private drafts, publication and rollback.
+- Single-tier event creation, email sign-in through an operator-supplied relay, 48-hour invitations, assigned gates and staff revocation.
+- Device reports and supervisor review of rejected offline scans. Optional sign-in secret references for Google Cloud, AWS and Azure.
+
+### Changed
+- Existing gate staff require accepted assignments outside the sandbox. Organizer telemetry is restricted to organizers. Direct cross-origin clients must configure `WEB_ORIGIN`. The first-party web proxy is the default.
+- OTP verification limits attempts and prevents simultaneous redemption. Production requires an email relay for OTP sign-in.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

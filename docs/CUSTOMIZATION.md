@@ -6,6 +6,10 @@ Each deployment has one website. Operators can change the branding and available
 
 If you already have a website, [embed an event list or ticket button](EMBEDDING.md) or use the browser SDK for your own layout.
 
+## Visual editor
+
+The [organizer studio](ORGANIZER.md) can import this configuration and publish a database-backed override. The override takes precedence over environment settings. Publishing and rollback update subsequent page loads. `home.sections` accepts the three values `hero`, `trust` and `events` exactly once in the desired order. Older configurations keep the original order.
+
 ## Try the example
 
 Run the [quickstart](../README.md#quickstart-zero-docker-local-development) through `npm run build`. From the repository root, copy the sample once and edit the ignored file.
@@ -60,7 +64,7 @@ Each flag under `features` defaults to `true` and takes precedence over the navi
 | `wallet` | Hides the ticket wallet, pass preview and checkout link to tickets. Provide another way to claim and access tickets before turning this off. |
 | `marketplace` | Hides event browsing and new resale listings. Existing transfers, claims and listing withdrawals remain accessible in the wallet. |
 | `lottery` | Shows only drawn events for new marketplace requests. Hides draw and verification controls. Existing passes and claims remain accessible in the wallet. |
-| `venueOps` | Hides scanner and venue administration screens. |
+| `venueOps` | Hides venue controls on the public website. The separate staff and organizer sign-in routes remain available. |
 
 These flags control the interface. The API still enforces roles, face-value limits and event policies. Configure authorization independently.
 

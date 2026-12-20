@@ -36,6 +36,38 @@ export const OPENAPI_SPEC = {
     "/openapi.json": {
       get: { summary: "OpenAPI 3.1 machine-readable specification" }
     },
+    "/api/site": {
+      get: { summary: "Current public site override or null when deployment settings apply" }
+    },
+    "/api/organizer/site": {
+      get: { summary: "Read organizer draft and publication revision", security: [{ bearerAuth: [] }] },
+      post: { summary: "Save a draft, publish or roll back at a specific revision", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/images": {
+      post: { summary: "Upload a private logo or banner of at most 1 MiB", security: [{ bearerAuth: [] }] }
+    },
+    "/api/site/images/{id}": {
+      get: { summary: "Read a published logo or banner. Other images require organizer access." }
+    },
+    "/api/organizer/staff": {
+      get: { summary: "Review assignments and latest scanner reports", security: [{ bearerAuth: [] }] },
+      post: { summary: "Invite a work address to one event and gate for acceptance within 48 hours", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/staff/{id}/revoke": {
+      post: { summary: "Revoke an invitation or active gate assignment", security: [{ bearerAuth: [] }] }
+    },
+    "/api/staff/assignments": {
+      get: { summary: "List the signed-in employee’s own assignments", security: [{ bearerAuth: [] }] }
+    },
+    "/api/staff/assignments/{id}/accept": {
+      post: { summary: "Accept a pending invitation", security: [{ bearerAuth: [] }] }
+    },
+    "/api/staff/assignments/{id}/report": {
+      post: { summary: "Report device queue counts and rejected scan references", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/reports/{id}/review": {
+      post: { summary: "Acknowledge a specific revision of rejected scans without admitting tickets", security: [{ bearerAuth: [] }] }
+    },
     "/api/auth/session": {
       get: { summary: "Current session identity, or null for a guest" }
     },
@@ -179,7 +211,7 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/events/{eventId}/telemetry": {
-      get: { summary: "Venue telemetry and audit ledger for staff", security: [{ bearerAuth: [] }] }
+      get: { summary: "Venue telemetry and audit ledger for organizers", security: [{ bearerAuth: [] }] }
     }
   }
 } as const;

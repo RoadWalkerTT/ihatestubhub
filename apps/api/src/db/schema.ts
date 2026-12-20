@@ -7,7 +7,7 @@ import {
   timestamp,
   uniqueIndex
 } from "drizzle-orm/pg-core";
-import type { PolicyConfig } from "@ihatestubhub/core";
+import type { PolicyConfig, SiteConfig } from "@ihatestubhub/core";
 
 export const identities = pgTable("identities", {
   id: text("id").primaryKey(),
@@ -33,6 +33,7 @@ export const authChallenges = pgTable("auth_challenges", {
   kind: text("kind").notNull(), // OTP | PASSKEY
   codeHash: text("code_hash").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  attempts: integer("attempts").notNull().default(0),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
@@ -246,4 +247,45 @@ export const pendingSettlements = pgTable("pending_settlements", {
   status: text("status").notNull().default("HELD"), // HELD | RELEASED | FROZEN_DISPUTE
   settlementRefId: text("settlement_ref_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const gateAssignments = pgTable("gate_assignments", {
+  id: text("id").primaryKey(),
+  staffId: text("staff_id").notNull().references(() => identities.id, { onDelete: "cascade" }),
+  eventId: text("event_id").notNull().references(() => events.id, { onDelete: "cascade" }),
+  gateId: text("gate_id").notNull(),
+  invitedBy: text("invited_by").notNull(),
+  invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true })
+});
+
+export const siteState = pgTable("site_state", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+  draft: jsonb("draft").$type<SiteConfig>(),
+  published: jsonb("published").$type<SiteConfig>(),
+  previous: jsonb("previous").$type<SiteConfig>(),
+  canRollback: boolean("can_rollback").notNull().default(false),
+  updatedBy: text("updated_by")
+});
+
+export const siteImages = pgTable("site_images", {
+  id: text("id").primaryKey(),
+  mime: text("mime").notNull(),
+  data: text("data").notNull(),
+  uploadedBy: text("uploaded_by").notNull()
+});
+
+export type GateConflict = {ticketId:string; scannedAtUnixSec:number; reason:string};
+export const gateReports = pgTable("gate_reports", {
+  id: text("id").primaryKey(),
+  assignmentId: text("assignment_id").notNull().references(() => gateAssignments.id, {onDelete:"cascade"}),
+  deviceId: text("device_id").notNull(),
+  pending: integer("pending").notNull(),
+  conflicts: jsonb("conflicts").$type<GateConflict[]>().notNull(),
+  revision: integer("revision").notNull(),
+  reviewed: boolean("reviewed").notNull(),
+  lastSeen: timestamp("last_seen", {withTimezone:true}).notNull()
 });

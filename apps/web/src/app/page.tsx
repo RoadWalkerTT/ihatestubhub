@@ -3,7 +3,7 @@ import { getSiteConfig } from "@/lib/site";
 import { FairTicketingConsole } from "@/components/FairTicketingConsole";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const config = getSiteConfig();
+  const config = await getSiteConfig();
   const { event, locale } = await searchParams;
   return (
     <FairTicketingConsole

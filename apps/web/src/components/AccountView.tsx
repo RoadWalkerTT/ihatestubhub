@@ -67,6 +67,10 @@ export function AccountView({
 
           <div>
             <div className="account-row">
+              <a className="pill-btn navy sm" href="/organizer">{t.admin}</a>
+              <a className="pill-btn white sm" href="/staff">{t.opsTabScanner}</a>
+            </div>
+            <div className="account-row">
               <div>
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
                   {t.emailLabel}

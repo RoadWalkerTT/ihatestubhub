@@ -46,9 +46,9 @@ export function HomeView({
   const nextTicket = activeTickets[0] ?? null;
   const nextEvent = nextTicket ? ticketEvent : features.marketplace ? events[0] : undefined;
 
-  return (
-    <div>
-      <section className="home-hero">
+  const sections = {
+    hero: (
+      <section key="hero" className="home-hero">
         {home.banner && <img src={home.banner} alt="" className="site-banner" referrerPolicy="no-referrer" />}
         <div className="home-hero-inner">
           <div>
@@ -204,9 +204,9 @@ export function HomeView({
           )}
         </div>
       </section>
-
-      {/* Consumer Value Guarantees Strip */}
-      <section className="hero-trust-strip" aria-label={t.homeTitleHighlight}>
+    ),
+    trust: (
+      <section key="trust" className="hero-trust-strip" style={home.sections && home.sections[home.sections.indexOf("trust")-1] !== "hero" ? { marginTop: 24 } : undefined} aria-label={t.homeTitleHighlight}>
         <div className="trust-grid">
           <div className="trust-card">
             <div className="trust-icon">
@@ -252,8 +252,9 @@ export function HomeView({
         </div>
       </section>
 
-      {features.marketplace && events.length > 0 && (
-        <section className="page-container" style={{ paddingTop: 10 }}>
+    ),
+    events: features.marketplace && events.length > 0 && (
+        <section key="events" className="page-container" style={{ paddingTop: 10 }}>
           <div className="section-heading">
             <span>{t.homeUpcomingTitle}</span>
             <button
@@ -322,7 +323,8 @@ export function HomeView({
             })}
           </div>
         </section>
-      )}
-    </div>
-  );
+      )
+  };
+  const order = home.sections ?? (["hero", "trust", "events"] as const);
+  return <div>{order.map(name => sections[name])}</div>;
 }

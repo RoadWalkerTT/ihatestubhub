@@ -60,3 +60,15 @@ run "shared_runtime" {
     error_message = "The shared image, environment and secret contract has changed."
   }
 }
+
+run "staff_login_secret_references" {
+  command = plan
+  variables { staff_login = true }
+  assert {
+    condition = alltrue([for key in ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] :
+      module.runtime.secret_names[key] == "${var.name}-${replace(lower(key), "_", "-")}" &&
+      !contains(keys(module.runtime.web_env), key) && !contains(keys(module.runtime.api_env), key)
+    ])
+    error_message = "The sign-in settings must use secret references and stay out of public configuration."
+  }
+}

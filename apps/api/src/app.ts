@@ -1,6 +1,10 @@
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
+import type { DeliverCode } from "./adapters/code-delivery.js";
+import { organizerRoutes, publishedConfig } from "./organizer.js";
+import { assignedGates } from "./services/staff.service.js";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
@@ -34,6 +38,7 @@ export interface AppDependencies {
   coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
   demoSandboxMode?: boolean;
+  deliverCode?: DeliverCode;
 }
 
 class HttpError extends Error {
@@ -60,8 +65,8 @@ export function createApp(deps: AppDependencies) {
   if (demoSandboxMode && (!isSandboxDatabase(deps.db) || !(deps.paymentAdapter instanceof MockPaymentAdapter))) {
     throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
   }
-  const privateVenue = process.env.NODE_ENV === "production" && !demoSandboxMode;
-  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode });
+  const privateVenue = !demoSandboxMode;
+  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode, deliverCode: deps.deliverCode });
   const webhooks = new WebhookService(deps.db, deps.webhookSecret);
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
@@ -69,12 +74,23 @@ export function createApp(deps: AppDependencies) {
   app.use(
     "*",
     cors({
-      origin: (origin) => origin || "*",
+      origin: (origin) => origin === process.env.WEB_ORIGIN ? origin : null,
       credentials: true
     })
   );
 
+  app.use("/api/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    const origin = c.req.header("origin");
+    if (origin && c.req.method !== "GET" && origin !== new URL(c.req.url).origin && origin !== process.env.WEB_ORIGIN) {
+      return c.json({ error: "Disallowed request origin." }, 403);
+    }
+    await next();
+  });
+  app.use("/api/organizer/*", bodyLimit({ maxSize: 1_500_000 }));
   app.onError((err, c) => {
+    if (err instanceof z.ZodError) return c.json({ error: "Invalid request fields." }, 400);
+    if (err.message.startsWith("Failed query:")) return c.json({ error: "Unable to complete database operation." }, 400);
     if (err instanceof HttpError) {
       return c.json({ error: err.message }, err.statusCode);
     }
@@ -111,6 +127,17 @@ export function createApp(deps: AppDependencies) {
       );
     }
     return identity;
+  }
+
+  organizerRoutes(app, deps.db, requireRole);
+
+  async function checkScope(staff: { id: string; role: string; email: string }, eventId: string, gates: string[]) {
+    if (staff.role === "ORGANIZER_ADMIN" || (demoSandboxMode && staff.email === "gate@grayson.example")) return false;
+    const allowed = await assignedGates(deps.db, staff.id, eventId);
+    if (!allowed.size || gates.some(id => !allowed.has(id))) {
+      throw new HttpError(403, "No active assignment for this event and gate.");
+    }
+    return true;
   }
 
   // Sliding-window anti-abuse rate limits
@@ -313,7 +340,7 @@ export function createApp(deps: AppDependencies) {
         venueName: z.string().min(2),
         city: z.string().min(2),
         startsAt: z.string().datetime(),
-        currency: z.string().default(deps.defaultCurrency ?? "USD"),
+        currency: z.string().default((await publishedConfig(deps.db))?.site.currency ?? deps.defaultCurrency ?? "USD"),
         policyConfig: PolicyConfigSchema.partial(),
         externalIssuerWebhookUrl: z.string().url().optional(),
         tiers: z
@@ -501,7 +528,10 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/events/:eventId/gate/bundle", async (c) => {
-    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    if (privateVenue) {
+      const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+      await checkScope(staff, c.req.param("eventId"), []);
+    }
     const bundle = await gate.getOfflineGateBundle(c.req.param("eventId"));
     return c.json(bundle);
   });
@@ -516,6 +546,7 @@ export function createApp(deps: AppDependencies) {
       .parse(await c.req.json());
 
     const result = await gate.checkInAtGate({
+      scoped: await checkScope(staff, c.req.param("eventId"), [body.gateId]),
       staffId: staff.id,
       eventId: c.req.param("eventId"),
       token: body.token,
@@ -541,6 +572,7 @@ export function createApp(deps: AppDependencies) {
       .parse(await c.req.json());
 
     const summary = await gate.syncOfflineCheckInBatch({
+      scoped: await checkScope(staff, c.req.param("eventId"), body.scans.map(scan => scan.gateId)),
       staffId: staff.id,
       eventId: c.req.param("eventId"),
       scans: body.scans
@@ -578,7 +610,7 @@ export function createApp(deps: AppDependencies) {
 
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
-    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    if (privateVenue) await requireRole(c, ["ORGANIZER_ADMIN"]);
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
     return c.json(telemetry);
   });

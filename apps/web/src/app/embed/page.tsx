@@ -12,7 +12,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function EmbedPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const { site } = getSiteConfig();
+  const { site } = await getSiteConfig();
   const locale = requestedLocale(params.locale, site.locale);
   const t = LOCALES[locale];
   const query = catalogQuery(params);

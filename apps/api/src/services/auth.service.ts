@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { ed25519 } from "@noble/curves/ed25519";
 import { hexToBytes } from "@noble/hashes/utils";
+import type { DeliverCode } from "../adapters/code-delivery.js";
 import type { AppDb } from "../db/client.js";
 import { authChallenges, authSessions, identities } from "../db/schema.js";
 
@@ -28,7 +29,7 @@ export class AuthService {
 
   constructor(
     private readonly db: AppDb,
-    options?: { isProduction?: boolean; allowSandboxOtpPreview?: boolean }
+    private readonly options?: { isProduction?: boolean; allowSandboxOtpPreview?: boolean; deliverCode?: DeliverCode }
   ) {
     this.isProduction = options?.isProduction ?? process.env.NODE_ENV === "production";
     this.allowSandboxOtpPreview =
@@ -57,6 +58,16 @@ export class AuthService {
       expiresAt
     });
 
+    if (this.isProduction && !this.allowSandboxOtpPreview) {
+      try {
+        if (!this.options?.deliverCode) throw new Error();
+        await this.options.deliverCode(normalized, otpCode, expiresAt);
+      } catch {
+        await this.db.delete(authChallenges).where(eq(authChallenges.id, challengeId));
+        throw new Error("Sign-in code delivery is unavailable. Contact the organizer.");
+      }
+    }
+
     return {
       challengeId,
       expiresAt,
@@ -67,35 +78,19 @@ export class AuthService {
 
   async verifyOtp(input: { challengeId: string; code: string; now?: Date }) {
     const now = input.now ?? new Date();
-    const [challenge] = await this.db
-      .select()
-      .from(authChallenges)
-      .where(
-        and(
-          eq(authChallenges.id, input.challengeId),
-          eq(authChallenges.kind, "OTP"),
-          isNull(authChallenges.consumedAt)
-        )
-      );
-
-    if (!challenge) {
-      throw new Error("Invalid or already consumed OTP challenge.");
-    }
-    if (challenge.expiresAt.getTime() < now.getTime()) {
-      throw new Error("OTP challenge has expired.");
-    }
-
-    const expectedHash = challenge.codeHash;
-    const providedHash = sha256Hex(input.code.trim());
-    if (!timingSafeEqualHex(expectedHash, providedHash)) {
+    const [challenge] = await this.db.update(authChallenges)
+      .set({ attempts: sql`${authChallenges.attempts} + 1` })
+      .where(and(eq(authChallenges.id, input.challengeId), eq(authChallenges.kind, "OTP"),
+        isNull(authChallenges.consumedAt), lt(authChallenges.attempts, 5))).returning();
+    if (!challenge) throw new Error("Invalid or already consumed OTP challenge.");
+    if (challenge.expiresAt.getTime() <= now.getTime()) throw new Error("OTP challenge has expired.");
+    if (!timingSafeEqualHex(challenge.codeHash, sha256Hex(input.code.trim()))) {
       throw new Error("Invalid OTP verification code.");
     }
-
-    await this.db
-      .update(authChallenges)
-      .set({ consumedAt: now })
-      .where(eq(authChallenges.id, challenge.id));
-
+    const [consumed] = await this.db.update(authChallenges).set({ consumedAt: now })
+      .where(and(eq(authChallenges.id, challenge.id), isNull(authChallenges.consumedAt)))
+      .returning();
+    if (!consumed) throw new Error("Invalid or already consumed OTP challenge.");
     return this.mintSession(challenge.identityId, now);
   }
 

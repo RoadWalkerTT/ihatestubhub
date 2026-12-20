@@ -31,6 +31,7 @@ interface VenueOpsViewProps {
   storageError: boolean;
   busy: boolean;
   demo: boolean;
+  assignedGate?: string;
   onSwitchRoleEmail: (email: string) => void;
   onOfflineVerify: () => void;
   onQueueOfflineScan: (gateId: string) => void;
@@ -68,6 +69,7 @@ export function VenueOpsView({
   storageError,
   busy,
   demo,
+  assignedGate,
   onSwitchRoleEmail,
   onOfflineVerify,
   onQueueOfflineScan,
@@ -82,16 +84,17 @@ export function VenueOpsView({
   const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "GATE_STAFF" ? "scanner" : "analytics");
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [cameraActive, setCameraActive] = useState(false);
-  const [gateId, setGateId] = useState("GATE-1");
+  const [gateId, setGateId] = useState(assignedGate ?? "GATE-1");
   const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
   const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
   useEffect(() => {
+    if (assignedGate) return;
     try {
       setGateId(localStorage.getItem("fairfirst.gateId") || "GATE-1");
     } catch {
       // The gate label can still be used for this session.
     }
-  }, []);
+  }, [assignedGate]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const cameraCallbacks = useRef({ onChangeScannerToken, onNotify });
   useEffect(() => {
@@ -158,7 +161,7 @@ export function VenueOpsView({
 
   return (
     <div className="page-container">
-      <div className="row-between" style={{ flexWrap: "wrap", marginBottom: 18 }}>
+      {!assignedGate && <><div className="row-between" style={{ flexWrap: "wrap", marginBottom: 18 }}>
         <div>
           <h1 className="display" style={{ fontSize: 25, color: "var(--navy-900)" }}>
             {t.opsTitle}
@@ -226,12 +229,13 @@ export function VenueOpsView({
         </div>
       </div>
 
+      </>}
       {/* TAB A: OFFLINE VENUE GATE SCANNER */}
       {opsTab === "scanner" && selectedEvent && (
-        <div className="ops-grid-2">
+        <div className="ops-grid-2" style={assignedGate ? { gridTemplateColumns: "minmax(0,1fr)" } : undefined}>
           <div className="navy-cap-card">
             <div className="navy-cap-header">
-              <span>{t.scannerTitle}</span>
+              <span>{assignedGate ? t.opsTabScanner : t.scannerTitle}</span>
               <QrScanIcon size={20} />
             </div>
             <div className="card-padded stack-md">
@@ -242,7 +246,7 @@ export function VenueOpsView({
                 <strong>{t.gateLabel}</strong>
                 <input
                   className="field-input" maxLength={64} style={{ flex: 1, minWidth: 100 }}
-                  value={gateId} disabled={busy || cameraActive}
+                  value={gateId} readOnly={!!assignedGate} disabled={busy || cameraActive}
                   onChange={e => {
                     setGateId(e.target.value);
                     onChangeScannerToken("");
@@ -364,7 +368,7 @@ export function VenueOpsView({
                     background: "var(--green-100)",
                     padding: 12,
                     borderRadius: 10,
-                    wordBreak: "break-all"
+                    overflowWrap: "anywhere"
                   }}
                 >
                   {onlineReceipt}
@@ -373,7 +377,7 @@ export function VenueOpsView({
             </div>
           </div>
 
-          <div className="navy-cap-card">
+          {!assignedGate && <div className="navy-cap-card">
             <div className="navy-cap-header">
               <span>{t.bundle}</span>
               <ShieldIcon size={20} />
@@ -389,7 +393,7 @@ export function VenueOpsView({
                       className="mono"
                       style={{
                         fontSize: 11.5,
-                        wordBreak: "break-all",
+                        overflowWrap: "anywhere",
                         marginTop: 4,
                         background: "var(--surface-canvas)",
                         padding: 10,
@@ -412,7 +416,7 @@ export function VenueOpsView({
                 </>
               )}
             </div>
-          </div>
+          </div>}
         </div>
       )}
 

@@ -4,8 +4,8 @@ import "./globals.css";
 
 export const dynamic = "force-dynamic";
 
-export function generateMetadata(): Metadata {
-  const { site, home } = getSiteConfig();
+export async function generateMetadata(): Promise<Metadata> {
+  const { site, home } = await getSiteConfig();
   const title = site.title ?? "FairFirst Tickets — Open-Source Face-Value Ticketing (ihatestubhub)";
   const description = site.description ?? (site.title
     ? home.subtitle ?? site.title
@@ -22,8 +22,8 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const { site, theme } = getSiteConfig();
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const { site, theme } = await getSiteConfig();
   return (
     <html lang={site.locale} style={themeStyles(theme)}>
       <head>

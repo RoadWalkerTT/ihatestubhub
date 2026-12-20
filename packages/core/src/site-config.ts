@@ -49,6 +49,8 @@ export const SiteConfigSchema = z.strictObject({
     borderRadius: z.number().int().min(0).max(32).optional()
   }).prefault({}),
   home: z.strictObject({
+    sections: z.array(z.enum(["hero", "trust", "events"])).length(3)
+      .refine(items => new Set(items).size === 3).optional(),
     banner: publicUrl.optional(),
     kicker: text(65).optional(),
     heading: text(90).optional(),

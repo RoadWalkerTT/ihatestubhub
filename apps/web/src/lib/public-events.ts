@@ -13,7 +13,7 @@ export function catalogQuery({ event, limit, offset }: SearchParams) {
 }
 
 export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQuery>>) {
-  const { features, eventArtwork } = getSiteConfig();
+  const { features, eventArtwork } = await getSiteConfig();
   if (!features.marketplace) return [];
 
   // Intentionally independent of the proxy. Never forward cookies, bearer

@@ -1,8 +1,23 @@
 import { cache, type CSSProperties } from "react";
-import { parseSiteConfig, type SiteConfig } from "@ihatestubhub/core";
+import { resolveUpstreamBase } from "./upstream";
+import { parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
 
 // Share one validated snapshot between metadata, layout and page per request.
-export const getSiteConfig = cache(() => parseSiteConfig(process.env.SITE_CONFIG_JSON));
+export const getDeploymentConfig = cache(() => parseSiteConfig(process.env.SITE_CONFIG_JSON));
+export const getSiteConfig = cache(async () => {
+  const fallback = getDeploymentConfig();
+  try {
+    const response = await fetch(resolveUpstreamBase() + "/api/site", {
+      cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok) return fallback;
+    const { published } = await response.json();
+    return published ? SiteConfigSchema.parse(published) : fallback;
+  } catch {
+    // Keep the deployment theme usable for API recovery and rolling upgrades.
+    return fallback;
+  }
+});
 
 const fonts = {
   default: "",

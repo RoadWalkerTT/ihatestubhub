@@ -1,0 +1,45 @@
+# Organizer studio and staff access
+
+This guide covers the v0.7 work in progress. One deployment hosts one organization. Organizer accounts manage all events in that deployment. Staff access is assigned by event and gate.
+
+## Try the local demo
+
+1. Complete the [quickstart](../README.md#quickstart-zero-docker-local-development) using the isolated, seeded sandbox.
+2. Open [Organizer studio](http://localhost:3000/organizer), select **Use demo organizer**, request a code and enter the test code shown on screen. The local demo never sends mail. Use fictional addresses only.
+3. Select **Site editor** to customize the website or **Gate team** to manage entrances.
+4. Try the staff flow in a separate browser profile at [Staff sign-in](http://localhost:3000/staff). Each profile has its own session. The sandbox shares its database across profiles. Resetting the sandbox removes edits, images, assignments and reports.
+
+## Customize and publish
+
+- Start from the current website or import a public JSON file. **Use defaults** restores the deployment configuration in the editor. The [configuration guide](CUSTOMIZATION.md) explains paths, enabled features and importable fields.
+- Choose a theme, change the logo or upload a banner. Uploads accept JPEG, PNG and WebP up to 1 MiB each. They are stored in the database. Only the organizer can read an unpublished image. A published logo or banner becomes public. Use artwork intended for public display. Replacing the image does not recall previously downloaded copies.
+- Drag the homepage sections or use their up and down arrows. Edit the navigation, footer and region. Switching off **Venue Ops on public site** hides its public controls. Staff still have their dedicated sign-in page. Currency defaults apply to newly created events when no explicit currency is chosen.
+- Review both desktop and mobile layouts. The preview is read-only. **Save draft** keeps one private draft shared among this deployment's organizers. Unsaved edits belong to the current tab.
+- Choose **Publish** and confirm the affected settings. Visitors receive the published configuration on their next page load. This includes the event catalog and widgets. **Roll back** restores the previous publication once. Rolling back the first publication restores the deployment defaults. Event data, assignments and check-ins stay unchanged.
+- If another organizer saved first, export your edits and reload before reconciling changes. JSON exports contain image paths. Copy or re-upload artwork when moving to another installation. Retain database backups for longer history and uploaded files.
+
+## Set up a gate
+
+1. Open **Gate team**. Select an existing event, or use **Create an event**. The quick form creates one ticket tier, using the device's local time zone and the selected currency. Confirm the event details and policy preset before choosing **Publish event**. The event starts with an open lottery. Website rollback does not remove events.
+2. Enter the employee's dedicated work email, choose the event, enter a gate ID such as `NORTH-03` and select **Create invitation**. A fan or organizer address cannot be promoted into a gate credential. Create additional invitations for additional gates.
+3. Share the **Staff sign-in link** privately. Creating an invitation records the assignment. The organizer sends the link. The link has no credentials. The employee signs in using their invited address, accepts within 48 hours and opens their assigned scanner.
+4. Follow the [gate checklist](VENUE_SCANNING.md). **Refresh** shows the latest device reports. Unreported or disconnected devices can have additional scans. Check each physical device before closing.
+5. After a shift, sync the queues and review rejected scans before revoking access. **Revoke** ends the specific invitation or assignment. Other gates remain available. An offline device can hold older verification data until it reconnects. If access was revoked with scans outstanding, secure the device for supervisor reconciliation.
+
+## Configure a real deployment
+
+Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup creates the missing tables and OTP attempt column. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Old local queues should be synchronized before migration.
+
+Set these private runtime values for the API in your hosting environment or [cloud secret manager](MULTICLOUD.md#private-configuration). Keep all of them out of `SITE_CONFIG_JSON`, public environment variables and version control.
+
+| Variable | Purpose |
+| --- | --- |
+| `ORGANIZER_EMAIL` | Creates the initial organizer account at startup. Use a dedicated work address. An existing account with another role cannot be promoted. Removing the setting does not revoke the account. |
+| `OTP_DELIVERY_URL` | HTTPS endpoint of the operator's transactional email relay, without query parameters or embedded credentials. |
+| `OTP_DELIVERY_TOKEN` | Bearer credential used by the API to authenticate to that relay. |
+
+The API posts a JSON object containing `email`, `code` and `expiresAt` to the relay. It requires a successful HTTP response within eight seconds and refuses redirects. The relay must deliver the code to the requested inbox without retaining codes in logs. A code expires after ten minutes, permits five verification attempts and can be redeemed once. Failed delivery invalidates the challenge. Production with sandbox mode disabled never returns a test code.
+
+Prefer the built-in web proxy for same-origin sessions and uploaded images. If a browser addresses the API directly, set `WEB_ORIGIN` to the exact trusted web origin on the API. Ensure the reverse proxy preserves the front-end Host header. The site configuration falls back to `SITE_CONFIG_JSON` if the API is unavailable.
+
+The local tests use a simulated mail relay and camera. Rehearse real inbox delivery, expired invitations, duplicate tickets, connection loss, physical scanners and shift closeout before admitting guests.

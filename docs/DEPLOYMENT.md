@@ -79,4 +79,4 @@ Before accepting live fan payments for a real event:
    - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.
    - **Taiwan (文創法 §10-1):** `PAYMENT_PROVIDER=tappay`, `TAPPAY_PARTNER_KEY`, `TAPPAY_MERCHANT_ID`, `TAPPAY_SANDBOX=false`.
 5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
-6. Provision individual gate staff accounts, integrate sign-in, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.
+6. [Configure the organizer and delivery relay](ORGANIZER.md#configure-a-real-deployment), invite staff for each gate, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.

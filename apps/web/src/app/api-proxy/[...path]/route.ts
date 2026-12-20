@@ -15,6 +15,11 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
   }
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const origin = req.headers.get("origin");
+  if (hasBody && origin && (req.headers.get("sec-fetch-site") === "cross-site" ||
+    URL.parse(origin)?.host !== req.headers.get("host"))) {
+    return Response.json({ error: "Disallowed request origin." }, { status: 403 });
+  }
   const body = hasBody ? await req.arrayBuffer() : undefined;
 
   let upstreamRes: Response;
@@ -36,6 +41,9 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
   }
 
   const outHeaders = new Headers();
+  outHeaders.set("cache-control", "no-store");
+  outHeaders.set("x-content-type-options", "nosniff");
+  if (path.join("/").startsWith("api/site/images/")) outHeaders.set("content-security-policy", "default-src 'none'; sandbox");
   const contentType = upstreamRes.headers.get("content-type");
   if (contentType) outHeaders.set("content-type", contentType);
   const rateRemain = upstreamRes.headers.get("x-ratelimit-remaining");

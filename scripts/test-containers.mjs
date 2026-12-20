@@ -96,6 +96,17 @@ try {
   assert.equal(health.paymentProvider, "mock-psp");
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
   assert.equal(health.version, "0.6.0");
+  for (const path of ["organizer/site", "organizer/staff", "staff/assignments"]) {
+    const response = await get(`/api-proxy/api/${path}`);
+    assert.equal(response.status, 401);
+    await response.body.cancel();
+  }
+  assert.deepEqual(await (await get("/api-proxy/api/site")).json(), { published: null });
+  for (const path of ["/organizer", "/staff"]) {
+    const response = await get(path);
+    assert.equal(response.status, 200);
+    await response.body.cancel();
+  }
   for (const path of ["gate/bundle", "telemetry"]) {
     const response = await get(`/api-proxy/api/events/sample/${path}`);
     assert.equal(response.status, 401);

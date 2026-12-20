@@ -31,6 +31,12 @@ variable "site_config_json" {
   }
 }
 
+variable "staff_login" {
+  type        = bool
+  default     = false
+  description = "Attach secret references for organizer bootstrap and code delivery."
+}
+
 variable "payment_provider" {
   type = string
   validation {
@@ -67,7 +73,8 @@ output "secret_names" {
     for key in concat([
       "DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER",
       "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"
-    ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY"] : []) :
+      ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY"] : [],
+    var.staff_login ? ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] : []) :
     key => "${var.name}-${replace(lower(key), "_", "-")}"
   }
 }

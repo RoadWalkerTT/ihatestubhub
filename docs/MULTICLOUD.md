@@ -96,6 +96,14 @@ Create one secret per row in the target's [Google Secret Manager](https://docs.c
 | `<name>-external-issuer-webhook-secret` | `EXTERNAL_ISSUER_WEBHOOK_SECRET` | Independent issuer signing secret |
 | `<name>-stripe-secret-key` | `STRIPE_SECRET_KEY` | Required only when `payment_provider` is `stripe` |
 
+To enable [organizer and staff sign-in](ORGANIZER.md#configure-a-real-deployment), set `staff_login = true` and supply the following additional secrets. The flag is off by default. Permit outbound HTTPS from the API to your transactional email relay.
+
+| Secret ID | API variable | Contents |
+| --- | --- | --- |
+| `<name>-organizer-email` | `ORGANIZER_EMAIL` | Dedicated organizer inbox |
+| `<name>-otp-delivery-url` | `OTP_DELIVERY_URL` | Operator's HTTPS mail endpoint |
+| `<name>-otp-delivery-token` | `OTP_DELIVERY_TOKEN` | Relay credential |
+
 The templates reference secret identifiers. Keep actual credentials out of Terraform inputs, container builds, tracked files and command output. Use short-lived provider authentication outside this checkout. Keep machine-specific configuration and personal identifiers out of Git. `.github/CODEOWNERS` is the sole reviewer-handle exception. Treat state and saved plans as private. Configure a separate access-controlled, encrypted backend for each shared deployment before applying.
 
 ## Deploy later to one environment

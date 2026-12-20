@@ -25,7 +25,8 @@ import { TicketsView, type TicketsSubMode } from "./TicketsView";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { VenueOpsView } from "./VenueOpsView";
 
-export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
+export function FairTicketingConsole({ config, initialEvent, initialLocale, lane }: {
+  lane?: { id: string; event: EventRecord; gateId: string; staff: IdentityRecord };
   config: SiteConfig;
   initialEvent: string | null;
   initialLocale: LocaleKey;
@@ -36,15 +37,15 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const strings = useRef(t);
   useEffect(() => { strings.current = t; }, [t]);
 
-  const [activeView, setActiveView] = useState<AppView>(initialEvent ? "marketplace" : "home");
+  const [activeView, setActiveView] = useState<AppView>(lane ? "ops" : initialEvent ? "marketplace" : "home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
   const [marketSlug, setMarketSlug] = useState(initialEvent);
-  const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>("");
+  const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>(lane?.event.id ?? "");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [identities, setIdentities] = useState<IdentityRecord[]>([]);
-  const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
-  const [events, setEvents] = useState<EventRecord[]>([]);
+  const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(lane?.staff ?? null);
+  const [events, setEvents] = useState<EventRecord[]>(lane ? [lane.event] : []);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const walletRequest = useRef(0);
@@ -56,7 +57,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const [scannerToken, setScannerToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
-  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(opsSelectedEventId);
+  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(opsSelectedEventId, lane && JSON.stringify([lane.staff.id, lane.event.id, lane.gateId]), lane?.id);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +89,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   }, []);
 
   const loadBootstrap = useCallback(async () => {
+    if (lane) return [];
     const [healthRes, idRes, evRes] = await Promise.all([
       api.getHealth(), api.listIdentities(), api.listEvents()
     ]);
@@ -99,18 +101,19 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
       evRes.events.some((e) => e.id === prev) ? prev : evRes.events[0]?.id ?? ""
     );
     return idRes.identities;
-  }, []);
+  }, [lane]);
 
   const loadOpsData = useCallback(async (eventId: string) => {
     if (!eventId) return;
     const requestId = ++opsRequest.current;
-    const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), api.getTelemetry(eventId)]);
+    const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), lane ? null : api.getTelemetry(eventId)]);
     if (requestId !== opsRequest.current) return;
     setGateBundleState(bundle);
     setTelemetry(metrics);
-  }, []);
+  }, [lane]);
 
   useEffect(() => {
+    if (lane) return;
     let cancelled = false;
     void (async () => {
       const [idList, session] = await Promise.all([loadBootstrap(), api.session()]);
@@ -149,7 +152,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
   // Refresh incoming offers even if a different browser triggered the match.
   useEffect(() => {
-    if (!features.wallet || !sessionIdentity) return;
+    if (lane || !features.wallet || !sessionIdentity) return;
     const refresh = () => {
       if (document.hidden) return;
       void refreshWallet().catch((err: Error) => setNotice({ type: "err", text: err.message }));
@@ -164,7 +167,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     };
   }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet, features.wallet]);
 
-  const venueAccess = health?.demoSandboxMode || sessionIdentity?.role === "GATE_STAFF" ||
+  const venueAccess = lane || health?.demoSandboxMode ||
     sessionIdentity?.role === "ORGANIZER_ADMIN";
   const activeDetailEventId = venueAccess && activeView === "ops" ? opsSelectedEventId : "";
   useEffect(() => {
@@ -185,7 +188,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     try {
       await Promise.all([
         loadBootstrap(),
-        features.wallet && refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
+        !lane && features.wallet && refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
         activeDetailEventId ? loadOpsData(activeDetailEventId) : null
       ]);
     } catch {
@@ -253,7 +256,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
   return (
     <SiteContext.Provider value={config}>
-      <AppShellNav
+      {!lane && <AppShellNav
         t={t}
         locale={locale}
         activeView={activeView}
@@ -265,7 +268,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           if (v !== "marketplace") setMarketSlug(null);
         }}
         onChangeLocale={setLocale}
-      />
+      />}
 
       {notice && (
         <div className="toast-container">
@@ -441,8 +444,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
         />
       )}
 
-      {features.venueOps && activeView === "ops" && (
+      {!lane && activeView === "ops" && !health?.demoSandboxMode && sessionIdentity?.role !== "ORGANIZER_ADMIN" && (
+        <div className="page-container"><a href="/staff" className="pill-btn navy">{t.opsTabScanner}</a></div>
+      )}
+      {(lane || (features.venueOps && venueAccess)) && activeView === "ops" && (
         <VenueOpsView
+          assignedGate={lane?.gateId}
           t={t}
           events={events}
           selectedEventId={opsSelectedEventId}
@@ -557,7 +564,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           onNotify={(type, text) => setNotice({ type, text })}
         />
       )}
-      <SiteFooter />
+      {!lane && <SiteFooter />}
     </SiteContext.Provider>
   );
 }

@@ -178,6 +178,36 @@ CREATE TABLE IF NOT EXISTS pending_settlements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE auth_challenges ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS gate_assignments (
+  id TEXT PRIMARY KEY,
+  staff_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  gate_id TEXT NOT NULL,
+  invited_by TEXT NOT NULL,
+  invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS gate_assignment_active_idx
+  ON gate_assignments (staff_id, event_id, gate_id) WHERE revoked_at IS NULL;
+CREATE TABLE IF NOT EXISTS gate_reports (
+  id TEXT PRIMARY KEY,
+  assignment_id TEXT NOT NULL REFERENCES gate_assignments(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL,
+  pending INTEGER NOT NULL, conflicts JSONB NOT NULL,
+  revision INTEGER NOT NULL, reviewed BOOLEAN NOT NULL, last_seen TIMESTAMPTZ NOT NULL,
+  UNIQUE(assignment_id, device_id)
+);
+CREATE TABLE IF NOT EXISTS site_state (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  revision INTEGER NOT NULL DEFAULT 0, draft JSONB, published JSONB, previous JSONB,
+  can_rollback BOOLEAN NOT NULL DEFAULT FALSE, updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS site_images (
+  id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, uploaded_by TEXT NOT NULL
+);
 -- Wallet lookups are scoped to one fan across all events.
 CREATE INDEX IF NOT EXISTS tickets_owner_created_idx ON tickets (owner_identity_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS listings_seller_status_idx ON exchange_listings (seller_identity_id, status);

@@ -1,6 +1,6 @@
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { isSandboxDatabase, type AppDb } from "./db/client.js";
-import { events, identities, ticketAuditEvents } from "./db/schema.js";
+import { events, identities, ticketAuditEvents, siteState, siteImages } from "./db/schema.js";
 import { ExchangeService } from "./services/exchange.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
@@ -17,6 +17,8 @@ export async function resetDemoSandbox(
     throw new Error("Reset requires disposable sandbox storage and mock payments.");
   }
   await db.transaction(async (tx) => {
+    await tx.delete(siteState);
+    await tx.delete(siteImages);
     await tx.delete(ticketAuditEvents);
     await tx.delete(events);
     await tx.delete(identities);

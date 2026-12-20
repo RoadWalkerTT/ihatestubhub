@@ -12,12 +12,19 @@ variable "payment_provider" {
   default = "mock"
 }
 
+variable "staff_login" {
+  type        = bool
+  default     = false
+  description = "Attach secret references for organizer bootstrap and code delivery."
+}
+
 module "runtime" {
   source           = "../runtime"
   name             = var.name
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
+  staff_login      = var.staff_login
   site_config_json = var.site_config_json
 }
 

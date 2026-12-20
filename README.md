@@ -129,13 +129,17 @@ SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api
 
 Reset is disabled by default. The sandbox requires mock payments and dedicated in-memory PGlite storage. Leave `DATABASE_URL` and `PGLITE_DATA_DIR` empty. Seeding by itself does not enable reset. Resale waitlist entries reserve one seat at a time, including waitlist placements after a group lottery entry. Older multi-seat requests keep their position and require the fan to confirm one seat in Marketplace before matching resumes.
 
-The browser suite starts isolated servers on ports 3417, 3418, 3421 and 4417. Rebuild before running it after source changes. Downloaded FairPass files can be opened offline until the displayed expiry. Reopen Tickets online for a fresh pass.
+The browser suite starts isolated servers on ports 3417, 3418, 3421, 3422, 4417 and 4422. Rebuild before running it after source changes. Downloaded FairPass files can be opened offline until the displayed expiry. Reopen Tickets online for a fresh pass.
 
 In a second terminal, start the Web portal on `http://localhost:3000`:
 
 ```bash
 npm run dev:web
 ```
+
+### Organizer studio · v0.7 preview
+
+Open [Organizer studio](http://localhost:3000/organizer) after starting the sandbox. Choose **Use demo organizer**, request a test code and sign in. Customize the website, preview it on desktop or mobile, save a private draft, publish and roll back. Open **Gate team** to create an event and invite employees. See the [organizer guide](./docs/ORGANIZER.md) for production sign-in and upgrade instructions.
 
 ### Customize the website
 
@@ -170,9 +174,9 @@ Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` /
 
 ## Scan tickets at the venue
 
-Staff open **Venue Ops → Gate Scanner (Staff)** on a phone over HTTPS, choose the event, enter a gate ID and tap **Start Camera**. Scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for a signed receipt showing the gate and seat. The default mobile homepage also links to the scanner.
+Invited employees open [Staff sign-in](http://localhost:3000/staff) on the local demo or `/staff` on their company's HTTPS site. After accepting the invitation, they select a gate, tap **Start Camera**, scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for the signed receipt showing the gate and seat.
 
-Use the sandbox **Gate staff** button to rehearse. Production requires provisioned staff accounts and a sign-in integration. [The venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans and offline queues. Offline gates cannot detect each other's scans until they synchronize.
+The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offline queues and supervisor review. Disconnected gates cannot see each other's scans until synchronization.
 
 ## Roadmap
 
@@ -180,7 +184,7 @@ Use the sandbox **Gate staff** button to rehearse. Production requires provision
 | --- | --- |
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
-| **v0.7.0 · Next** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions and offline conflict review |
+| **v0.7.0 · In development** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions and offline conflict review |
 | v0.8.0 | Isolated company workspaces, teams, custom domains and payments |
 | v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |

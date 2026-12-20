@@ -7,31 +7,38 @@ const web = "http://" + host + ":3417";
 
 const example = JSON.parse(readFileSync("site.example.json", "utf8"));
 
-function webServer(port: number, config: object = {}) {
+function webServer(port: number, config: object = {}, upstream = api) {
   return {
     command: `node node_modules/next/dist/bin/next start apps/web -H ${host} -p ${port}`,
-    env: { API_INTERNAL_URL: api, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
+    env: { API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
     url: `http://${host}:${port}`,
     reuseExistingServer: false
   };
 }
 
-// Always own the servers. Tests reset only this ephemeral, mock-payment instance.
+function sandbox(port: number) {
+  return {
+    command: "node apps/api/dist/index.js",
+    env: {
+      HOST: host, PORT: String(port), NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
+      SEED_DEMO_DATA: "true", DEMO_SANDBOX_MODE: "true",
+      SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
+    },
+    url: `http://${host}:${port}/health`,
+    reuseExistingServer: false
+  };
+}
+
+// Site publishing changes global state. Give the organizer suite its own data
+// and rate-limit buckets without relaxing any server-side protections.
 export default defineConfig({
   testDir: "./e2e",
   workers: 1,
   use: { baseURL: web, viewport: { width: 1366, height: 900 } },
   webServer: [
-    {
-      command: "node apps/api/dist/index.js",
-      env: {
-        HOST: host, PORT: "4417", NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
-        SEED_DEMO_DATA: "true", DEMO_SANDBOX_MODE: "true",
-        SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
-      },
-      url: api + "/health",
-      reuseExistingServer: false
-    },
+    sandbox(4417),
+    sandbox(4422),
+    webServer(3422, {}, `http://${host}:4422`),
     webServer(3417),
     webServer(3418, {
       ...example,
