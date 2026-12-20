@@ -9,6 +9,7 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { certificateExpiry, companyReady } from "./company-admin.mjs";
 import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
@@ -38,7 +39,7 @@ if (process.argv[2] === "--worker") {
         "-subj",
         "/CN=localhost",
         "-addext",
-        "subjectAltName=IP:127.0.0.1",
+        "subjectAltName=IP:127.0.0.1,DNS:hall.example.invalid",
         "-keyout",
         join(dir, "key.pem"),
         "-out",
@@ -68,6 +69,20 @@ async function exerciseSignIn(dir) {
   }
   const handle = await createDatabase();
   try {
+    const probe = await listen((request, response) => {
+      if (request.url === "/companies/hall/ready") {
+        response.writeHead(200).end(JSON.stringify({status:"ready"}));
+      } else {
+        response.writeHead(302,{location:"/companies/hall/ready"}).end();
+      }
+    });
+    const port = Number(new URL(probe).port);
+    assert.ok((await certificateExpiry("hall.example.invalid", port, "127.0.0.1")) > Date.now());
+    await assert.rejects(certificateExpiry("other.example.invalid", port, "127.0.0.1"),{code:"ERR_TLS_CERT_ALTNAME_INVALID"});
+    assert.equal(await companyReady({api:probe, id:"hall"}),true);
+    await assert.rejects(companyReady({api:probe, id:"wrong"}));
+    console.log("Local certificate hostname and scoped API redirect checks passed.");
+
     const email = randomUUID() + "@example.invalid";
     const secret = randomUUID();
     let status = 202;

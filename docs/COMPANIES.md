@@ -26,9 +26,12 @@ flowchart TB
   H["harbor.example.invalid"] --> W
   O["orchard.example.invalid"] --> W
   W["Shared web service<br/>Exact Host lookup"]
+  P1["Platform operator"] -->|"register, verify, suspend"| M[("Managed registry")]
+  M -->|"active and unexpired"| W
+  J["Static mapping (alternative)"] --> W
   W -->|"harbor"| A["Harbor API"]
   W -->|"orchard"| B["Orchard API"]
-  W -->|"Unknown host"| X["HTTP 421"]
+  W -->|"Unknown or inactive host"| X["HTTP 421"]
   A --> P[("Harbor database")]
   B --> Q[("Orchard database")]
   A --> R["Harbor provider settings"]
@@ -41,7 +44,39 @@ Storefronts, metadata, organizer pages, staff scanners, API requests, images and
 
 Each API accepts business routes under `/companies/<id>`. A mismatched company prefix returns 404. The gateway adds this prefix internally. Existing browser paths such as `/api-proxy/api/events` stay unchanged. The API keeps `/health` and `/ready` available for internal checks. A company ID is a routing label. User authentication, gate permissions and provider signature checks still apply.
 
+## Manage company domains
+
+Use the `npm run company` command on a trusted operator machine with the built project. It manages routing for companies with their own private APIs. A company administrator cannot add or suspend other companies through the website. The operator supplies the API, database, DNS records and certificates separately.
+
+### Register and activate
+
+1. Run `npm run build`. Choose a private directory outside the repository and web root. Only the platform operator should have write access. Give the web service read-only access to the directory and registry file. The command creates files with mode `0600`. Use a matching service user with a read-only directory mount or an equivalent access policy. Mounting only the file can hide replacements.
+2. Set `COMPANY_ROUTES_FILE` to an absolute path in that directory for the operator and web service. Leave `COMPANY_ROUTES_JSON` and `NEXT_PUBLIC_API_BASE_URL` empty. For an existing installation, prepare and verify the new registry separately before switching web replicas to it. Keep prior settings available for rollback.
+3. [Prepare the private API](#configure-each-private-api) with a matching company ID. Run the following commands, substituting the actual directory, company ID, exact hostname and private API origin. Run `init` only once. It refuses to overwrite an existing registry.
+
+```sh
+export COMPANY_ROUTES_FILE=/srv/ticketing/companies.local.json
+npm run company -- init
+npm run company -- register harbor harbor.example.invalid http://harbor-api:4000
+npm run company -- list
+```
+
+4. Publish the TXT value printed by `register` under `_fairfirst.<hostname>`. Use `npm run company -- challenge harbor` to display it again. Point the hostname at the intended front end and configure its HTTPS certificate. The example domain is fictional. No command writes to a DNS provider.
+5. Run `npm run company -- verify harbor`. The operator checks the exact DNS TXT value, connects to the hostname on port 443 with certificate and hostname validation, and requires a ready response from `/companies/harbor/ready` on the selected API without following redirects. Only after all checks succeed does the web service start routing new requests for that company.
+6. Use `npm run company -- list` to check status and certificate expiry in UTC. Keep the TXT record in place. After renewing the certificate, repeat `verify` before the recorded expiry. A failed verification leaves the previous registry unchanged. Expired entries stop routing even when the front end already has a replacement certificate.
+
+### Suspend and restore
+
+Run `npm run company -- suspend harbor` to block new requests at the shared web service. Suspension rotates the DNS challenge. To restore access, display the new record with `challenge harbor`, publish it, then run `npm run company -- resume harbor`. A routine `verify` cannot undo a suspension.
+
+- Pending, suspended, unknown and expired sites return HTTP 421. A missing or corrupt file or conflicting configuration returns HTTP 503. New requests read the registry without a web restart. Each web replica needs the current file.
+- Suspension also blocks payment callbacks and scanner synchronization through this hostname. It leaves existing API sessions, private jobs, stored records and offline queues intact. Restrict direct API access, stop on-site entry, coordinate payment retries and reconcile devices before reopening. Revoke affected user access separately when required.
+- The CLI reserves IDs, hostnames and API origins even while suspended. It serializes changes with a sibling `.lock` file and replaces the registry atomically. If interrupted, confirm that no operator process is writing before clearing a stale lock. Keep a private backup. File write access controls routing.
+- To rehearse without public DNS, run `npm test`, `npm run test:signin` and `npm run test:e2e -- e2e/platform.spec.ts` after building. They use simulated TXT records, temporary local certificates and disposable APIs.
+
 ## Configure a shared web service
+
+For a manually managed deployment, leave `COMPANY_ROUTES_FILE` empty. Static mappings take effect on restart and rely on the operator for domain verification, certificate checks and suspension.
 
 Use this example as the value of **`COMPANY_ROUTES_JSON`** on the web service only. Use deployment configuration to supply the real mapping. Keep provider credentials, personal information and database URLs out of it.
 
@@ -64,11 +99,11 @@ Use this example as the value of **`COMPANY_ROUTES_JSON`** on the web service on
 3. Supply independent runtime credentials for identity, payments, webhook verification and [organizer sign-in](ORGANIZER.md#configure-a-real-deployment). Follow the [deployment guide](DEPLOYMENT.md). Disable demo seeding and sandbox mode. For Stripe, the public callback path is `/api-proxy/webhooks/stripe` on that company's hostname.
 4. Verify the intended domain, site title, currency, payment account and email relay for each company. Rehearse sign-in, publishing, webhook handling and [gate recovery](VENUE_SCANNING.md) on both sites. Use test data before accepting orders.
 
-The web service is trusted to reach all configured APIs. Operators control DNS, certificates, API deployment, secrets and backups. The current cloud templates provision a standalone stack. Automatic company provisioning, domain ownership verification, cross-company administration and live cloud checks remain on the [roadmap](../ROADMAP.md).
+The web service is trusted to reach all configured APIs. Operators control DNS, certificate issuance, API deployment, secrets and backups. The cloud templates provision a standalone stack. Automated infrastructure provisioning, certificate renewal and live checks remain on the [roadmap](../ROADMAP.md).
 
 ## Existing installations and migration
 
-Leaving both company settings empty preserves standalone routing, session cookies and public configuration. The first start records the database's scope in the single row of `installation_scope`. The empty string identifies a standalone installation. A different or missing company ID on a bound database stops startup and rolls back the schema transaction. The API also refuses to claim an existing populated, unmarked ticket database as a new company.
+Leaving all company settings empty preserves standalone routing, session cookies and public configuration. The first start records the database's scope in the single row of `installation_scope`. The empty string identifies a standalone installation. A different or missing company ID on a bound database stops startup and rolls back the schema transaction. The API also refuses to claim an existing populated, unmarked ticket database as a new company.
 
 To move an existing standalone company, first run the upgraded API in standalone mode on a verified backup copy. Confirm the original site and records, sync outstanding queues and schedule downtime. Stop every API and worker writing to the database. Back up the database and verify the target before changing the binding. The following example applies only to the standalone database intended for `harbor`.
 
@@ -84,5 +119,5 @@ Require exactly one returned row. Start only the matching company service, confi
 ## Regression checks
 
 - `npm test` covers mapping validation, storage binding and cross-company API access.
-- `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts` exercises the workspaces and both sites through a single web server after building and installing Chromium.
+- `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/platform.spec.ts` exercises the workspaces, domain suspension and both sites through a single web server after building and installing Chromium.
 - `npm run test:containers` checks database binding and simultaneous role changes with PostgreSQL and separate Redis locks and rate limits on disposable local containers.

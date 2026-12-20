@@ -35,9 +35,17 @@ export function sessionCookieName(company?: string) {
   return company ? "fth_session_" + id.parse(company) : "fth_session";
 }
 
-type Target = { base: string; company: string };
+type Target = { base: string; company: string; expiresAt?: number };
 export function companyPath(value: string) {
   return "/companies/" + id.parse(value);
+}
+
+function validateUnique(entries: z.infer<typeof route>[]) {
+  for (const field of ["id", "host", "api"] as const) {
+    if (new Set(entries.map((entry) => entry[field])).size !== entries.length) {
+      throw new Error("Duplicate company mapping.");
+    }
+  }
 }
 
 // Only server-owned configuration supplies an API address. Do not echo
@@ -46,13 +54,9 @@ export function parseCompanyRoutes(raw: string) {
   try {
     const entries = z.array(route).min(1).parse(JSON.parse(raw));
     const routes = new Map<string, Target>();
-    const ids = new Set<string>();
-    const apis = new Set<string>();
+    validateUnique(entries);
     for (const entry of entries) {
-      if (routes.has(entry.host) || ids.has(entry.id) || apis.has(entry.api)) throw new Error();
       routes.set(entry.host, { base: entry.api + companyPath(entry.id), company: entry.id });
-      ids.add(entry.id);
-      apis.add(entry.api);
     }
     return routes as ReadonlyMap<string, Target>;
   } catch {
@@ -60,10 +64,64 @@ export function parseCompanyRoutes(raw: string) {
   }
 }
 
-export function companyUpstream(routes: ReadonlyMap<string, Target>, host: string | null) {
+export function companyUpstream(routes: ReadonlyMap<string, Target>, host: string | null, now = Date.now()) {
   // Browser cookies are shared across ports, so one hostname always maps to
   // the same company. Only the Host header participates in selection.
   const match = /^([a-z0-9.-]+)(?::([1-9]\d{0,4}))?$/i.exec(host ?? "");
   if (!match || (match[2] && Number(match[2]) > 65535)) return undefined;
-  return routes.get(match[1]!.toLowerCase());
+  const target = routes.get(match[1]!.toLowerCase());
+  if (target?.expiresAt !== undefined && target.expiresAt <= now) return undefined;
+  return target;
+}
+
+// A managed registry is separate from the legacy trusted list of static routes.
+// Pending and suspended entries reserve their names and upstreams without serving traffic.
+export const verificationPrefix = "_fairfirst.";
+const managed = route.extend({
+  host: hostname
+    .max(253 - verificationPrefix.length)
+    .refine((value) => value.includes(".") && /[a-z]/.test(value.split(".").at(-1)!)),
+  challenge: z.string().regex(/^[a-f0-9]{48}$/)
+});
+const timestamp = z.number().int().positive().max(8_640_000_000_000_000);
+const managedCompany = z.discriminatedUnion("status", [
+  managed.extend({ status: z.literal("pending") }),
+  managed.extend({ status: z.literal("suspended") }),
+  managed.extend({
+    status: z.literal("active"),
+    verifiedAt: timestamp,
+    expiresAt: timestamp
+  })
+]);
+const registrySchema = z.strictObject({
+  version: z.literal(1),
+  companies: z.array(managedCompany)
+});
+
+export function parseManagedRegistry(raw: string) {
+  try {
+    const registry = registrySchema.parse(JSON.parse(raw));
+    validateUnique(registry.companies);
+    for (const entry of registry.companies) {
+      if (entry.status === "active" && entry.expiresAt <= entry.verifiedAt) throw new Error();
+    }
+    return registry;
+  } catch {
+    throw new Error(
+      "Invalid company registry. Check the format and unique company IDs, hosts and API origins."
+    );
+  }
+}
+
+export function managedCompanyRoutes(raw: string) {
+  const routes = new Map<string, Target>();
+  for (const entry of parseManagedRegistry(raw).companies) {
+    if (entry.status !== "active") continue;
+    routes.set(entry.host, {
+      company: entry.id,
+      base: entry.api + companyPath(entry.id),
+      expiresAt: entry.expiresAt
+    });
+  }
+  return routes as ReadonlyMap<string, Target>;
 }

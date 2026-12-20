@@ -1,6 +1,6 @@
 # Product roadmap
 
-Organizer self-service awaits live email and equipment checks. The v0.8 preview supports independently managed companies and delegated roles. Platform administration is next. Milestones describe the intended order. They have no committed delivery dates.
+Organizer self-service awaits live email and equipment checks. The v0.8 preview supports independently managed companies and delegated roles. The first platform administration tools are available for local testing. Milestones describe the intended order. They have no committed delivery dates.
 
 ## Available in v0.6.0
 
@@ -42,7 +42,8 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Isolate site defaults, private drafts, published media, session cookies, event catalogs, wallets, gate reports, offline verification data and audit records. Scope Redis locks and rate limits by company.
 - [x] Exercise two sites concurrently in one browser, including same-slug events, different currencies, independent publication, rollback and sign-out.
 - [x] Add [company roles](docs/ORGANIZER.md#delegate-company-access) for designers, event managers, gate supervisors and finance staff. Record access changes, invalidate earlier sessions and codes, and test conflicting edits.
-- [ ] Build platform administration for company provisioning, domain verification, certificates and suspension.
+- [x] Add [operator commands](docs/COMPANIES.md#manage-company-domains) for registration, DNS ownership checks, TLS certificate validation, scoped API readiness, suspension and verified reactivation. Rehearse locally with simulated DNS and temporary certificates.
+- [ ] Automate provisioning of company APIs and databases, certificate issuance and renewal, and registry distribution across web replicas. Verify on a live test domain with operator approval.
 - [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse backup and restore for a single company. Test isolation of exported reports and offboarding of offline devices.
 
 ## v0.9.0 · Themes and integrations

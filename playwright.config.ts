@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
@@ -7,20 +8,20 @@ const web = "http://" + host + ":3417";
 
 const example = JSON.parse(readFileSync("site.example.json", "utf8"));
 
-function webServer(port: number, config: object = {}, upstream = api) {
+function webServer(port: number, config: object = {}, upstream = api, registry = "") {
   return {
     command: `node node_modules/next/dist/bin/next start apps/web -H ${host} -p ${port}`,
-    env: { COMPANY_ROUTES_JSON:"", API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
-    url: `http://${host}:${port}`,
+    env: { COMPANY_ROUTES_FILE:registry, COMPANY_ROUTES_JSON:"", API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
+    ...(registry ? { port } : { url: `http://${host}:${port}` }),
     reuseExistingServer: false
   };
 }
 
-function sandbox(port: number) {
+function sandbox(port: number, company = "") {
   return {
     command: "node apps/api/dist/index.js",
     env: {
-      HOST: host, PORT: String(port), COMPANY_ID:"", NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
+      HOST: host, PORT: String(port), COMPANY_ID:company, NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
       SEED_DEMO_DATA: "true", DEMO_SANDBOX_MODE: "true",
       SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
     },
@@ -41,6 +42,9 @@ export default defineConfig({
       url: "http://127.0.0.1:3424/api-proxy/ready",
       reuseExistingServer: false
     },
+    sandbox(4426, "hall"),
+    sandbox(4427, "other"),
+    webServer(3426, {}, api, resolve("test-results/companies.local.json")),
     sandbox(4417),
     sandbox(4422),
     // Run translated sign-in flows against an independent rate-limit bucket.

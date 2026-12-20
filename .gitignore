@@ -6,6 +6,8 @@ next-env.d.ts
 coverage/
 .env
 site.local.json
+companies.local.json
+companies.local.json.*
 apps/web/public/branding/
 .env.*
 !.env.example
