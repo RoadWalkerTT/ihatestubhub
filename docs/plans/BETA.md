@@ -29,22 +29,22 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Continue with company isolation while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Proceed with [P5.2 load testing](#load-and-recovery) while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
-The next engineering task is to run the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks) before increasing load. Establish a baseline with the existing browser tests.
+The [v0.8 checks](../../ROADMAP.md#company-isolation-checks) passed locally. Repeat them after building and installing Chromium. Run the API suite with simulated providers and the browser suite with disposable company databases.
 
 ```sh
-npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.ts
+npm run test:payments
+npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.ts e2e/company-exports.spec.mts e2e/company-scanners.spec.ts e2e/platform.spec.ts
 ```
 
-Extend the [two-company tests](../COMPANIES.md#regression-checks) using the [scanner retirement procedure](../VENUE_SCANNING.md#retire-scanners-before-moving-servers).
+- **Downloads** · Compare [website drafts and hosting summaries](../ORGANIZER.md#export-company-data) against the source company on both hosts. Switch the account, change the role and revoke access with the tab still open. Interrupt the session check and invoice read. A failed check must produce no file.
+- **Scanners** · Use the same event slug and gate label with separate orders and staff. Queue scans offline on both devices, then [reconcile and retire](../VENUE_SCANNING.md#retire-scanners-before-moving-servers) one. Reject another admission under the closed assignment. Verify the other queue, assignment, audit and counts before syncing it. Repeat with the sites reversed.
+- **Providers** · Check separate mail routes, sessions, purchases and refunds with simulated Stripe clients. Deliver signed events to the wrong endpoint and replay them at the right one. Check both ledgers for unexpected changes.
 
-1. Prepare two disposable companies with the same event slug and gate label but distinct site settings, orders, staff and device queues.
-2. **Exports.** List the data and roles allowed for each download. Compare website settings and hosting invoices with their source company. Repeat after changing roles and revoking access. Define any missing sales or attendance report separately before claiming support for it.
-3. **Offline devices.** Queue scans at both companies. Reconnect and retire one scanner. Verify its queue is reconciled, its retirement is recorded and its old assignment cannot admit another guest. Confirm the other company's queue, assignment and counts are unchanged, then reconcile that queue.
-4. Repeat with the companies reversed. Confirm the original checks and both new cases pass. Carry the same isolation and admission checks into P5.2.
+**External verification remains open.** Repeat with two independent Stripe test accounts, separate signing secrets, approved inboxes and the intended email relays. Compare deliveries, charges, tickets and refunds with each company's records. Record counts and outcomes only. Keep credentials, codes, inbox addresses and payloads private.
 
 ## Public v0.7 Beta
 
@@ -69,7 +69,7 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 ## Load and recovery
 
-**P5.2.** Build a repeatable local test with two companies, two web replicas, the private registry, PostgreSQL, Redis and simulated providers. Start with a small control run. Increase each workload separately, then mix sales and gate activity. The numbers below are proposed experiments. Capacity and latency remain unmeasured.
+**P5.2.** Build a repeatable local test with two companies, two web replicas, the private registry, PostgreSQL, Redis and simulated providers. Start with a small control run. Repeat the [company isolation checks](#company-isolation) across replicas before and after each workload. Increase each workload separately, then mix sales and gate activity. The numbers below are proposed experiments. Capacity and latency remain unmeasured.
 
 | Proposed workload | What to compare |
 | --- | --- |

@@ -81,7 +81,9 @@ test("hosting invoices stay separate from ticket totals and refresh after manual
   page.on("console", message => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.route("**/api/organizer/hosting", route => route.fulfill({ json: { hosting } }));
+  // Only the hosting summary belongs in the download, even with card collection enabled.
+  const collection = { revision: crypto.randomUUID(), enabled: true, last4: "1234", invoices: {} };
+  await page.route("**/api/organizer/hosting", route => route.fulfill({ json: { hosting, collection } }));
   await signIn(page, "organizer", admin);
   await page.getByRole("button", { name: t.hosting, exact: true }).click();
   await expect(page).toHaveTitle(t.studio);

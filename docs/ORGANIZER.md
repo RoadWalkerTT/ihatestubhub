@@ -58,6 +58,17 @@ Each delegated address holds one role per company. An existing customer, adminis
 
 To change a role, open **Team access → Edit access**, select the new role or **Remove access**, then **Confirm change**. Changes invalidate sessions, pending codes and registered passkeys for that member. Removed members stay listed for reactivation. Select **Refresh** if another administrator edited the same record. The company audit log records the administrator and member IDs, previous and new roles, and revision. Removing a supervisor leaves existing gate assignments in place. Revoke those separately if needed.
 
+## Export company data
+
+Use **Export JSON** on the intended company's hostname. Both downloads require an online check that the same account and role are still signed in. If access changes, sign in again. If the connection fails, keep the tab open and retry. Files already saved remain on the device. Store them privately.
+
+| Download | Who can export | Contents |
+| --- | --- | --- |
+| **Site editor** · `site.local.json` | Company administrator or website designer | The current valid settings, including unsaved edits, text, styling and image paths. Uploaded image files and draft history stay on the server. |
+| **Hosting** · `hosting-YYYY-MM.json` | Company administrator or finance staff on a subscribed site | The latest plan, UTC usage, renewal terms and invoice history. The filename uses the current billing month. Card details, payment consent and ticket revenue are excluded. |
+
+Ticket sales, payment activity and gate reports are available to their authorized roles on screen. The studio does not offer sales, attendance or customer-list downloads.
+
 ## Review hosting invoices
 
 On a [subscribed managed site](SUBSCRIPTIONS.md), organizers and finance staff can open **Hosting**. It shows the monthly price, events created this UTC month, upcoming plan or cancellation, and invoice amounts, deadlines and status. Choose **Export JSON** to save a private copy. Use **Refresh** after the hosting operator records a payment. If you receive an invoice by email, compare its ID, amount and currency with **Hosting** before arranging payment. For a correction, give the operator the invoice ID through your usual private channel.

@@ -1,3 +1,4 @@
+import { ExportButton, type VerifySession } from "./ExportButton";
 import { useOperations, displayError } from "./language";
 import { useEffect, useRef, useState } from "react";
 import { parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
@@ -23,6 +24,7 @@ interface State {
 const endpoint = "/api/organizer/site";
 
 export function SiteEditor({
+  verifySession,
   defaults,
   visible,
   guided,
@@ -31,6 +33,7 @@ export function SiteEditor({
   canPublish,
   onPublished
 }: {
+  verifySession: VerifySession;
   defaults: SiteConfig;
   visible: boolean;
   guided: boolean;
@@ -138,17 +141,6 @@ export function SiteEditor({
   function review(action: "publish" | "rollback") {
     setConfirmation(action);
     dialog.current?.showModal();
-  }
-  function exportFile() {
-    if (!parsed.success) return;
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(parsed.data, null, 2) + "\n"], { type: "application/json" })
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "site.local.json";
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   async function importFile(file: File) {
     if (file.size > 1024 * 1024) throw new Error(t.jsonSize);
@@ -301,9 +293,9 @@ export function SiteEditor({
               <button disabled={busy} onClick={() => picker.current?.click()}>
                 {t.importAction}
               </button>
-              <button disabled={!parsed.success} onClick={exportFile}>
-                {t.exportAction}
-              </button>
+              {visible && (
+                <ExportButton verifySession={verifySession} disabled={busy || !parsed.success} site={parsed.data} />
+              )}
             </>
           )}
         </div>

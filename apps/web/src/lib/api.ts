@@ -260,7 +260,7 @@ export const api = {
     }),
 
   getWallet: () => request<Wallet>("/api/wallet"),
-  session: () => request<{ identity: IdentityRecord | null }>("/api/auth/session"),
+  session: (signal?: AbortSignal) => request<{ identity: IdentityRecord | null }>("/api/auth/session", { signal }),
 
   // --- Auth ---
   verification: () => request<VerificationState>("/api/auth/verification"),

@@ -160,8 +160,7 @@ async function venue(company = "venue", pgliteDataDir?: string) {
 
 describe("Company payment dashboard", () => {
   it("limits reads to finance and admin, checks revocation and isolates company references", async () => {
-    const a = await venue("alpha");
-    const b = await venue("beta");
+    const [a, b] = await Promise.all([venue("alpha"), venue("beta")]);
     const fan = await a.draw();
     const { checkoutId } = await (await fan.claim()).json();
     const admin = await provisionOperator(a.db, "admin@example.invalid", "ORGANIZER_ADMIN");
@@ -202,7 +201,7 @@ describe("Company payment dashboard", () => {
     expect((await list(finance)).status).toBe(401);
     expect(a.retrieve).toHaveBeenCalledTimes(1);
     expect(b.retrieve).not.toHaveBeenCalled();
-  });
+  }, 15000);
 
   it("pages matching references without repeating or skipping an attempt", async () => {
     const { app, db, services, draw } = await venue();

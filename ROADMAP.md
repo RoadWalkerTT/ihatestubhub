@@ -9,8 +9,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 **Development order**
 
 1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
-2. **Next** · [v0.8 · Company isolation](#company-isolation-checks). Test exports and scanner retirement with two companies.
-3. [P5.2 · Load testing](docs/plans/BETA.md#load-and-recovery). Exercise direct sales, lottery entry, admission and registry outages across replicas.
+2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
+3. **Next** · [P5.2 · Load testing](docs/plans/BETA.md#load-and-recovery). Exercise direct sales, lottery entry, admission and registry outages across replicas.
 4. [P5.3 · Disaster recovery](#p5-scaling-and-cloud-operations). Restore an operator host and reconcile inventory, orders and admissions.
 5. [P5.4 · Cloud deployments](#p54-deployment-checks). Verify each authorized cloud target separately.
 
@@ -196,9 +196,10 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 
 ### Company isolation checks
 
-- [ ] **Exports** · Define which operational reports organizers can export. Verify that each permitted download contains only the intended company's data. Cover role changes and revoked access. Current website settings and hosting invoice exports cover different data.
-- [ ] **Scanner retirement** · [Reconcile and retire a scanner](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers) at one company. Verify another company's assignments, offline queue and admission records remain unchanged.
-- [ ] **Provider separation** · Verify independent payment accounts, refunds and mail delivery for two companies. Check that callbacks and messages reach only the intended company.
+- [x] **Studio downloads** · Compare both [permitted JSON exports](docs/ORGANIZER.md#export-company-data) with their source company in Chromium. Verify changed roles, revoked access, account switches, unavailable services and unsaved website edits. Sales and attendance reports remain view-only.
+- [x] **Scanner retirement** · [Reconcile and retire the last scanner on an assignment](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers) in each direction. Verify the other company's offline queue, assignment and admission count stay intact, then reconcile it. This covers simulated devices.
+- [x] **Simulated providers** · Exercise [separate mail relays and Stripe accounts](docs/COMPANIES.md#regression-checks), including purchases, exchanges, seller refunds, misrouted callbacks and replay.
+- [ ] **External providers** · Repeat with two independent payment sandboxes, separate webhook endpoints and approved test inboxes. Verify where each message, charge and refund actually arrives.
 
 The [P5.3 and P5.4 checks](#p5-scaling-and-cloud-operations) also cover v0.8 host loss, private routing, DNS and certificate renewal.
 

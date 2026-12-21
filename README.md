@@ -224,7 +224,7 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The next engineering checks cover [company isolation](docs/plans/BETA.md#company-isolation).
+[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. Next up is [P5.2 load testing across replicas](docs/plans/BETA.md#load-and-recovery).
 
 The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 

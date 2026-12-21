@@ -125,6 +125,8 @@ Require exactly one returned row. Start only the matching company service, confi
 ## Regression checks
 
 - `npm run test:company` provisions two private stacks and exercises per-company recovery and rollback.
-- `npm test` covers mapping validation, storage binding and cross-company API access.
-- `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/platform.spec.ts` exercises the workspaces, domain suspension and both sites through a single web server after building and installing Chromium.
+- `npm run trial:replicas` exercises [two local web processes](REPLICAS.md#run-local-checks) with simulated APIs. Check routing, suspension, expiry, key rotation and recovery from a registry outage.
+- `npm test` covers mapping validation, storage binding, API access by role and private gate access after retirement. The narrower `npm run test:payments` includes two simulated Stripe accounts and separate local mail relays. It checks cross-company code rejection, signed callback routing, replay, ticket reissue and seller refunds.
+- After building and installing Chromium, run `npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/platform.spec.ts` for the workspaces, domain suspension and hostname routing.
+- Run `npm run test:e2e -- e2e/company-exports.spec.mts e2e/company-scanners.spec.ts` for [studio downloads](ORGANIZER.md#export-company-data) and offline scanners in both directions. The download tests use two private APIs and separate hosting ledgers. The scanner tests use two demo companies with matching event slugs and gate labels. See the [Beta plan](plans/BETA.md#company-isolation) for the remaining external checks.
 - `npm run test:containers` checks database binding and simultaneous role changes with PostgreSQL and separate Redis locks and rate limits on disposable local containers.

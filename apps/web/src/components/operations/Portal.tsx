@@ -53,18 +53,23 @@ export function Portal({
   const access = organizer ? !!active : role === "GATE_STAFF";
   const delegated = teamRoles.find((value) => value === role);
 
+  const verifySession = useCallback(async (signal: AbortSignal) => {
+    const session = await api.session(signal);
+    if (signal.aborted) return false;
+    if (identity && session.identity?.id === identity.id && session.identity.role === identity.role) return true;
+    setIdentity(null);
+    setTab(undefined);
+    setError(t.sessionExpired);
+    return false;
+  }, [identity, t]);
+
   useEffect(() => {
     if (!organizer || !identity || !access) return;
-    let live = true;
+    const controller = new AbortController();
     async function recheck() {
       if (document.hidden) return;
       try {
-        const session = await api.session();
-        if (live && (session.identity?.id !== identity?.id || session.identity?.role !== identity?.role)) {
-          setIdentity(null);
-          setTab(undefined);
-          setError(t.sessionExpired);
-        }
+        await verifySession(controller.signal);
       } catch {
         // Preserve unsaved drafts on a temporary connection failure.
       }
@@ -72,11 +77,11 @@ export function Portal({
     window.addEventListener("focus", recheck);
     const timer = window.setInterval(recheck, 60000);
     return () => {
-      live = false;
+      controller.abort();
       window.removeEventListener("focus", recheck);
       window.clearInterval(timer);
     };
-  }, [organizer, identity, access, t]);
+  }, [organizer, identity, access, verifySession]);
 
   useEffect(() => {
     try {
@@ -276,6 +281,7 @@ export function Portal({
             {organizer && can(role, "draft") && (
               <div hidden={active !== "site" && active !== "setup"}>
                 <SiteEditor
+                  verifySession={verifySession}
                   defaults={defaults}
                   guided={active === "setup"}
                   beginSetup={beginSetup}
@@ -290,7 +296,7 @@ export function Portal({
               <Team admin={organizer} identity={identity} config={config} />
             )}
             {organizer && active === "access" && <CompanyAccess />}
-            {organizer && active === "hosting" && <Hosting {...hosting} />}
+            {organizer && active === "hosting" && <Hosting {...hosting} verifySession={verifySession} />}
             {organizer && active === "finance" && <Finance canRecheck={can(role, "recheck")} />}
             {organizer && active === "events" && <EventWorkspace config={config} />}
           </>

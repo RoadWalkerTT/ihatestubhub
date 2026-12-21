@@ -104,7 +104,7 @@ describe("company-scoped installations", () => {
     const { source, account, subscribe, save } = await hostingFixture("alpha", onTestFinished);
     const a = await install("alpha", source);
     await subscribe();
-    async function delegate(role: "FINANCE" | "EVENT_MANAGER") {
+    async function delegate(role: "FINANCE" | "EVENT_MANAGER" | "SITE_DESIGNER" | "GATE_SUPERVISOR") {
       const member = await a.call("organizer/members", a.admin, {
         role,
         email: role.toLowerCase() + "@example.invalid"
@@ -113,8 +113,16 @@ describe("company-scoped installations", () => {
     }
     const finance = await delegate("FINANCE");
     const manager = await delegate("EVENT_MANAGER");
+    const designer = await delegate("SITE_DESIGNER");
+    const supervisor = await delegate("GATE_SUPERVISOR");
     const path = "organizer/hosting";
-    for (const token of [a.buyer, a.staff, manager]) expect((await a.call(path, token)).status).toBe(403);
+    for (const token of [a.buyer, a.staff, manager, supervisor]) {
+      expect((await a.call(path, token)).status).toBe(403);
+      expect((await a.call("organizer/site", token)).status).toBe(403);
+    }
+    expect((await a.call(path, designer)).status).toBe(403);
+    expect((await a.call("organizer/site", designer)).status).toBe(200);
+    expect((await a.call("organizer/site", finance)).status).toBe(403);
     const response = await a.call(path, finance);
     expect(response.headers.get("cache-control")).toContain("no-store");
     const detail = await response.json();
@@ -278,6 +286,17 @@ describe("company-scoped installations", () => {
     expect((await b.call(record + "/report", b.staff, report)).status).toBe(403);
     expect(await (await b.call("organizer/staff", b.admin)).json()).toEqual({ assignments: [], reports: [] });
     expect((await b.call("organizer/staff/" + id + "/revoke", b.admin, {})).status).toBe(404);
+
+    // Unlike the public demo, private gate bundles require a current assignment.
+    const device = { deviceId: report.deviceId };
+    expect((await b.call(record + "/retire", b.staff, device)).status).toBe(403);
+    expect((await a.call(record + "/retire", a.staff, device)).status).toBe(409);
+    expect((await a.call(gate + "bundle", a.staff)).status).toBe(200);
+    expect((await a.call(record + "/report", a.staff, { ...report, pending: 0 })).status).toBe(200);
+    expect((await a.call(record + "/retire", a.staff, device)).status).toBe(200);
+    expect((await a.call(gate + "bundle", a.staff)).status).toBe(403);
+    expect((await a.call(record + "/report", a.staff, report)).status).toBe(403);
+    expect(await (await b.call("organizer/staff", b.admin)).json()).toEqual({ assignments: [], reports: [] });
 
     const body = JSON.stringify({ id: "test-notification", type: "ignored", data: { object: {} } });
     const headers = { "stripe-signature": signStripeWebhookPayload(body, a.webhookSecret) };

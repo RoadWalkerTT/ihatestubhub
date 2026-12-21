@@ -8,10 +8,15 @@ const web = "http://" + host + ":3417";
 
 const example = JSON.parse(readFileSync("site.example.json", "utf8"));
 
-function webServer(port: number, config: object = {}, upstream = api, registry = "") {
+type CompanyRoute = { id: string; host: string; api: string };
+function webServer(port: number, config: object = {}, upstream = api, registry: string | CompanyRoute[] = "") {
   return {
     command: `node node_modules/next/dist/bin/next start apps/web -H ${host} -p ${port}`,
-    env: { COMPANY_ROUTES_FILE:registry, COMPANY_ROUTES_JSON:"", API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config) },
+    env: {
+      COMPANY_ROUTES_FILE: typeof registry === "string" ? registry : "",
+      COMPANY_ROUTES_JSON: Array.isArray(registry) ? JSON.stringify(registry) : "",
+      API_INTERNAL_URL: upstream, NODE_ENV: "production", SITE_CONFIG_JSON: JSON.stringify(config)
+    },
     ...(registry ? { port } : { url: `http://${host}:${port}` }),
     reuseExistingServer: false
   };
@@ -50,6 +55,11 @@ export default defineConfig({
     sandbox(4426, "hall"),
     sandbox(4427, "other"),
     webServer(3426, {}, api, resolve("test-results/companies.local.json")),
+    // The export tests start two private APIs with separate hosting ledgers.
+    webServer(3432, {}, "", [
+      { id: "alpha", host, api: "http://127.0.0.1:4432" },
+      { id: "beta", host: "localhost", api: "http://127.0.0.1:4433" }
+    ]),
     rehearsalServer,
     sandbox(4428, "", false),
     webServer(3428, {}, `http://${host}:4428`),

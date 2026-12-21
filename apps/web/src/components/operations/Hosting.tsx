@@ -1,3 +1,4 @@
+import { ExportButton, type VerifySession } from "./ExportButton";
 import { useEffect, useState } from "react";
 import { formatMinorUnits, type HostingSummary } from "@ihatestubhub/core";
 import { request } from "@/lib/api";
@@ -57,15 +58,13 @@ export function useHosting(owner?: string) {
   };
 }
 
-function download(account: HostingSummary) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(account, null, 2)], { type: "application/json" }));
-  link.download = "hosting-" + account.period + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-export function Hosting({ account, collection, busy: loading, refresh }: ReturnType<typeof useHosting>) {
+export function Hosting({
+  account,
+  collection,
+  busy: loading,
+  refresh,
+  verifySession
+}: ReturnType<typeof useHosting> & { verifySession: VerifySession }) {
   const { locale, t } = useOperations();
   const [approval, setApproval] = useState("");
   const [saving, setSaving] = useState(false);
@@ -120,7 +119,7 @@ export function Hosting({ account, collection, busy: loading, refresh }: ReturnT
       <div className="work-row">
         <h1>{t.hosting}</h1>
         <div className="work-group">
-          {account && <button onClick={() => download(account)}>{t.exportAction}</button>}
+          {account && <ExportButton verifySession={verifySession} disabled={busy} hosting />}
           <button onClick={refresh} disabled={busy}>
             {busy ? t.loading : t.refresh}
           </button>
