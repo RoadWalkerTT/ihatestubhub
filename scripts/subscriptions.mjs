@@ -1,18 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  followingMonth,
-  hostingMonth,
-  hostingAccount,
-  hostingPlan,
-  hostingSummary,
-  planFor
-} from "@ihatestubhub/core";
-import { directoryFor, hostingDirectory, openState, stateRoot, writeHosting } from "./company-stack.mjs";
+import { followingMonth, hostingMonth, hostingPlan, hostingSummary, planFor } from "@ihatestubhub/core";
+import { stateRoot } from "./company-stack.mjs";
+import { loadAccount, saveBook, matchReceipt } from "./billing-store.mjs";
 
 export const billingCommands = {
   accounts: 1,
+  "billing-backup": 2,
+  "billing-restore": 2,
+  reconcile: 3,
   account: 2,
   subscribe: 7,
   "change-plan": 7,
@@ -31,24 +28,6 @@ function parsePlan([code, currency, ...numbers]) {
   if (!plan.success)
     throw new Error("Invalid hosting plan. Check code, currency, price, allowance and terms.");
   return plan.data;
-}
-
-function loadAccount(file, entry) {
-  try {
-    const dir = directoryFor(file, entry.id, false);
-    const state = openState(dir, entry, false);
-    if (!state.initialized || state.selfHost) throw new Error();
-    if (!state.hostingVersion) return null;
-    const folder = hostingDirectory(dir);
-    const path = join(folder, "account.json");
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.mode & 0o022) throw new Error();
-    const account = hostingAccount.parse(JSON.parse(readFileSync(path, "utf8")));
-    if (account.company !== entry.id || account.project !== state.project) throw new Error();
-    return { folder, account };
-  } catch {
-    throw new Error("Hosting account unavailable. Check the managed stack, account file and permissions.");
-  }
 }
 
 // Catch up after missed runs. Terms start on actual issue, even on a late run.
@@ -71,7 +50,8 @@ function issue(account, now) {
   }
 }
 
-function update(account, command, args, now) {
+function update(loaded, command, args, now) {
+  const { account } = loaded;
   const period = hostingMonth(now);
   const current = planFor(account, period);
   const last = account.changes.at(-1);
@@ -92,6 +72,8 @@ function update(account, command, args, now) {
       account.changes.push({ effective, recordedAt: now, plan });
   } else if (command === "bill" || command === "bill-all") {
     if (last) issue(account, now);
+  } else if (command === "reconcile") {
+    matchReceipt(loaded, args[0], now);
   } else if (command === "settle" || command === "void-invoice") {
     const invoice = account.invoices.find((row) => row.id === args[0]);
     if (!invoice) throw new Error("Unknown invoice for this company.");
@@ -101,7 +83,15 @@ function update(account, command, args, now) {
   }
 }
 
-function report(account, now) {
+export function renewAccount(loaded, now) {
+  const before = loaded.account.invoices.length;
+  update(loaded, "bill", [], now);
+  const issued = loaded.account.invoices.length - before;
+  if (issued) saveBook(loaded);
+  return issued;
+}
+
+function report({ account, book }, now) {
   if (!account.changes.length) return { company: account.company, status: "unsubscribed" };
   const summary = hostingSummary(account, now);
   const outstanding = {};
@@ -109,7 +99,18 @@ function report(account, now) {
     if (invoice.status === "open" || invoice.status === "past_due")
       outstanding[invoice.currency] = (outstanding[invoice.currency] ?? 0) + invoice.amountMinor;
   }
-  return { company: account.company, ...summary, outstandingMinor: outstanding, changes: account.changes };
+  const invoices = summary.invoices.map((row) => ({
+    ...row,
+    relayAcceptedAt: book.accepted[row.id] ?? null,
+    receiptMatched: !!book.receipts[row.id]
+  }));
+  return {
+    company: account.company,
+    ...summary,
+    invoices,
+    outstandingMinor: outstanding,
+    changes: account.changes
+  };
 }
 
 // The caller holds the same lock used for registry changes and recovery.
@@ -133,25 +134,22 @@ export function administerBilling(file, entries, [command, id, ...args], now) {
         results.push({ ...base, status: "unmanaged" });
         continue;
       }
-      const loaded = loadAccount(file, entry);
+      const loaded = loadAccount(file, entry, { restore: command === "billing-restore" });
       if (!loaded) {
         if (!batch) throw new Error("Upgrade the stack with enable-hosting first.");
         results.push({ ...base, status: "upgrade_required" });
         continue;
       }
-      const { folder, account } = loaded;
-      if (command !== "account" && command !== "accounts") {
-        const before = JSON.stringify(account);
-        update(account, command, args, now);
-        if (before !== JSON.stringify(account)) {
-          try {
-            writeHosting(folder, hostingAccount.parse(account));
-          } catch {
-            throw new Error("Cannot save hosting account. Check storage and retry.");
-          }
-        }
+      if (command === "billing-backup") {
+        return JSON.stringify({ ...base, revision: saveBook(loaded, false) });
       }
-      const result = report(account, now);
+      if (command === "bill" || command === "bill-all") renewAccount(loaded, now);
+      else if (!["account", "accounts", "billing-restore"].includes(command)) {
+        const before = JSON.stringify(loaded.book);
+        update(loaded, command, args, now);
+        if (before !== JSON.stringify(loaded.book)) saveBook(loaded);
+      }
+      const result = report(loaded, now);
       if (!batch) return JSON.stringify({ ...base, ...result }, null, 2);
       results.push({
         ...base,

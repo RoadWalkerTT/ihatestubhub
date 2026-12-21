@@ -49,7 +49,7 @@ To change a role, open **Team access → Edit access**, select the new role or *
 
 ## Review hosting invoices
 
-On a [subscribed managed site](SUBSCRIPTIONS.md), organizers and finance staff can open **Hosting**. It shows the monthly price, events created this UTC month, upcoming plan or cancellation, and invoice amounts, deadlines and status. Choose **Export JSON** to save a private copy. Use **Refresh** after the hosting operator records a payment. For a correction, give the operator the invoice ID through your usual private channel.
+On a [subscribed managed site](SUBSCRIPTIONS.md), organizers and finance staff can open **Hosting**. It shows the monthly price, events created this UTC month, upcoming plan or cancellation, and invoice amounts, deadlines and status. Choose **Export JSON** to save a private copy. Use **Refresh** after the hosting operator records a payment. If you receive an invoice by email, compare its ID, amount and currency with **Hosting** before arranging payment. For a correction, give the operator the invoice ID through your usual private channel.
 
 Overdue invoices, effective cancellation or a full allowance pause new event creation. Existing tickets, scanning, sync and payment callbacks continue. Use **Finance** for ticket revenue. Self-hosted sites have no hosting plan or subscription limit.
 

@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  unlinkSync,
   rmSync,
   statSync,
   writeFileSync
@@ -593,8 +594,17 @@ try {
     (await site(webPort, "/api-proxy/api/organizer/site", undefined, managedCookie)).body
   );
   assert.equal(siteState.published.site.title, "After snapshot");
-  const readHosting = async () =>
-    JSON.parse((await site(webPort, "/api-proxy/api/organizer/hosting", undefined, managedCookie)).body).hosting;
+  const hostingResponse = () => site(webPort, "/api-proxy/api/organizer/hosting", undefined, managedCookie);
+  const readHosting = async () => JSON.parse((await hostingResponse()).body).hosting;
+  async function waitForHosting(expected) {
+    // Docker Desktop may briefly serve the previous directory entry across a bind mount.
+    for (let attempt = 0; ; attempt++) {
+      const response = await hostingResponse();
+      if (response.status === expected) return JSON.parse(response.body);
+      if (attempt === 20 || ![200, 503].includes(response.status)) assert.equal(response.status, expected);
+      await sleep(150);
+    }
+  }
   assert.equal(await readHosting(), null);
   const account = JSON.parse(company(["subscribe", "harbor", "community", "EUR", "3500", "2", "0"]));
   assert.equal(account.status, "past_due");
@@ -626,7 +636,16 @@ try {
   const restoredHosted = company(["restore", "harbor", snapshot]).trim();
   company(["settle", "harbor", account.invoices[0].id]);
   assert.equal((await readHosting()).status, "active");
-  console.log("Hosting limits, ticket backup while overdue and invoice settlement verified through the managed site.");
+  company(["billing-backup", "harbor"]);
+  const ledger = join(hostedDir, "hosting", "account.json");
+  unlinkSync(ledger);
+  assert.equal((await waitForHosting(503)).error, "Hosting account unavailable.");
+  assert.equal((await site(webPort, "/api-proxy/api/organizer/finance", undefined, managedCookie)).status, 200);
+  company(["billing-restore", "harbor"]);
+  const restoredBilling = (await waitForHosting(200)).hosting;
+  assert.equal(restoredBilling.invoices[0].status, "paid");
+  assert.equal(restoredBilling.invoices[0].id, account.invoices[0].id);
+  console.log("Hosting limits, backup while overdue, settlement and billing recovery verified through the managed site.");
   assert.ok(readPrivate(hostedFile).identityPeppers[restoredHosted] === state.credentials.IDENTITY_PEPPER);
   assert.ok(
     !readFileSync(join(hostedDir, snapshot + ".dump.json"), "utf8").includes(

@@ -22,6 +22,7 @@
     "test:company": "node scripts/test-company-stack.mjs",
     "test:containers": "node scripts/test-containers.mjs",
     "test:e2e": "playwright test",
+    "trial:billing": "node scripts/trial-billing.mjs",
     "trial:migration": "node scripts/trial-migration.mjs",
     "trial:organizer": "playwright test --config=playwright.trial.config.ts",
     "test": "npm run security:test && node --test scripts/company-admin.test.mjs scripts/subscriptions.test.mjs scripts/setup.test.mjs scripts/migration-trial.test.mjs && npm run test --workspace=@ihatestubhub/core && npm run test --workspace=@ihatestubhub/bridge-pretix && npm run test --workspace=@ihatestubhub/api",
@@ -34,6 +35,9 @@
     "demo:companies": "node scripts/demo-companies.mjs",
     "dev:api": "npm run dev --workspace=@ihatestubhub/api",
     "dev:web": "npm run dev --workspace=@ihatestubhub/web"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"

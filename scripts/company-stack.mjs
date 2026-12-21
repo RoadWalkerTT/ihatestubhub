@@ -75,7 +75,7 @@ export function directoryFor(registry, id, create = true) {
   return location;
 }
 
-function writePrivate(path, value, mode = 0o600) {
+export function writePrivate(path, value, mode = 0o600) {
   const temp = path + "." + handle();
   const fd = openSync(temp, "wx", 0o600);
   try {
@@ -111,7 +111,7 @@ export function writeHosting(folder, account) {
 
 export function readPrivate(path) {
   try {
-    if (realpathSync(path) !== path || statSync(path).mode & 0o077) throw new Error();
+    if (!lstatSync(path).isFile() || realpathSync(path) !== path || statSync(path).mode & 0o077) throw new Error();
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     throw new Error(

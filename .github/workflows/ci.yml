@@ -39,6 +39,9 @@ jobs:
       - name: Verify Stripe requests, email delivery and identity checks locally
         run: npm run test:providers
 
+      - name: Rehearse hosting invoices and recovery during an event
+        run: npm run trial:billing
+
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium
 

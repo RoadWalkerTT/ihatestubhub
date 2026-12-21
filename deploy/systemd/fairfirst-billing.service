@@ -1,0 +1,10 @@
+[Unit]
+Description=Issue and deliver opted-in hosting invoices
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ihatestubhub
+EnvironmentFile=%h/.config/fairfirst/operator.env
+ExecStart=/usr/bin/node scripts/company-admin.mjs billing-run
+UMask=0077
+NoNewPrivileges=yes

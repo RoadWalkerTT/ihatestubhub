@@ -4,6 +4,8 @@ A small team can keep [running its own site](SELF_HOSTING.md) or ask an operator
 
 The guided path starts with free events and email sign-in. It uses operator commands for onboarding and site management. Operators can optionally [issue monthly hosting invoices](SUBSCRIPTIONS.md), set event allowances and record receipts through the private CLI. There is no public provisioning API or automatic cloud allocation.
 
+Before turning on [scheduled invoice delivery](SUBSCRIPTIONS.md#configure-invoice-delivery), verify the recipient, the relay's duplicate handling and your protected backups. Use `npm run trial:billing` to practice missing two renewals, reconciling receipts and restoring billing during gate entry. The trial runs locally with synthetic records.
+
 ## Rehearse locally
 
 Use Node.js 22+, npm, OpenSSL and a local Docker Unix socket with Compose. Follow the [server prerequisites](SELF_HOSTING.md#1-prepare-the-server). From the project root, build with `NEXT_PUBLIC_API_BASE_URL` unset.

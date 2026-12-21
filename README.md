@@ -167,6 +167,8 @@ Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1
 
 For operator-assisted hosting, follow the [managed hosting guide](docs/MANAGED_HOSTING.md). Run `npm run managed:web` with a private registry, onboard organizations, inspect each stack and rehearse moves between managed hosting and the free-event installer. [Moving between separate servers](docs/MIGRATION.md) includes scanner retirement, an encrypted handoff and verified rollback. Use the [field rehearsal kit](docs/FIELD_REHEARSAL.md) to measure recovery and test two physical scanners. Operators can opt into [monthly hosting invoices and event limits](docs/SUBSCRIPTIONS.md). Hosting charges stay separate from ticket sales.
 
+Run `npm run trial:billing` after building to [rehearse scheduled billing and recovery](docs/SUBSCRIPTIONS.md#local-checks) with an isolated venue and a loopback mail relay. The [daily timer](docs/SUBSCRIPTIONS.md#schedule-the-operator-command) and per-company invoice delivery are opt-in.
+
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 
 ### Customize the website

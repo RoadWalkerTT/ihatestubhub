@@ -1,6 +1,6 @@
 # Managed hosting subscriptions
 
-This preview lets an operator issue monthly hosting invoices and record payments received elsewhere. It never collects money, sends invoices, changes a ticket price or takes a share of ticket revenue. The [self-hosted edition](SELF_HOSTING.md) needs no subscription. Newly managed companies also start without a plan or event limit.
+An operator can issue monthly hosting invoices, send them through an optional HTTPS mail relay and match payments received elsewhere. The system never collects money, changes ticket prices or takes a share of ticket revenue. The [self-hosted edition](SELF_HOSTING.md) needs no subscription. Newly managed companies also start without a plan or event limit.
 
 ## Before the first invoice
 
@@ -30,22 +30,75 @@ npm run company -- account harbor
 - **Change** with `npm run company -- change-plan harbor venue USD 3500 10 14` to set next month's terms. Previously issued invoices keep their original amounts, currencies and deadlines.
 - **Cancel** with `npm run company -- cancel-plan harbor` to stop renewal from the first of next month. The last scheduled change for that month wins. To undo a scheduled cancellation before it takes effect, use `change-plan`. Once canceled, use `subscribe` to restart. Months without service are skipped. Open debt survives a plan change, cancellation or restart.
 
-## Run monthly billing
+## Choose how to run billing
 
-Schedule `npm run --silent company -- bill-all` daily under the operator account, with the same private environment and working directory. No scheduler is installed. To bill one company run `npm run company -- bill harbor`. Both commands issue each missing subscribed UTC month once through the current month. A late run starts each deadline at actual issuance. Check results and arrange delivery privately. A canceled plan can still have unbilled prior months.
+Use one schedule per company. The private CLI uses the same registry and state root as company operations.
 
-The CLI serializes operations with the registry lock. A locked registry, failed update or unavailable account requires investigation and retry. Batch billing continues with healthy accounts and reports failed company IDs with a nonzero exit. Fix the affected storage or permissions, check `account` and rerun the batch. An existing invoice is never reissued, even when void. Review unmanaged or older entries separately.
+| Command after `npm run --silent company --` | Who is included | What it does |
+| --- | --- | --- |
+| `bill harbor` | One company | Issue missing months without sending mail |
+| `bill-all` | All managed subscriptions, including manual accounts | Issue missing months without sending mail |
+| `billing-run` | Companies with private delivery settings | Issue missing months and hand outstanding invoices to the relay |
+| `deliver harbor` | One configured company | Retry outstanding invoices without issuing any months |
+
+The commands catch up each subscribed UTC month through the current month once. A late run starts each deadline at actual issuance. A canceled plan can still have unbilled prior months. Old paid or void invoices stay closed. Review unmanaged and older stacks separately.
+
+**Existing operators** can keep manual billing. Before enabling delivery, review all outstanding invoices. The first run sends all open or overdue invoices without recorded relay acceptance, including those issued before the upgrade. Check for previously sent mail outside the system. Use a relay that can recognize prior invoice IDs or finish reconciliation before opting in.
+
+## Configure invoice delivery
+
+Verify the destination with the organizer privately. Create `billing-delivery.private.json` in the company's 0700 operator directory, alongside `instance.private.json`. Use a regular file with mode 0600. Only the following four JSON fields are accepted.
+
+| Field | Required value |
+| --- | --- |
+| `company` | This company's registry ID |
+| `recipient` | One verified billing inbox |
+| `url` | The dedicated HTTPS invoice relay endpoint, without credentials, query or fragment |
+| `token` | The relay's private bearer credential, 16–1,024 printable ASCII characters without spaces |
+
+Use a dedicated billing relay. Never reuse sign-in codes, ticket payment credentials or the customer OTP endpoint. Keep these settings, payment records and command output off the web mount and out of source control. Removing the file opts out of future scheduled runs. It does not cancel the plan. Continue manual billing or use `cancel-plan`.
+
+### Relay contract
+
+Each HTTPS POST has bearer authorization, JSON content and an `Idempotency-Key` equal to the invoice UUID. The payload contains `to`, `company`, `subject`, `text` and an `invoice` object with `id`, `period`, `code`, `amountMinor`, `currency`, `monthlyEvents`, `issuedAt` and `dueAt`. Times are UTC epoch milliseconds. The English text directs the recipient to the organizer studio. The relay gets no sign-in links, customer records or ticket sales.
+
+The relay must durably deduplicate by invoice ID and return a 2xx response only after accepting the message. Return success for an identical retry without sending a second message. Keep that deduplication record through recovery. Redirects, timeouts after eight seconds and other HTTP responses leave the invoice pending. A lost response can cause the same request to arrive again. `relayAcceptedAt` in `account` records the handoff. Verify actual delivery and bounces at the relay. Acknowledgement never settles an invoice.
+
+## Schedule the operator command
+
+The repository includes an optional Linux [user service](../deploy/systemd/fairfirst-billing.service) and [timer](../deploy/systemd/fairfirst-billing.timer). They run `billing-run` at 00:10 UTC daily and catch up after downtime. Neither is enabled by installation. On other hosts, use the same command in a scheduler under the private operator account.
+
+1. Run `npm ci` and `npm run build` in the checkout. Confirm the service's `WorkingDirectory` and absolute Node.js 22+ executable on this host. Adjust the installed copy if needed.
+2. Put only `COMPANY_ROUTES_FILE` and `COMPANY_STATE_DIR` in `~/.config/fairfirst/operator.env` as absolute paths, one `KEY=value` per line. Protect it with mode 0600. Ensure the user service manager stays available when signed out.
+3. Run [the disposable rehearsal](#local-checks). Review every company's opt-in and open invoices. Enabling the timer can trigger a catch-up run immediately. For an approved installation, use the following steps from the project root.
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/fairfirst-billing.service deploy/systemd/fairfirst-billing.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fairfirst-billing.timer
+systemctl --user list-timers fairfirst-billing.timer
+journalctl --user -u fairfirst-billing.service
+```
+
+Stop future runs with `systemctl --user disable --now fairfirst-billing.timer`. Wait for any active service to finish before recovery. A stopped timer does not stop a subscription.
+
+**If a run fails**, inspect the reported companies with `account ID` and verify private settings, permissions, account storage and relay health. The run continues with other companies and exits nonzero. Correct the fault and rerun `billing-run`. To retry only delivery, use `deliver ID`. The billing lock excludes overlapping senders, and short registry locks protect updates. A relay call does not hold the registry lock. If a process was interrupted, confirm no writer is running before clearing a stale `.billing.lock` or `.lock` beside the registry. Review each `skipped` company against the expected inventory.
 
 ## Reconcile a payment
 
-Verify the company, invoice ID, currency, full amount and receipt independently. Copy the invoice UUID from `account`. Use **one** action per invoice.
+Verify receipt in full against a trusted, independent payment record. Copy the invoice UUID from `account`. Use **one** action per invoice.
+
+For a checked match, place one independently obtained payment in `receipt.private.json` beside the private instance state, mode 0600. Use exactly `company`, `invoiceId`, `currency`, integer `amountMinor` and `reference`. The reference must be a stable, unique payment identifier across this operator's companies, beginning with a letter or digit, up to 128 letters, digits, dots, underscores, colons or hyphens. Do not include personal data, account numbers or provider credentials. These checks compare the supplied record. The CLI cannot verify its origin or the actual transfer.
+
+Run `npm run company -- reconcile harbor INVOICE_UUID`. The invoice must be open and every value must match. An exact retry for the same receipt is safe. A conflicting reference, a reused receipt or an incorrect amount leaves the invoice unchanged. Check `receiptMatched` and `resolvedAt`, then archive the original receipt privately. The operator store keeps a fingerprint and its invoice binding. To record a verified payment manually without importing a receipt, use `settle`.
 
 | Action | Command | Effect |
 | --- | --- | --- |
 | Confirm receipt in full | `npm run company -- settle harbor INVOICE_UUID` | Record the payment time and mark paid |
 | Withdraw an incorrect open invoice | `npm run company -- void-invoice harbor INVOICE_UUID` | Record the time and remove the unpaid balance |
 
-Repeating the same action is safe. A conflicting action or an invoice belonging to another company is refused. Neither command moves money or processes refunds. Partial payments, credits, automatic collection and tax documents are outside this preview. Keep payment instructions, personal details and provider credentials out of plan codes, command arguments and the repository.
+Repeating the same action is safe. A conflicting action or an invoice belonging to another company is refused. These commands never move money or process refunds. Partial payments, credits, automatic collection and tax documents are outside this preview. Keep payment instructions, personal details and provider credentials out of plan codes, command arguments and the repository.
 
 ## What happens at the limit
 
@@ -66,8 +119,30 @@ Billing never suspends or resumes a route. Existing operations include sign-in, 
 
 The operator stores `hosting/account.json` in each company's private state directory. The account is bound to both the company ID and the local Compose project. Only that company's API receives its `hosting` directory read-only. The directory and account file are readable by the container user (0755 and 0644), so keep **both parent directories at 0700**. Keep this directory dedicated to the account. Never place it under the shared web mount. Changes use atomic replacement and take effect without restarting the API.
 
-Include the account file and matching instance state in protected operator backups after changes. Ticket database backups, restores and transfers do not copy or reset the subscription. Coordinate cancellation and final billing separately when moving to self-hosting. For a lost file, stop billing writes and restore the last trusted matching account to the same project. Compare the history and invoice IDs against independent receipts before resuming. Recheck `account` and the organizer view. Never initialize a replacement plan to repair missing history.
+### Back up the operator records
+
+Every billing change writes a private snapshot before publishing the updated company file. Run `npm run company -- billing-backup harbor` to initialize an older account or verify the current snapshot. It returns a revision. The matching `billing-REVISION.private.json` contains the company ledger, relay acknowledgements and receipt fingerprints. `billing-head.private.json` selects the current revision. Delivery credentials and the inbox stay outside both files.
+
+Keep consistent protected copies of these files, the matching instance state and the state root's `receipt-*.private.json` reservations in independent backup storage. Pause writers during the copy. Back up relay settings through your private configuration process. The local snapshots share a disk with the instance. Budget space for one full snapshot per change and manage retention after validating off-host copies. Retain the current revision. A checksum detects a corrupted copy. Restore only from a trusted source.
+
+Ticket database backups, restores and transfers do not copy or reset subscriptions. Coordinate cancellation and final billing separately when moving to self-hosting.
+
+### Recover a lost account file
+
+1. Pause the billing schedule and writers. Leave the site running. Check the company and project, current revision, independent receipts and relay log. Preserve any damaged file privately before moving it out of the API mount.
+2. For a missing `hosting/account.json`, run `npm run company -- billing-restore harbor`. Only the selected, intact snapshot bound to that company and project can be published. The command refuses to overwrite any existing file or symlink. It creates no invoices, sends no mail and never changes site routing.
+3. Compare `account harbor` with independent records, including invoice IDs, amounts, settlements, scheduled changes and relay acceptance times. Refresh **Hosting** and verify normal venue access. Resume the scheduler after reconciliation.
+4. If the pointer or snapshot is lost, damaged or inconsistent, recover the trusted matching operator files and receipt reservations before retrying. An old backup may omit newer receipts or deliveries. Keep billing paused until those records agree. Do not start a replacement plan or manually edit the pointer to select an earlier revision.
 
 ## Local checks
 
-After `npm run build`, `npm test` checks UTC boundaries, retries, isolated balances, role restrictions, quota races and ticket continuity. `npm run test:e2e` checks the organizer interface with simulated hosting data. The Docker checks `npm run test:company` and `npm run test:setup` exercise real local stacks, upgrades, simulated callbacks, invoice settlement, backups and migration. None requires a live billing account.
+With Node.js 22+ and OpenSSL, run from the checkout after `npm ci`.
+
+```sh
+npm run build
+npm run trial:billing
+```
+
+The trial uses temporary operator state, synthetic receipts, a loopback HTTPS relay and an in-memory PGlite venue. It catches up two missed months, drops the first acknowledgement, checks three unique notices across four requests, rejects a short payment and receipt reuse, matches two receipts, voids one invoice and cancels renewal. It removes the company account file and local snapshot during gate entry, restores from a separate temporary backup directory and verifies that a replay cannot admit the ticket twice. Both directories are on one machine. Success reports `local-https` and counts. It contacts no outside inbox, installs no timer and collects no money.
+
+`npm test` covers failed deliveries, concurrent settlement, cancellation, receipt isolation and damaged backups. `npm run test:company` and `npm run test:setup` exercise disposable Docker stacks, including loss and restore through the shared website. `npm run test:e2e` checks the organizer interface with simulated hosting data.

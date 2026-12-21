@@ -8,7 +8,7 @@ This workflow uses production-mode authentication and persistent data. It defaul
 
 For guided free-event onboarding, start with the [managed hosting guide](MANAGED_HOSTING.md). Use `onboard` for a new team with a mail relay, `status` for setup progress and `usage` to [estimate hosting costs](MANAGED_HOSTING.md#estimate-isolated-hosting-costs). The lower-level `provision` workflow below also supports custom provider settings.
 
-Use `npm run company -- accounts` for an overview of [optional subscriptions](SUBSCRIPTIONS.md) and per-currency balances. The command runs on the operator host. Each managed API can read its own hosting directory. Back up that directory with the private instance state. The database backups below cover ticketing data separately.
+Use `npm run company -- accounts` for an overview of [optional subscriptions](SUBSCRIPTIONS.md) and per-currency balances. The command runs on the operator host. Each managed API can read its own hosting directory. Keep the [private billing snapshots and receipt bindings](SUBSCRIPTIONS.md#back-up-the-operator-records) with the instance backups. The database backups below cover ticketing data separately. Use `billing-restore ID` to recover a missing hosting account file without switching databases or closing the site.
 
 ## Rehearse locally
 

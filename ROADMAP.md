@@ -65,8 +65,9 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.1 · Operator billing** · Offer [opt-in monthly plans](docs/SUBSCRIPTIONS.md) on managed stacks. List accounts, issue missing months once, schedule changes or cancellation, and manually settle or void invoices outside ticket payments.
 - [x] **P4.2 · Organizer visibility** · Show plans, event usage and exportable invoices in [Hosting](docs/ORGANIZER.md#review-hosting-invoices) for organizers and finance staff. Keep self-hosting independent.
 - [x] **P4.3 · Service continuity** · Limit only new event creation. Rehearse simultaneous requests, an overdue account, gate and sync activity, ticket callbacks, data access, recovery and the upgrade of an existing stack locally.
-- [ ] **Next · P4.4 · Billing operations rehearsal** · Rehearse scheduled renewals, invoice delivery, independent receipt matching and recovery of a lost billing file from an operator backup. Verify that an operator can reconcile missed billing runs and a cancellation without interrupting a live event.
-- [ ] **P4.5 · Optional automatic collection** · Before accepting automated payments, verify a separate provider sandbox, duplicate and delayed callbacks, payment recovery and cancellation. Keep manual billing available and avoid access to organizer ticket funds.
+- [x] **P4.4 · Billing operations rehearsal** · Add [opt-in scheduling and delivery](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), independent receipt matching and private snapshots. The [local rehearsal](docs/SUBSCRIPTIONS.md#local-checks) verifies two missed renewals, a lost relay reply, cancellation and a missing billing file during admission, including duplicate rejection after recovery.
+- [ ] **P4.4 · Deployment check** · Before enabling a real company, confirm a timer run on the operator host, receipt in an approved test inbox, relay deduplication and restoration of a separate protected backup.
+- [ ] **Next · P4.5 · Optional automatic collection** · Before accepting automated payments, verify a separate provider sandbox, duplicate and delayed callbacks, payment recovery and cancellation. Keep manual billing available and avoid access to organizer ticket funds.
 
 ## Available in v0.6.0
 

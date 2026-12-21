@@ -29,6 +29,7 @@ const usage = [
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
   "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
   "Plans: subscribe ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS | change-plan ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS",
+  "Schedule: billing-run | deliver ID | reconcile ID INVOICE_UUID | billing-backup ID | billing-restore ID",
   "Invoices: settle ID INVOICE_UUID | void-invoice ID INVOICE_UUID (see docs/SUBSCRIPTIONS.md)",
   moveHelp,
   "Offline copy: stage-managed ID | stage-self-host ID",
@@ -198,11 +199,26 @@ function find(registry, id) {
   return entry;
 }
 
+function acquire(lock) {
+  let fd;
+  try {
+    fd = openSync(lock, "wx", 0o600);
+  } catch {
+    throw new Error("Registry is locked or unwritable. Check the directory and retry.");
+  }
+  return () => {
+    closeSync(fd);
+    unlinkSync(lock);
+  };
+}
+
 export async function administer(file, args, checks = liveChecks) {
   const [command, id, host, api] = args;
   if (command === "--help" && args.length === 1) return usage;
   const counts = {
     ...billingCommands,
+    "billing-run": 1,
+    deliver: 2,
     "enable-hosting": 2,
     onboard: 4,
     status: 2,
@@ -234,15 +250,32 @@ export async function administer(file, args, checks = liveChecks) {
     return readRegistry(file).companies.map(summary).join("\n") || "No companies registered.";
   if (command === "challenge") return instructions(find(readRegistry(file), id));
 
+  const lock = file + ".lock";
+  if (command === "billing-run" || command === "deliver") {
+    const { runBilling } = await import("./billing-run.mjs");
+    // Never wait for a relay while holding the registry lock. Re-open the
+    // current account under lock before every notification and acknowledgement.
+    const locked = (company, action) => {
+      const release = acquire(lock);
+      try {
+        return action(find(readRegistry(file), company));
+      } finally {
+        release();
+      }
+    };
+    const registry = readRegistry(file);
+    const scheduled = command === "billing-run";
+    const ids = scheduled ? registry.companies.map((entry) => entry.id) : [find(registry, id).id];
+    const release = acquire(file + ".billing.lock");
+    try {
+      return await runBilling(file, ids, scheduled, locked, checks.now);
+    } finally {
+      release();
+    }
+  }
   // Serialize all writes, including the verification window. Never apply a
   // successful check to a changed or suspended route.
-  const lock = file + ".lock";
-  let fd;
-  try {
-    fd = openSync(lock, "wx", 0o600);
-  } catch {
-    throw new Error("Registry is locked or unwritable. Check the directory and retry.");
-  }
+  const release = acquire(lock);
   try {
     if (command === "init") {
       const initial = openSync(file, "wx", 0o600);
@@ -318,8 +351,7 @@ export async function administer(file, args, checks = liveChecks) {
     saveRegistry(file, registry);
     return summary(next);
   } finally {
-    closeSync(fd);
-    unlinkSync(lock);
+    release();
   }
 }
 

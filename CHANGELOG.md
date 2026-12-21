@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
+- Added [scheduled hosting invoices](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), opt-in HTTPS mail delivery, receipt matching and private billing snapshots. `npm run trial:billing` rehearses missed months, a lost relay acknowledgement, cancellation and recovery during admission.
 - Added [monthly hosting subscriptions](docs/SUBSCRIPTIONS.md), a private company overview, manual invoice settlement and a read-only **Hosting** tab with JSON export. Overdue invoices, cancellation and monthly limits pause only new event creation. Self-hosted sites remain independent.
 - Added a [timed migration rehearsal](docs/FIELD_REHEARSAL.md) with separate local and operator-led results. It measures total interruption and rollback time, then checks gate re-entry on a committed reverse transfer.
 - Added [protected migration between separate servers](docs/MIGRATION.md) for guided free-event sites in either direction. Operators can stage an encrypted copy, verify activation and return to the original server if the records still agree.
