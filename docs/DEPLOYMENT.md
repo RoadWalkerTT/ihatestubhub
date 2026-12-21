@@ -74,7 +74,7 @@ Services:
 
 ## Customer sign-in and primary checkout
 
-**Pilot scope** · Customer email sign-in, primary lottery purchases and Stripe exchange have local regression coverage. No live payment or email provider has been verified. Use test credentials until the [remaining P0 checks](../ROADMAP.md#p0-launch-checks) are complete. The Adyen and TapPay adapters also need end-to-end customer authorization and settlement testing.
+**Pilot scope** · Customer email sign-in, primary lottery purchases and Stripe exchange have local regression coverage. The [assisted organizer login](FRESH_INSTALL.md#assisted-mobile-sign-in) and [hosting subscription sandbox](HOSTING_COLLECTION.md#hosted-organizer-result) covered separate workflows. Customer email and ticket payments still need their own [P0 pilot checks](../ROADMAP.md#p0-launch-checks). Keep the pilot in test mode. Adyen and TapPay each need end-to-end customer authorization and settlement testing before use.
 
 ### Prepare an isolated pilot
 

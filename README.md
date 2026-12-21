@@ -224,14 +224,14 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-The current priority is [P0 · Trustworthy sign-in and checkout](ROADMAP.md#p0-launch-checks). Local provider rehearsals pass. A paid launch still needs [provider delivery and a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site.
+The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). The [Beta execution plan](docs/plans/BETA.md) separates local engineering, first-time user trials and optional hosting. Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 
 | Version | Focus |
 | --- | --- |
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
 | **v0.7.0 · In development** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions, offline retry recovery and conflict review |
-| **v0.8.0 · In development** | Independent company APIs and databases, delegated roles, domain verification and suspension. |
+| **v0.8.0 · In development** | Independent company APIs and databases, delegated roles, domain verification, export isolation and scanner retirement |
 | v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |
 | v1.1.0+ | Native wallets, NFC readers and Helm deployment |

@@ -1,0 +1,66 @@
+# Beta execution plan
+
+Use the [roadmap](../../ROADMAP.md#beta-delivery-plan) for status. This plan orders the work by what can run locally and what needs people, devices or external services. All releases before v1.0.0 are Beta. The first required upgrade test starts from v1.0.0 and targets its successor.
+
+## Next local work
+
+Start with the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks). Run the existing browser tests from a built checkout with Chromium installed to establish a baseline.
+
+```sh
+npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.ts
+```
+
+Extend the [two-company tests](../COMPANIES.md#regression-checks) using the [scanner retirement procedure](../VENUE_SCANNING.md#retire-scanners-before-moving-servers).
+
+1. Prepare two disposable companies with the same event slug and gate label but distinct site settings, orders, staff and device queues.
+2. **Exports.** List the data and roles allowed for each download. Compare website settings and hosting invoices with their source company. Repeat after changing roles and revoking access. Define any missing sales or attendance report separately before claiming support for it.
+3. **Offline devices.** Queue scans at both companies. Reconnect and retire one scanner. Verify its queue is reconciled, its retirement is recorded and its old assignment cannot admit another guest. Confirm the other company's queue, assignment and counts are unchanged, then reconcile that queue.
+4. Repeat with the companies reversed. Confirm the original checks and both new cases pass. Carry the same isolation and admission checks into P5.2.
+
+## Public v0.7 Beta
+
+The release owner needs an operator, venue staff, an HTTPS deployment, approved role-specific inboxes and the actual scanner devices. These checks can proceed alongside local engineering.
+
+| Exercise | Evidence to record |
+| --- | --- |
+| [Sign-in and delivery](../ORGANIZER.md#verify-email-sign-in) | Delivery time and correct role for each account. Confirm one-use codes and logout. In staging, interrupt and restore delivery and request a fresh code. |
+| [Physical readers](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | Results by phone, camera or keyboard reader, including low light, denied permission, expiry and multiple lanes. |
+| [Venue outage](../VENUE_SCANNING.md#rehearse-recovery-before-opening) | Reconcile disconnected scans after reconnect. Compare attendance with signed admissions and account for every duplicate and remaining queue. |
+
+## First-time users
+
+- **P1.4 installation.** A new operator follows the [fresh host guide](../FRESH_INSTALL.md#try-a-separate-host) through mail setup, second-network login, free publication, restart and restore. Separate hands-on time from provisioning and DNS waits. Record any assistance. The previous assisted login covers one step.
+- **P2.3 publishing.** A new organizer runs [the local trial](../ORGANIZER_TRIAL.md#run-one-local-participant-trial) on a prepared site. After P0.4, use new participants for the deployment trial with working email and a prepared payment account. Use a free event. Start when sign-in appears and stop when a signed-out visitor sees the correct listing. Report the number under 15 minutes out of all first attempts, including incomplete or mismatched attempts in the denominator. Separate assisted, independent, local and pilot results. Time gate invitations separately.
+
+## Paid ticket sales
+
+1. **Self-hosting.** Keep the free installer working without payment settings. Rehearse the [separate company configuration](../COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) without a hosting subscription. Document the handoff from a free evaluation to an isolated paid pilot. The free-site migration workflow does not cover provider-bound data.
+2. **P0.4.** Run [pilot readiness and provider checks](../DEPLOYMENT.md#provider-sandbox-checks) for customer mail and the ticketing Stripe sandbox. Match all three signed callbacks, then [replay recovery scenarios](../DEPLOYMENT.md#payment-recovery-tests) on actual test orders. Verify each additional identity or payment service before using it.
+3. **P0.5.** On the intended site [trace a purchase through admission](../DEPLOYMENT.md#purchase-through-admission) with a physical reader. Confirm one paid order, one ticket and one admission after repeated returns, webhooks and scans. Resolve any mismatch before live sales.
+
+## Load and recovery
+
+**P5.2.** Build a repeatable local test with two companies, two web replicas, the private registry, PostgreSQL, Redis and simulated providers. Start with a small control run. Increase each workload separately, then mix sales and gate activity. The numbers below are proposed experiments. Capacity and latency remain unmeasured.
+
+| Proposed workload | What to compare |
+| --- | --- |
+| 1,000 concurrent visitors | Homepage and catalog response times, errors and company routing |
+| 500 concurrent lottery entrants | Accepted entries, quotas and repeated requests |
+| 100 concurrent buyers | Inventory, completed orders and issued tickets after retries |
+| 50 simulated scanners | Accepted admissions, rejected repeats, pending scans and final attendance |
+
+Record hardware, revision, concurrency, duration, throughput, errors and p95 latency per operation. Evaluate the proposed **500 ms p95** for successful API calls separately from provider waits, intentional rejections and outages. Require zero oversales, duplicate tickets, duplicate admissions and cross-company disclosures. Repeat with a slow or unavailable [registry reader](../REPLICAS.md#check-operation-and-recovery). Check suspension and recovery before replaying queued operations.
+
+**P5.3.** Rebuild on a clean replacement host using protected copies of the registry, private company settings, databases and [billing records](../SUBSCRIPTIONS.md#storage-and-recovery). Compare the last known writes with recovered data. Report downtime and any lost writes. Verify routes, suspended companies, ticket ownership, billing and scanner reconciliation before reopening.
+
+## Optional managed hosting
+
+- **P3.5.** Use [two independent servers and physical scanners](../FIELD_REHEARSAL.md). Record the interruption, rollback, signed admission and device retirement results. Keep provider-bound moves out of the free-event exercise.
+- **P4.4.** Run the [operator timer](../SUBSCRIPTIONS.md#schedule-the-operator-command), confirm one invoice in an approved inbox, retry delivery and restore a separate protected snapshot. Reconcile the invoice and receipt before restarting the timer. [Automatic collection](../HOSTING_COLLECTION.md#verification-boundaries) remains sandbox-only.
+- **Hosting costs.** Compare P5.2 resource use during idle, sale and entry periods with [actual per-company costs](../MANAGED_HOSTING.md#estimate-isolated-hosting-costs) before considering shared storage.
+
+## Cloud deployments
+
+For P5.4, keep a separate result for Cloud Run, ECS on Fargate and Azure Container Apps. Start with the [local checks and infrastructure requirements](../MULTICLOUD.md#local-verification). On each authorized deployment, verify image startup, private routing across hosts, registry availability, DNS, certificate renewal and recovery. Record the outcome and cleanup for each provider. A single Compute Engine installation cannot establish any of these managed-service results.
+
+Keep raw records private. Publish only the revision, environment, timings, aggregate counts, assistance, failures and cleanup status. Omit personal details, credentials, identifiers and ticket data.
