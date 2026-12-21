@@ -47,6 +47,12 @@ Each delegated address holds one role per company. An existing customer, adminis
 
 To change a role, open **Team access → Edit access**, select the new role or **Remove access**, then **Confirm change**. Changes invalidate sessions, pending codes and registered passkeys for that member. Removed members stay listed for reactivation. Select **Refresh** if another administrator edited the same record. The company audit log records the administrator and member IDs, previous and new roles, and revision. Removing a supervisor leaves existing gate assignments in place. Revoke those separately if needed.
 
+## Review hosting invoices
+
+On a [subscribed managed site](SUBSCRIPTIONS.md), organizers and finance staff can open **Hosting**. It shows the monthly price, events created this UTC month, upcoming plan or cancellation, and invoice amounts, deadlines and status. Choose **Export JSON** to save a private copy. Use **Refresh** after the hosting operator records a payment. For a correction, give the operator the invoice ID through your usual private channel.
+
+Overdue invoices, effective cancellation or a full allowance pause new event creation. Existing tickets, scanning, sync and payment callbacks continue. Use **Finance** for ticket revenue. Self-hosted sites have no hosting plan or subscription limit.
+
 ## Review payment activity
 
 Before selling paid tickets, [rehearse one purchase through admission](DEPLOYMENT.md#purchase-through-admission). Use an actual test order for the Finance check. The automated provider probes create no customer orders.

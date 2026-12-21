@@ -9,9 +9,10 @@ import { SiteEditor } from "./SiteEditor";
 import { Team } from "./Team";
 import { CompanyAccess } from "./CompanyAccess";
 import { Finance, EventWorkspace } from "./CompanyEvents";
+import { Hosting, useHosting } from "./Hosting";
 import "./operations.css";
 
-type Tab = "setup" | "site" | "team" | "access" | "finance" | "events";
+type Tab = "setup" | "site" | "team" | "access" | "finance" | "events" | "hosting";
 type Mode = "organizer" | "staff";
 
 export function Portal({
@@ -39,12 +40,14 @@ export function Portal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const role = identity?.role;
+  const hosting = useHosting(organizer && can(role, "finance") ? identity?.id : undefined);
   const tabs: { key: Tab; label: string }[] = [];
   if (can(role, "publish")) tabs.push({ key: "setup", label: t.getStarted });
   if (can(role, "draft")) tabs.push({ key: "site", label: t.editor });
   if (can(role, "gates")) tabs.push({ key: "team", label: t.team });
   if (role === "EVENT_MANAGER") tabs.push({ key: "events", label: t.eventList });
   if (can(role, "finance")) tabs.push({ key: "finance", label: t.FINANCE });
+  if (hosting.visible) tabs.push({ key: "hosting", label: t.hosting });
   if (can(role, "access")) tabs.push({ key: "access", label: t.teamAccess });
   const active = tabs.find((item) => item.key === (tab ?? "site"))?.key ?? tabs[0]?.key;
   const access = organizer ? !!active : role === "GATE_STAFF";
@@ -286,6 +289,7 @@ export function Portal({
               <Team admin={organizer} identity={identity} config={config} />
             )}
             {organizer && active === "access" && <CompanyAccess />}
+            {organizer && active === "hosting" && <Hosting {...hosting} />}
             {organizer && active === "finance" && <Finance canRecheck={can(role, "recheck")} />}
             {organizer && active === "events" && <EventWorkspace initialCurrency={config.site.currency} />}
           </>

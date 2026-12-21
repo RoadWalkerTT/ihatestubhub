@@ -1110,7 +1110,70 @@
     font-size: 12px;
     min-height: 36px;
   }
-  .work-bar nav:has(button:nth-child(5)) button:nth-child(n + 4) {
+  .work-bar nav:has(button:nth-child(5):last-child) button:nth-child(n + 4) {
     grid-column: span 3;
+  }
+}
+
+.hosting {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.hosting-overview,
+.hosting li {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.hosting-overview strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 21px;
+  letter-spacing: -0.035em;
+}
+.hosting progress {
+  height: 10px;
+  width: 90%;
+  accent-color: var(--sea);
+}
+.hosting ul {
+  padding: 0;
+  margin: 0;
+}
+.hosting li {
+  border-top: 1px solid var(--edge);
+  padding: 16px 0;
+  align-items: center;
+  grid-template-columns: 1.3fr 1fr auto;
+}
+.hosting li:last-child {
+  padding-bottom: 0;
+}
+.hosting li small {
+  display: block;
+  margin-top: 4px;
+}
+.hosting-state {
+  background: #e5f5ef;
+  color: var(--sea);
+  padding: 5px 11px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 650;
+  justify-self: start;
+}
+.hosting-state:is([data-status="past_due"], [data-status="open"]) {
+  background: #fff1ce;
+  color: #7b4305;
+}
+.hosting-state:is([data-status="canceled"], [data-status="void"]) {
+  color: #526563;
+  background: #edf2f2;
+}
+@media (max-width: 650px) {
+  .hosting-overview,
+  .hosting li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
 }

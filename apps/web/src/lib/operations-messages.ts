@@ -278,6 +278,46 @@ const translations = {
     "イベント管理者"
   ],
   GATE_SUPERVISOR: ["Gate supervisor", "驗票主管", "Supervision des entrées", "Einlassleitung", "入場責任者"],
+  hosting: ["Hosting", "代管", "Hébergement", "Hosting", "ホスティング"],
+  hostingPlan: ["Monthly plan", "月費方案", "Forfait mensuel", "Monatstarif", "月額プラン"],
+  hostingUsage: ["Events created", "已建立活動", "Événements créés", "Erstellte Veranstaltungen", "作成したイベント"],
+  hostingNext: ["Next month", "下個月", "Mois prochain", "Nächster Monat", "翌月"],
+  hostingEnds: ["No renewal", "不再續訂", "Sans renouvellement", "Keine Verlängerung", "更新なし"],
+  hostingCanceled: ["Canceled", "已取消", "Résilié", "Gekündigt", "解約済み"],
+  hostingPastDue: ["Past due", "逾期", "En retard", "Überfällig", "支払期限超過"],
+  hostingInvoices: ["Hosting invoices", "代管帳單", "Factures d’hébergement", "Hosting-Rechnungen", "ホスティング請求書"],
+  hostingDue: ["Due", "到期日", "Échéance", "Fällig", "支払期限"],
+  hostingPaid: ["Paid", "已付款", "Payée", "Bezahlt", "支払済み"],
+  hostingVoid: ["Void", "已作廢", "Annulée", "Storniert", "無効"],
+  hostingOpen: ["Unpaid", "未付款", "À payer", "Unbezahlt", "未払い"],
+  hostingHelp: [
+    "Hosting is billed separately from ticket sales. Existing tickets, scanning and exports stay available.",
+    "代管費與票款分開計費。現有票券、驗票及匯出功能仍可使用。",
+    "L’hébergement est facturé séparément des ventes de billets. Les billets existants, le contrôle et les exports restent disponibles.",
+    "Das Hosting wird getrennt vom Ticketverkauf abgerechnet. Bestehende Tickets, Einlass und Exporte bleiben verfügbar.",
+    "ホスティング料金はチケット売上とは別に請求されます。既存のチケット、スキャン、エクスポートは引き続き利用できます。"
+  ],
+  hostingBlocked: [
+    "New events are paused. Contact your hosting operator about your plan or outstanding invoices.",
+    "暫時無法建立活動。請聯絡代管業者確認方案或未付帳單。",
+    "La création d’événements est suspendue. Contactez votre hébergeur au sujet du forfait ou des factures impayées.",
+    "Neue Veranstaltungen sind gesperrt. Wenden Sie sich wegen Ihres Tarifs oder offener Rechnungen an den Hosting-Anbieter.",
+    "新規イベントの作成は停止中です。プランや未払いの請求について運営者にお問い合わせください。"
+  ],
+  hostingLimit: [
+    "Monthly event limit reached. Try again next month (UTC) or contact your hosting operator.",
+    "已達每月活動上限。請於下個月（UTC）重試或聯絡代管業者。",
+    "Limite mensuelle atteinte. Réessayez le mois prochain (UTC) ou contactez votre hébergeur.",
+    "Monatslimit erreicht. Versuchen Sie es nächsten Monat (UTC) erneut oder kontaktieren Sie den Hosting-Anbieter.",
+    "今月のイベント上限に達しました。来月（UTC）に再試行するか、運営者にお問い合わせください。"
+  ],
+  hostingUnavailable: [
+    "Hosting details are unavailable. Try again or contact your hosting operator.",
+    "無法載入代管資料。請重試或聯絡代管業者。",
+    "Détails de l’hébergement indisponibles. Réessayez ou contactez votre hébergeur.",
+    "Hosting-Daten sind nicht verfügbar. Versuchen Sie es erneut oder kontaktieren Sie den Hosting-Anbieter.",
+    "ホスティング情報を取得できません。再試行するか運営者にお問い合わせください。"
+  ],
   FINANCE: ["Finance", "財務", "Finances", "Finanzen", "経理"],
   INACTIVE: ["Access removed", "已移除權限", "Accès retiré", "Zugriff entzogen", "アクセス停止"],
   draftHelp: [

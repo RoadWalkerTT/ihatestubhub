@@ -8,7 +8,8 @@ import {
   validatePolicyForJurisdiction,
   type PolicyConfig
 } from "@ihatestubhub/core";
-import type { AppDb } from "../db/client.js";
+import { databaseCompany, type AppDb } from "../db/client.js";
+import { checkEventAllowance, type HostingSource } from "../hosting.js";
 import {
   events,
   identities,
@@ -44,7 +45,8 @@ export class TicketingService {
   constructor(
     private readonly db: AppDb,
     private readonly paymentAdapter: PaymentAdapter,
-    private readonly identityAdapter: IdentityVerificationAdapter
+    private readonly identityAdapter: IdentityVerificationAdapter,
+    private readonly hosting?: HostingSource
   ) {}
 
   async registerIdentity(
@@ -107,61 +109,67 @@ export class TicketingService {
     const commitmentHash = createLotteryCommitment(secretSeedHex);
     const eventId = uid("evt");
 
-    const [createdEvent] = await this.db
-      .insert(events)
-      .values({
-        id: eventId,
-        slug: input.slug,
-        name: input.name,
-        venueName: input.venueName,
-        city: input.city,
-        startsAt: input.startsAt,
-        currency: input.currency ?? "USD",
-        policyConfig: policy,
-        ed25519PublicKeyHex: keys.publicKeyHex,
-        ed25519PrivateKeyHex: keys.privateKeyHex,
-        lotteryCommitmentHash: commitmentHash,
-        lotterySecretSeedHex: secretSeedHex,
-        lotteryStatus: "OPEN",
-        externalIssuerWebhookUrl: input.externalIssuerWebhookUrl ?? null
-      })
-      .returning();
-
-    const createdTiers = [];
-    for (const tier of input.tiers) {
-      const [row] = await this.db
-        .insert(ticketTiers)
+    return this.db.transaction(async (tx) => {
+      const createdAt = this.hosting
+        ? await checkEventAllowance(tx, this.hosting, databaseCompany(this.db))
+        : undefined;
+      const [createdEvent] = await tx
+        .insert(events)
         .values({
-          id: uid("tier"),
-          eventId,
-          name: tier.name,
-          faceValueCents: tier.faceValueCents,
-          totalCapacity: tier.totalCapacity,
-          allocatedCount: 0
+          id: eventId,
+          createdAt,
+          slug: input.slug,
+          name: input.name,
+          venueName: input.venueName,
+          city: input.city,
+          startsAt: input.startsAt,
+          currency: input.currency ?? "USD",
+          policyConfig: policy,
+          ed25519PublicKeyHex: keys.publicKeyHex,
+          ed25519PrivateKeyHex: keys.privateKeyHex,
+          lotteryCommitmentHash: commitmentHash,
+          lotterySecretSeedHex: secretSeedHex,
+          lotteryStatus: "OPEN",
+          externalIssuerWebhookUrl: input.externalIssuerWebhookUrl ?? null
         })
         .returning();
-      createdTiers.push(row!);
-    }
 
-    await this.db.insert(ticketAuditEvents).values({
-      id: uid("aud"),
-      eventId,
-      ticketId: null,
-      actorIdentityId: input.actorIdentityId ?? null,
-      action: "EVENT_CREATED",
-      metadata: {
-        jurisdictionCode: policy.jurisdictionCode,
-        transferMode: policy.transferMode,
-        feeAbsorptionPolicy: policy.feeAbsorptionPolicy,
-        lotteryCommitmentHash: commitmentHash
+      const createdTiers = [];
+      for (const tier of input.tiers) {
+        const [row] = await tx
+          .insert(ticketTiers)
+          .values({
+            id: uid("tier"),
+            eventId,
+            name: tier.name,
+            faceValueCents: tier.faceValueCents,
+            totalCapacity: tier.totalCapacity,
+            allocatedCount: 0
+          })
+          .returning();
+        createdTiers.push(row!);
       }
-    });
 
-    return {
-      event: this.sanitizeEvent(createdEvent!),
-      tiers: createdTiers,
-      complianceWarnings: compliance.warnings
-    };
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        eventId,
+        ticketId: null,
+        actorIdentityId: input.actorIdentityId ?? null,
+        action: "EVENT_CREATED",
+        metadata: {
+          jurisdictionCode: policy.jurisdictionCode,
+          transferMode: policy.transferMode,
+          feeAbsorptionPolicy: policy.feeAbsorptionPolicy,
+          lotteryCommitmentHash: commitmentHash
+        }
+      });
+
+      return {
+        event: this.sanitizeEvent(createdEvent!),
+        tiers: createdTiers,
+        complianceWarnings: compliance.warnings
+      };
+    });
   }
 
   async listEvents() {

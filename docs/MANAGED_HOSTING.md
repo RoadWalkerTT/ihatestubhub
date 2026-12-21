@@ -2,7 +2,7 @@
 
 A small team can keep [running its own site](SELF_HOSTING.md) or ask an operator to manage it. Both choices use the same organizer studio and ticketing code. This preview gives an operator on one Docker host a shared website, a private route registry and an isolated API, PostgreSQL database and Redis instance for each organization. The organizer uses a browser. No subscription or hosted account is needed for self-hosting.
 
-The guided path starts with free events and email sign-in. It uses operator commands for onboarding and site management. It does not expose a public provisioning API, provision cloud resources or handle hosting invoices.
+The guided path starts with free events and email sign-in. It uses operator commands for onboarding and site management. Operators can optionally [issue monthly hosting invoices](SUBSCRIPTIONS.md), set event allowances and record receipts through the private CLI. There is no public provisioning API or automatic cloud allocation.
 
 ## Rehearse locally
 

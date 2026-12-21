@@ -1,0 +1,10 @@
+# Managed stacks only. Atomic invoice updates are visible without restarting the API.
+services:
+  api:
+    environment:
+      HOSTING_PROJECT: ${HOSTING_PROJECT:?Missing hosting project}
+    volumes:
+      - type: bind
+        source: ${HOSTING_DIRECTORY:?Missing company hosting directory}
+        target: /run/fairfirst-hosting
+        read_only: true

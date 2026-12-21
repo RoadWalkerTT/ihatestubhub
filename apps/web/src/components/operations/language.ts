@@ -21,6 +21,9 @@ export function displayError(t: OperationsText, e: unknown, fallback = t.failed)
   if (/code delivery|Identity not found|identity is suspended/i.test(msg)) return t.deliveryFailed;
   if (/Rate limit/.test(msg)) return t.slowDown;
   if (/session token|Authentication required/.test(msg)) return t.sessionExpired;
+  if (msg === "Hosting account unavailable.") return t.hostingUnavailable;
+  if (msg === "Hosting plan requires attention.") return t.hostingBlocked;
+  if (msg === "Monthly hosting event limit reached.") return t.hostingLimit;
   if (msg.startsWith("Member changed")) return t.memberConflict;
   if (msg.startsWith("Another organizer")) return t.conflict;
   if (msg.startsWith("This staff member already")) return t.duplicate;

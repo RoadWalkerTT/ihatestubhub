@@ -287,6 +287,10 @@ try {
     return header.split(";")[0];
   }
   const cookie = await signIn();
+  assert.deepEqual(
+    JSON.parse((await site(port, "/api-proxy/api/organizer/hosting", undefined, cookie)).body),
+    { hosting: null }
+  );
   const created = await site(
     port,
     "/api-proxy/api/events",
@@ -589,6 +593,29 @@ try {
     (await site(webPort, "/api-proxy/api/organizer/site", undefined, managedCookie)).body
   );
   assert.equal(siteState.published.site.title, "After snapshot");
+  const readHosting = async () =>
+    JSON.parse((await site(webPort, "/api-proxy/api/organizer/hosting", undefined, managedCookie)).body).hosting;
+  assert.equal(await readHosting(), null);
+  const account = JSON.parse(company(["subscribe", "harbor", "community", "EUR", "3500", "2", "0"]));
+  assert.equal(account.status, "past_due");
+  const billing = await readHosting();
+  assert.equal(billing.status, "past_due");
+  assert.equal(billing.eventsUsed, 1);
+  assert.equal(billing.invoices[0].id, account.invoices[0].id);
+  const blocked = await post(
+    "/events",
+    {
+      slug: "new-show",
+      name: "Test show",
+      city: "Test City",
+      venueName: "Hall",
+      startsAt: new Date(Date.now() + 3600000).toISOString(),
+      policyConfig: {},
+      tiers: [{ name: "General", faceValueCents: 0, totalCapacity: 10 }]
+    },
+    managedCookie
+  );
+  assert.equal(blocked.status, 409);
   const share = await post(
     "/organizer/staff",
     { email: "crew@example.invalid", eventId: event.id, gateId: "EAST" },
@@ -597,6 +624,9 @@ try {
   assert.equal(share.status, 201);
   const snapshot = company(["backup", "harbor"]).trim();
   const restoredHosted = company(["restore", "harbor", snapshot]).trim();
+  company(["settle", "harbor", account.invoices[0].id]);
+  assert.equal((await readHosting()).status, "active");
+  console.log("Hosting limits, ticket backup while overdue and invoice settlement verified through the managed site.");
   assert.ok(readPrivate(hostedFile).identityPeppers[restoredHosted] === state.credentials.IDENTITY_PEPPER);
   assert.ok(
     !readFileSync(join(hostedDir, snapshot + ".dump.json"), "utf8").includes(

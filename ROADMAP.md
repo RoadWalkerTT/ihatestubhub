@@ -10,7 +10,7 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 | **P1 · In progress** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
 | **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
 | **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
-| **P4** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
+| **P4 · In progress** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
 | **P5** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
 
 ### P0 launch checks
@@ -56,9 +56,17 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P3.3 · Same-host rehearsal** · [Stage free-event sites in both directions](docs/MANAGED_HOSTING.md#move-a-free-event-site) while retaining the original databases. Check branding, tickets, signed admissions, gate assignments and fresh sign-in.
 - [x] **P3.4 · Separate-server workflow** · [Rehearse encrypted migration and verified rollback](docs/MIGRATION.md) between isolated local installations. [Retire offline scanners](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers) and block transfer while reported devices or accepted assignments remain open.
 - [x] **P3.5 · Local preparation** · Time a clean rollback separately from fault tests. Check private activation, old session rejection, ticket and signed admission preservation, fresh sign-in and scanner access after a reverse move.
-- [ ] **Next · P3.5 · Field verification** · Run the [timed two-server trial](docs/FIELD_REHEARSAL.md) with independent machines, verified transport, HTTPS routing and two physical scanners. Confirm one admission per ticket and record the interruption and rollback durations before moving a live team.
+- [ ] **P3.5 · Field verification** · Run the [timed two-server trial](docs/FIELD_REHEARSAL.md) with independent machines, verified transport, HTTPS routing and two physical scanners. Confirm one admission per ticket and record the interruption and rollback durations before moving a live team.
 - [ ] Keep paid and provider-bound sites separate until callbacks, unsettled transactions and account ownership can be reconciled.
 - [ ] Compare representative sales and scanning loads against actual per-company hosting and support costs before deciding whether to pool any resources. Keep the isolated option.
+
+### P4 · Subscriptions and platform administration
+
+- [x] **P4.1 · Operator billing** · Offer [opt-in monthly plans](docs/SUBSCRIPTIONS.md) on managed stacks. List accounts, issue missing months once, schedule changes or cancellation, and manually settle or void invoices outside ticket payments.
+- [x] **P4.2 · Organizer visibility** · Show plans, event usage and exportable invoices in [Hosting](docs/ORGANIZER.md#review-hosting-invoices) for organizers and finance staff. Keep self-hosting independent.
+- [x] **P4.3 · Service continuity** · Limit only new event creation. Rehearse simultaneous requests, an overdue account, gate and sync activity, ticket callbacks, data access, recovery and the upgrade of an existing stack locally.
+- [ ] **Next · P4.4 · Billing operations rehearsal** · Rehearse scheduled renewals, invoice delivery, independent receipt matching and recovery of a lost billing file from an operator backup. Verify that an operator can reconcile missed billing runs and a cancellation without interrupting a live event.
+- [ ] **P4.5 · Optional automatic collection** · Before accepting automated payments, verify a separate provider sandbox, duplicate and delayed callbacks, payment recovery and cancellation. Keep manual billing available and avoid access to organizer ticket funds.
 
 ## Available in v0.6.0
 

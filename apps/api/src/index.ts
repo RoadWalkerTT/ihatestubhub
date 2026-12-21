@@ -84,6 +84,7 @@ async function main() {
 
   const { app, services } = createApp({
     db: dbHandle.db,
+    hosting: process.env.HOSTING_PROJECT ? { project: process.env.HOSTING_PROJECT } : undefined,
     pilot: pilot
       ? new ProviderPilot(
           process.env.WEB_ORIGIN!,

@@ -1,6 +1,6 @@
 import jsQR from "jsqr";
 import QRCode from "qrcode";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCALES, type LocaleKey } from "../apps/web/src/lib/i18n";
@@ -65,6 +65,53 @@ async function signIn(page: Page, mode: "organizer" | "staff", email: string, lo
   await page.getByRole("button", { name: t.signIn, exact: true }).click();
 }
 
+test("hosting invoices stay separate from ticket totals and refresh after manual settlement", async ({ page }) => {
+  const t = messagesFor("en");
+  const plan = { code: "community", currency: "EUR", amountMinor: 3500, monthlyEvents: 6, termsDays: 7 };
+  const invoice = {
+    ...plan, id: crypto.randomUUID(), period: "2028-04", issuedAt: Date.UTC(2028, 3, 1),
+    dueAt: Date.UTC(2028, 3, 8), status: "past_due"
+  };
+  const hosting = {
+    period: invoice.period, next: "2028-05", plan, renewal: null, eventsUsed: 3,
+    invoices: [invoice], status: "past_due"
+  };
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.route("**/api/organizer/hosting", route => route.fulfill({ json: { hosting } }));
+  await signIn(page, "organizer", admin);
+  await page.getByRole("button", { name: t.hosting, exact: true }).click();
+  await expect(page).toHaveTitle(t.studio);
+  const panel = page.locator("main.hosting");
+  await expect(panel.getByRole("heading", { name: t.hostingInvoices })).toBeVisible();
+  await expect(panel.getByText(t.hostingBlocked)).toBeVisible();
+  await expect(panel.getByText(invoice.id)).toBeVisible();
+  await expect(panel.getByText("3 / 6")).toBeVisible();
+  await expect(panel.getByText(t.hostingEnds)).toBeVisible();
+  const download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: t.exportAction }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("hosting-2028-04.json");
+  expect(JSON.parse(await readFile(await saved.path(), "utf8"))).toEqual(hosting);
+  for (const width of [1366, 375]) {
+    await page.setViewportSize({ width, height: 880 });
+    await expect(panel.getByText(invoice.id)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  hosting.status = "active";
+  invoice.status = "paid";
+  await panel.getByRole("button", { name: t.refresh }).click();
+  await expect(panel.getByText(t.hostingPaid, { exact: true })).toBeVisible();
+  await expect(panel.getByText(t.hostingBlocked)).toHaveCount(0);
+  await page.getByRole("button", { name: t.FINANCE, exact: true }).click();
+  await expect(page.getByRole("heading", { name: t.eventTotals })).toBeVisible();
+  await expect(page.getByText(invoice.id)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("guided setup previews privately, publishes a free event and invites its gate team", async ({
   page
 }) => {
@@ -74,6 +121,7 @@ test("guided setup previews privately, publishes a free event and invites its ga
   page.on("pageerror", (error) => errors.push(error.message));
   await signIn(page, "organizer", admin);
   await button(t.getStarted).click();
+  await expect(button(t.hosting)).toHaveCount(0);
   await expect(page).toHaveTitle(t.studio);
   await expect(page).toHaveURL(/\/organizer$/);
   await expect(page.getByRole("heading", { name: t.chooseTemplate })).toBeVisible();
@@ -97,6 +145,7 @@ test("guided setup previews privately, publishes a free event and invites its ga
   expect((await (await page.request.get(api + "/site")).json()).published).toBeNull();
   await page.reload();
   await button(t.getStarted).click();
+  await expect(button(t.hosting)).toHaveCount(0);
   await expect(page.getByLabel(t.siteName)).toHaveValue("River Hall");
   await button(t.publish).click();
   await button(t.confirmPublish).click();

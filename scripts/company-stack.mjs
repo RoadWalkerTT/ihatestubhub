@@ -5,6 +5,8 @@ import {
   closeSync,
   createReadStream,
   existsSync,
+  fchmodSync,
+  chmodSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -46,18 +48,23 @@ function inside(parent, child) {
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
 }
 
-export function directoryFor(registry, id, create = true) {
+export function stateRoot(registry) {
   const raw = process.env.COMPANY_STATE_DIR;
   if (!raw || !isAbsolute(raw)) throw new Error("Set COMPANY_STATE_DIR to a private absolute directory.");
-  if (!companyId(id)) throw new Error("Invalid company ID.");
   const dir = realpathSync(raw);
   if (
     inside(realpathSync(root), dir) ||
     inside(realpathSync(dirname(registry)), dir) ||
+    !statSync(dir).isDirectory() ||
     statSync(dir).mode & 0o077
   )
     throw new Error("Use a private 0700 state directory outside the checkout and registry mount.");
-  const location = join(dir, id);
+  return dir;
+}
+
+export function directoryFor(registry, id, create = true) {
+  if (!companyId(id)) throw new Error("Invalid company ID.");
+  const location = join(stateRoot(registry), id);
   if (create) mkdirSync(location, { mode: 0o700, recursive: true });
   if (
     realpathSync(location) !== location ||
@@ -68,17 +75,38 @@ export function directoryFor(registry, id, create = true) {
   return location;
 }
 
-function writePrivate(path, value) {
+function writePrivate(path, value, mode = 0o600) {
   const temp = path + "." + handle();
   const fd = openSync(temp, "wx", 0o600);
   try {
     writeFileSync(fd, JSON.stringify(value, null, 2) + "\n");
+    fchmodSync(fd, mode);
     fsyncSync(fd);
     renameSync(temp, path);
   } finally {
     closeSync(fd);
     if (existsSync(temp)) unlinkSync(temp);
   }
+}
+
+// Only this subdirectory is visible to the company's unprivileged API process.
+// Its parent stays 0700. Never put settings or payment details in this mount.
+export function hostingDirectory(dir, initial) {
+  const folder = join(dir, "hosting");
+  if (!existsSync(folder) && initial) {
+    mkdirSync(folder, { mode: 0o755 });
+    chmodSync(folder, 0o755);
+    // A lost account must stay unavailable on restart. Only initialize a fresh stack or explicit upgrade.
+    if (!initial.hostingVersion)
+      writeHosting(folder, { version: 1, company: initial.id, project: initial.project, changes: [], invoices: [] });
+  }
+  const stat = lstatSync(folder);
+  if (!stat.isDirectory() || (stat.mode & 0o022)) throw new Error("Invalid hosting directory.");
+  return folder;
+}
+
+export function writeHosting(folder, account) {
+  writePrivate(join(folder, "account.json"), account, 0o644);
 }
 
 export function readPrivate(path) {
@@ -135,6 +163,7 @@ export function openState(dir, entry, create) {
             !state.databases.includes(db) || typeof pepper !== "string" || !/^[a-f0-9]{64}$/.test(pepper)
         ))) ||
     !state.databases.includes(state.current) ||
+    (state.hostingVersion !== undefined && state.hostingVersion !== 1) ||
     typeof state.initialized !== "boolean" ||
     Object.keys(state.credentials ?? {}).length !== secretFields.length ||
     !secretFields.every((key) => /^[a-f0-9]{64}$/.test(state.credentials?.[key]))
@@ -244,6 +273,10 @@ export function dockerFor(state, dir) {
     }
     web.SELF_HOST_PORT = state.selfHost.port;
     web.SELF_HOST_ROUTES = JSON.stringify([{ id: state.id, host: state.host, api: state.api }]);
+  } else if (state.hostingVersion === 1) {
+    overlays.push("-f", join(root, "deploy", "compose.hosting.yml"));
+    web.HOSTING_PROJECT = state.project;
+    web.HOSTING_DIRECTORY = hostingDirectory(dir, state);
   }
   const ca = join(dir, "relay-ca.pem");
   if (existsSync(ca)) {
@@ -535,8 +568,18 @@ export async function manageStack(registry, entry, command, argument, ready) {
     throw new Error("Migration in progress. Follow docs/MIGRATION.md before restarting or switching.");
   if (command === "databases") return databaseList(state).join("\n");
   try {
-    if (command === "provision" || command === "start") {
-      await startStack(state, dir, ready, { build: command === "provision" });
+    if (
+      command === "enable-hosting" &&
+      (entry.status === "active" || !state.initialized || state.hostingVersion)
+    )
+      throw new StackError("Upgrade only an existing pending or suspended stack without hosting support.");
+    if (command === "provision" || command === "enable-hosting" || command === "start") {
+      const build = command !== "start";
+      if (build && !state.hostingVersion) {
+        hostingDirectory(dir, state);
+        state.hostingVersion = 1;
+      }
+      await startStack(state, dir, ready, { build });
       return "Company API ready.";
     }
     const compose = dockerFor(state, dir);

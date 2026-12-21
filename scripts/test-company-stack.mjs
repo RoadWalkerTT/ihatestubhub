@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync
@@ -118,6 +119,8 @@ try {
     assert.equal(health.hostedVerification, id === "south");
     const pilot = await fetch(info(id).api + "/companies/" + id + "/api/pilot");
     if (id === "south") {
+      const subscription = JSON.parse(await run("subscribe", id, "community", "USD", "2500", "1", "0"));
+      assert.equal(subscription.status, "past_due");
       assert.deepEqual(await pilot.json(), {
         origin: "https://south.example.invalid", stripe: true, email: false
       });
@@ -162,6 +165,9 @@ try {
     );
   }
   assert.notEqual(info("north").project, info("south").project);
+  const accounts = JSON.parse(await run("bill-all"));
+  assert.deepEqual(accounts.map(row => row.status), ["unsubscribed", "past_due"]);
+  assert.ok(accounts.every(row => row.route === "active"));
   for (const id of companies)
     for (const value of Object.values(info(id).credentials))
       assert.ok(!readFileSync(registry, "utf8").includes(value));
@@ -211,8 +217,19 @@ try {
   assert.equal((await readSite("north")).published.site.title, "north changed");
   await assert.rejects(run("switch", "north", recovered), /Suspend/);
   await assert.rejects(run("stop", "north"), /Suspend/);
+  // Simulate a pre-subscription installation and upgrade its API on retained storage.
+  const legacy = info("north");
+  delete legacy.hostingVersion;
+  writeFileSync(join(state, "north", "instance.private.json"), JSON.stringify(legacy));
+  renameSync(join(state, "north", "hosting"), join(state, "north", "previous"));
+  assert.equal(JSON.parse(await run("accounts"))[0].status, "upgrade_required");
+  await assert.rejects(run("enable-hosting", "north"), /pending or suspended/);
   await run("suspend", "north");
+  await run("enable-hosting", "north");
+  const invoice = JSON.parse(await run("subscribe", "north", "test", "JPY", "500", "5", "7")).invoices[0];
+  assert.equal(JSON.parse(await run("settle", "north", invoice.id)).route, "suspended");
   await run("switch", "north", recovered);
+  assert.equal(JSON.parse(await run("account", "north")).invoices[0].status, "paid");
   assert.equal((await readSite("north")).published.site.title, "north first");
   assert.equal(
     sql(

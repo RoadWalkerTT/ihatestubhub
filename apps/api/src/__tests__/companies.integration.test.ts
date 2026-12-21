@@ -1,9 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { POLICY_PRESETS, parseSiteConfig } from "@ihatestubhub/core";
+import { POLICY_PRESETS, hostingMonth, parseSiteConfig, type HostingAccount } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
@@ -16,12 +16,54 @@ afterEach(async () => {
   await Promise.all(handles.splice(0).map((db) => db.close()));
 });
 
-async function install(id: string) {
+async function hostingFixture(company: string, cleanup: (fn: () => Promise<void>) => void) {
+  const dir = await mkdtemp(join(tmpdir(), "hosting-"));
+  cleanup(() => rm(dir, { recursive: true, force: true }));
+  const source = { file: join(dir, "account.json"), project: "fairfirst-" + "a".repeat(24) };
+  const account: HostingAccount = { version: 1, project: source.project, company, changes: [], invoices: [] };
+  const save = () => writeFile(source.file, JSON.stringify(account));
+  await save();
+  async function subscribe() {
+    const now = Date.now();
+    const period = hostingMonth(now);
+    const plan = {
+      code: "local",
+      currency: "EUR" as const,
+      monthlyEvents: 2,
+      amountMinor: 1900,
+      termsDays: 0
+    };
+    account.changes.push({ effective: period, recordedAt: now, plan });
+    account.invoices.push({
+      id: crypto.randomUUID(),
+      period,
+      plan,
+      issuedAt: now,
+      dueAt: now,
+      resolution: null
+    });
+    await save();
+  }
+  return { source, account, subscribe, save };
+}
+
+const newEvent = (slug: string) => ({
+  name: "Next show",
+  slug,
+  city: "London",
+  venueName: "Hall",
+  startsAt: new Date(Date.now() + 3600000).toISOString(),
+  policyConfig: POLICY_PRESETS.STRICT_FACE_VALUE,
+  tiers: [{ name: "General", faceValueCents: 0, totalCapacity: 10 }]
+});
+
+async function install(id: string, hosting?: { project: string; file: string }) {
   const db = await createDatabase({ companyId: id });
   handles.push(db);
   const webhookSecret = crypto.randomUUID();
   const { app, services } = createApp({
     db: db.db,
+    hosting,
     identityAdapter: new DefaultIdentityAdapter(crypto.randomUUID()),
     paymentAdapter: new MockPaymentAdapter(),
     siteDefaults: parseSiteConfig(JSON.stringify({ site: { title: id } })),
@@ -52,12 +94,94 @@ async function install(id: string) {
       body: body === undefined ? undefined : JSON.stringify(body)
     });
   const staff = await login((await provisionOperator(db.db, "gate@example.invalid", "GATE_STAFF")).id);
-  return { app, services, event, tier: tiers[0]!, fan, admin, buyer, staff, call, webhookSecret };
+  return { app, db: db.db, services, login, event, tier: tiers[0]!, fan, admin, buyer, staff, call, webhookSecret };
 }
 
 describe("company-scoped installations", () => {
-  it("keeps sessions, orders, passes, gate data, audit and webhook processing in their own company", async () => {
-    const a = await install("alpha");
+  it("scopes invoices and serializes the last available event slot across creators", async ({
+    onTestFinished
+  }) => {
+    const { source, account, subscribe, save } = await hostingFixture("alpha", onTestFinished);
+    const a = await install("alpha", source);
+    await subscribe();
+    async function delegate(role: "FINANCE" | "EVENT_MANAGER") {
+      const member = await a.call("organizer/members", a.admin, {
+        role,
+        email: role.toLowerCase() + "@example.invalid"
+      });
+      return a.login(((await member.json()) as { id: string }).id);
+    }
+    const finance = await delegate("FINANCE");
+    const manager = await delegate("EVENT_MANAGER");
+    const path = "organizer/hosting";
+    for (const token of [a.buyer, a.staff, manager]) expect((await a.call(path, token)).status).toBe(403);
+    const response = await a.call(path, finance);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const detail = await response.json();
+    expect(detail).toMatchObject({
+      hosting: { eventsUsed: 1, status: "past_due", invoices: [{ amountMinor: 1900 }] }
+    });
+    expect(JSON.stringify(detail)).not.toContain(source.project);
+    expect((await a.call(path, a.admin, { status: "paid" })).status).toBe(404);
+    expect((await a.call("events", finance, newEvent("forbidden"))).status).toBe(403);
+    account.invoices[0]!.resolution = { kind: "paid", at: Date.now() };
+    await save();
+    // A failed tier insert must not leave an event that consumes the last slot.
+    const invalid = newEvent("bad-tier");
+    invalid.tiers[0]!.totalCapacity = 2 ** 31;
+    expect((await a.call("events", manager, invalid)).status).toBe(400);
+    expect(await (await a.call(path, a.admin)).json()).toMatchObject({ hosting: { eventsUsed: 1 } });
+    const result = await Promise.all([
+      a.call("events", a.admin, newEvent("admin-show")),
+      a.call("events", manager, newEvent("manager-show"))
+    ]);
+    expect(result.map((row) => row.status).sort()).toEqual([201, 409]);
+    expect(await result.find((row) => row.status === 409)!.json()).toEqual({
+      error: "Monthly hosting event limit reached."
+    });
+    expect(await (await a.call(path, a.admin)).json()).toMatchObject({
+      hosting: { eventsUsed: 2, status: "active" }
+    });
+    // Last month's final millisecond is outside the allowance, even for a future show.
+    const start = hostingMonth(Date.now()) + "-01T00:00:00Z";
+    await a.db.execute(sql`update events set created_at = ${start}::timestamptz - interval '1 millisecond'
+      where id = ${a.event.id}`);
+    expect(await (await a.call(path, finance)).json()).toMatchObject({ hosting: { eventsUsed: 1 } });
+    expect((await a.call("events", manager, newEvent("last-slot"))).status).toBe(201);
+    const previous = new Date();
+    previous.setUTCDate(1);
+    previous.setUTCMonth(previous.getUTCMonth() - 1);
+    const before = previous.getTime();
+    account.changes[0]!.recordedAt = before;
+    account.changes[0]!.effective = hostingMonth(before);
+    account.invoices[0]!.period = hostingMonth(before);
+    account.invoices[0]!.issuedAt = before;
+    account.invoices[0]!.dueAt = before;
+    account.changes.push({ effective: hostingMonth(Date.now()), recordedAt: before, plan: null });
+    await save();
+    expect(await (await a.call(path, finance)).json()).toMatchObject({ hosting: { status: "canceled" } });
+    expect(await (await a.call("events", a.admin, newEvent("paused"))).json()).toMatchObject({
+      error: "Hosting plan requires attention."
+    });
+    expect((await a.call("organizer/finance", finance)).status).toBe(200);
+    for (const bad of [
+      { ...account, company: "beta" },
+      { ...account, project: "fairfirst-" + "b".repeat(24) },
+      null
+    ]) {
+      await writeFile(source.file, JSON.stringify(bad));
+      expect((await a.call(path, a.admin)).status).toBe(503);
+      expect((await a.call("events", manager, newEvent("blocked"))).status).toBe(503);
+      expect((await a.call("events", a.buyer)).status).toBe(200);
+      expect((await a.call("organizer/finance", a.admin)).status).toBe(200);
+    }
+  }, 15000);
+
+  it("keeps sessions, orders, passes, gate data, audit and webhook processing in their own company while overdue", async ({
+    onTestFinished
+  }) => {
+    const hosting = await hostingFixture("alpha", onTestFinished);
+    const a = await install("alpha", hosting.source);
     const b = await install("beta");
     expect((await a.app.request("/api/events")).status).toBe(404);
     expect((await a.app.request("/companies/beta/api/events")).status).toBe(404);
@@ -78,6 +202,10 @@ describe("company-scoped installations", () => {
       identityId: a.fan.id,
       quantity: 1
     });
+    await hosting.subscribe();
+    expect((await a.call("events", a.admin, newEvent("paused"))).status).toBe(409);
+    expect((await a.call("organizer/finance", a.admin)).status).toBe(200);
+    expect(await (await b.call("organizer/hosting", b.admin)).json()).toEqual({ hosting: null });
     const ticketId = order.tickets[0]!.id;
     const pass = await a.services.gate.issueLiveFairPass({
       ticketId,
@@ -103,6 +231,34 @@ describe("company-scoped installations", () => {
       rejectedCount: 1
     });
     expect((await a.call(gate + "checkin", a.admin, scan)).status).toBe(200);
+    expect(await (await a.call(gate + "sync-batch", a.admin, { scans: [scan] })).json()).toMatchObject({
+      conflictCount: 1
+    });
+    const offline = await a.services.ticketing.issuePrimaryOrder({
+      eventId: a.event.id,
+      tierId: a.tier.id,
+      identityId: a.fan.id,
+      quantity: 1
+    });
+    const offlinePass = await a.services.gate.issueLiveFairPass({
+      ticketId: offline.tickets[0]!.id,
+      ownerIdentityId: a.fan.id,
+      bypassDelayForDemo: true
+    });
+    const scans = [
+      {
+        ...scan,
+        token: offlinePass.token,
+        scannedAtUnixSec: offlinePass.payload.iat,
+        scanId: crypto.randomUUID()
+      }
+    ];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await (await a.call(gate + "sync-batch", a.admin, { scans })).json()).toMatchObject({
+        syncedCount: 1,
+        conflictCount: 0
+      });
+    }
     expect(await (await b.call(wrong + "bundle", b.admin)).json()).toMatchObject({ checkedInTicketIds: [] });
 
     const invite = await a.call("organizer/staff", a.admin, {

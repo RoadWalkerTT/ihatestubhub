@@ -2,6 +2,7 @@
 // only needs a read-only mount of its parent directory.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { billingCommands, administerBilling } from "./subscriptions.mjs";
 import { moveCommands, moveHelp } from "./move-package.mjs";
 import { loopbackOrigin, manageStack } from "./company-stack.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -26,6 +27,9 @@ const usage = [
   "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
+  "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
+  "Plans: subscribe ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS | change-plan ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS",
+  "Invoices: settle ID INVOICE_UUID | void-invoice ID INVOICE_UUID (see docs/SUBSCRIPTIONS.md)",
   moveHelp,
   "Offline copy: stage-managed ID | stage-self-host ID",
   "Manual setup: register ID HOST API | provision ID HOST PORT",
@@ -198,6 +202,8 @@ export async function administer(file, args, checks = liveChecks) {
   const [command, id, host, api] = args;
   if (command === "--help" && args.length === 1) return usage;
   const counts = {
+    ...billingCommands,
+    "enable-hosting": 2,
     onboard: 4,
     status: 2,
     usage: 2,
@@ -248,6 +254,8 @@ export async function administer(file, args, checks = liveChecks) {
       return "Initialized an empty registry.";
     }
     const registry = readRegistry(file);
+    if (Object.hasOwn(billingCommands, command))
+      return administerBilling(file, registry.companies, args, checks.now?.() ?? Date.now());
     if (command === "renew") return await renew(file, registry, checks);
     if (command === "provision" || command === "onboard") {
       const entry = { id, host, api: loopbackOrigin(api), status: "pending", challenge: nonce() };
@@ -292,7 +300,7 @@ export async function administer(file, args, checks = liveChecks) {
       return await stageMove(file, current, command);
     }
     let next;
-    if (["start", "stop", "backup", "restore", "switch", "databases"].includes(command))
+    if (["enable-hosting", "start", "stop", "backup", "restore", "switch", "databases"].includes(command))
       return await manageStack(file, current, command, host, checks.ready);
     if (command === "issue") {
       if (current.status !== "pending")

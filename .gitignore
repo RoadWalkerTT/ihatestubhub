@@ -13,6 +13,9 @@ companies.local.json.*
 *.dump
 *.dump.json
 *.move
+**/hosting/account.json
+**/hosting/account.json.*
+hosting-????-??*.json
 apps/web/public/branding/
 .env.*
 !.env.example

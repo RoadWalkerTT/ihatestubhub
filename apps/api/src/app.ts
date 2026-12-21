@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import type { DeliverCode } from "./adapters/code-delivery.js";
 import { PaymentReviewService, paymentQuery, paymentTarget } from "./services/payment-review.service.js";
+import { HostingError, readHosting, type HostingSource } from "./hosting.js";
 import { organizerRoutes, publishedConfig } from "./organizer.js";
 import { assignedGates } from "./services/staff.service.js";
 import { z } from "zod";
@@ -32,6 +33,7 @@ import { resetDemoSandbox } from "./seed.js";
 
 export interface AppDependencies {
   db: AppDb;
+  hosting?: HostingSource;
   defaultCurrency?: SupportedCurrency;
   siteDefaults?: SiteConfig;
   paymentAdapter: PaymentAdapter;
@@ -61,7 +63,7 @@ class HttpError extends Error {
 export function createApp(deps: AppDependencies) {
   const company = databaseCompany(deps.db);
   const sessionCookie = sessionCookieName(company);
-  const ticketing = new TicketingService(deps.db, deps.paymentAdapter, deps.identityAdapter);
+  const ticketing = new TicketingService(deps.db, deps.paymentAdapter, deps.identityAdapter, deps.hosting);
   const exchange = new ExchangeService(
     deps.db,
     deps.paymentAdapter,
@@ -121,6 +123,7 @@ export function createApp(deps: AppDependencies) {
   app.onError((err, c) => {
     if (err instanceof z.ZodError) return c.json({ error: "Invalid request fields." }, 400);
     if (err.message.startsWith("Failed query:")) return c.json({ error: "Unable to complete database operation." }, 400);
+    if (err instanceof HostingError) return c.json({ error: err.message }, err.status);
     if (err instanceof HttpError) {
       return c.json({ error: err.message }, err.statusCode);
     }
@@ -160,6 +163,12 @@ export function createApp(deps: AppDependencies) {
   }
 
   organizerRoutes(app, deps.db, requireRole, company ? deps.siteDefaults : undefined);
+  app.get("/api/organizer/hosting", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    await requireRole(c, permissions.finance);
+    const hosting = deps.hosting ? await readHosting(deps.db, deps.hosting, company, Date.now()) : null;
+    return c.json({ hosting });
+  });
 
   const payments = new PaymentReviewService(deps.db, checkout, exchange);
   app.get("/api/organizer/payments", async (c) => {
