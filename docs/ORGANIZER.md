@@ -63,7 +63,9 @@ To change what customers see, set **Language** in the site editor, check the pre
 
 ## Customer access
 
-Customers use **Account** on your site to request a six-digit code and verify their inbox. First-time verification creates a fan account. Keep staff addresses separate. Customers who only verify an inbox have the `EMAIL_ONLY` level. They cannot enter a lottery requiring SMS or government ID verification.
+Customers use **Account** on your site to request a six-digit code and verify their inbox. First-time verification creates a fan account. Keep staff addresses separate. Customers who only verify an inbox have the `EMAIL_ONLY` level. They cannot enter a lottery, join a waitlist or accept a transfer requiring SMS or government ID verification.
+
+A buyer who loses verification can be skipped during matching. Auto-Buy stops retrying unconfirmed payments. If payment already succeeded, review the order in **Finance**. Confirm the customer's verification with the chosen provider before rechecking issuance. Do not ask the customer to pay twice.
 
 When creating an event, presets requiring SMS show an unchecked **Allow entry with email verification alone** option. Select it only if your event permits email-only verification. One mailbox per account cannot enforce one ticket allocation per person. Government ID presets keep the stricter requirement. Arrange independent verification for stronger checks before opening registration.
 
@@ -86,6 +88,8 @@ Prefer the built-in web proxy for same-origin sessions and uploaded images. If a
 ## Verify email sign-in
 
 Run `npm run build` followed by `npm run test:signin` with an OpenSSL executable supporting `req -addext` on the path. The check starts two temporary HTTPS listeners on loopback. It exercises production sign-in with an in-memory database and a simulated mail relay. It verifies customer enrollment, administrator access, all four delegated roles, gate staff access, secure session cookies, sign-out, single-use codes, rejected requests from another origin, delivery errors and redirects. It creates its own temporary certificate and credentials. No real inbox, cloud account or application secrets are needed.
+
+For a private pilot, follow the [opt-in inbox check](DEPLOYMENT.md#provider-sandbox-checks) with a dedicated customer address. Verify that the code reaches the intended inbox and the returned account has the expected access.
 
 Before a public rollout, use the intended HTTPS origin with an authorized test inbox for each role. Check delivery time, redeem the code once, confirm the assigned role and sign out. In a staging environment, simulate provider failure and verify that the browser receives no code or provider details. Restore the relay and request a fresh code. Keep addresses, credentials and codes out of logs and issue reports.
 

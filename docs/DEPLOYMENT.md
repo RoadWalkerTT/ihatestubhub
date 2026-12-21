@@ -82,6 +82,24 @@ Services:
 4. Configure a Stripe webhook destination at `/api-proxy/webhooks/stripe` on that company's HTTPS site. A direct API endpoint uses `/webhooks/stripe` with its company prefix when applicable. Preserve the raw body and `Stripe-Signature` header. Subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `refund.created`, `refund.updated`, `refund.failed` and `charge.dispute.created`. See [Stripe's fulfillment guidance](https://docs.stripe.com/checkout/fulfillment).
 5. Run a test lottery and claim a winning allocation from **Tickets**. Close checkout before paying, resume the same session, complete payment, replay the webhook and confirm one order and the expected number of tickets. Scan a ticket twice and confirm only one admission. Also test a declined or delayed payment and confirm the wallet stays empty until payment succeeds.
 
+### Provider sandbox checks
+
+Run `npm run build` first. `npm run test:providers` uses the Stripe SDK with simulated HTTP responses and runs [production sign-in locally](ORGANIZER.md#verify-email-sign-in) with a temporary HTTPS relay. It requires OpenSSL. CI uses only this local mode. `npm run test:payments` exercises the event eligibility rules, payment recovery and concurrent delivery.
+
+For external checks, use an isolated pilot with test data. Set `PILOT_WEB_ORIGIN` privately to its exact HTTPS site origin without a trailing slash. Confirm the site belongs to the intended company. Keep credentials and inbox addresses in a private process environment. Never put a code, credential or address in a command, log or committed file. Choose one check at a time.
+
+#### Stripe test account
+
+1. Configure the company's proxied webhook destination and subscriptions [above](#prepare-an-isolated-pilot). Set `PILOT_STRIPE_TEST_KEY` for that [Stripe sandbox](https://docs.stripe.com/testing). The credential needs read access to the balance and webhook endpoints and permission to manage test customers, Checkout Sessions, SetupIntents, PaymentIntents and refunds.
+2. Run `npm run test:providers -- --stripe-sandbox`. The check rejects live keys and checks [test mode](https://docs.stripe.com/api/balance/balance_retrieve) and the [webhook configuration](https://docs.stripe.com/api/webhook_endpoints/object) before writing. It creates, retries and expires a Checkout Session. It then uses a test card to authorize a USD 1.00 off-session payment, checks the refund by ID and removes the temporary customer. Test payment records and webhook deliveries can remain in the sandbox. Inspect them before retrying a failed run.
+3. The check uses synthetic references outside the ticket database. It cannot prove that the site receives signed events. Complete a test purchase through the site and repeat the [payment recovery scenarios](#payment-recovery-tests), including provider redelivery, before accepting orders.
+
+#### Test inbox and customer identity
+
+1. Use a private HTTPS pilot with demo access disabled and the [mail relay](ORGANIZER.md#configure-a-real-deployment) configured. Set `PILOT_INBOX` to a dedicated test mailbox that you control. The check sends one email and can create a persistent customer account.
+2. Run `npm run test:providers -- --email-sandbox` in a private interactive terminal. Enter the six-digit code at the hidden prompt within five minutes. The check verifies the address, customer role, stored level, secure cookie, code replay rejection and logout.
+3. The default expected level is `EMAIL_ONLY`. For an independently verified test account set `PILOT_EXPECTED_LEVEL` to `SMS_CARRIER_VERIFIED` or `GOV_ID_KYC`. These checks read the stored level. They cannot establish phone ownership or validate documents. The built-in development adapter simulates those levels. Before opening a restricted event, verify successful, failed and revoked checks with your own identity service and test access again.
+
 ### Recover an interrupted checkout
 
 A paid lottery claim starts or resumes Checkout. The server calculates the amount from the winning quantity and tier. A browser return or signed notification triggers a provider lookup. Issuance requires a matching reservation, amount, currency and successful payment. Both paths share one database transaction for the order, tickets and claim status.

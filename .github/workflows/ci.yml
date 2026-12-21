@@ -36,8 +36,8 @@ jobs:
       - name: Run unit and PostgreSQL (PGlite) integration tests
         run: npm test
 
-      - name: Verify production sign-in with a local HTTPS mail relay
-        run: npm run test:signin
+      - name: Verify Stripe requests, email delivery and identity checks locally
+        run: npm run test:providers
 
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium

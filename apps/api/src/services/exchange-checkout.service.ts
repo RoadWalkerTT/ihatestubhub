@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
-import {
-  calculateResaleBreakdown,
-  isExchangeWindowOpen,
-  type IdentityVerificationLevel
-} from "@ihatestubhub/core";
-import { meetsVerificationLevel } from "../adapters/identity.js";
+import { calculateResaleBreakdown, isExchangeWindowOpen } from "@ihatestubhub/core";
+import { isVerifiedFan } from "../adapters/identity.js";
 import type { AutoPrice, CheckoutResult, HostedCheckout, SetupResult } from "../adapters/stripe-checkout.js";
 import { applyPendingDisputes } from "./dispute.service.js";
 import type { AppDb } from "../db/client.js";
@@ -38,15 +34,7 @@ function total(ev: Event, price: number) {
 
 async function eligible(db: AppDb, ev: Event, identityId: string) {
   const [buyer] = await db.select().from(identities).where(eq(identities.id, identityId)).for("update");
-  if (
-    !buyer ||
-    buyer.isBanned ||
-    buyer.role !== "FAN" ||
-    !meetsVerificationLevel(
-      buyer.verificationLevel as IdentityVerificationLevel,
-      ev.policyConfig.identityVerificationLevel
-    )
-  )
+  if (!isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel))
     throw new Error("A verified customer account is required.");
   const held = await db
     .select({ id: tickets.id })
@@ -269,6 +257,9 @@ export class ExchangeCheckout {
           )
         );
       if (!listing || !entry || !listing.lockExpiresAt) throw new Error("Manual offer unavailable.");
+      const [ev] = await tx.select().from(events).where(eq(events.id, entry.eventId));
+      if (!ev) throw new Error("Event unavailable.");
+      await eligible(tx, ev, identityId);
       if (listing.status === "CHECKOUT") {
         const [active] = await tx
           .select()
@@ -277,10 +268,8 @@ export class ExchangeCheckout {
         if (!active) throw new Error("Reservation changed.");
         return active;
       }
-      const [ev] = await tx.select().from(events).where(eq(events.id, entry.eventId));
-      if (!ev || listing.lockExpiresAt <= now || !isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now))
+      if (listing.lockExpiresAt <= now || !isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now))
         throw new Error("Waitlist offer expired.");
-      await eligible(tx, ev, identityId);
       await tx.update(listings).set({ status: "CHECKOUT" }).where(eq(listings.id, listing.id));
       const [created] = await tx
         .insert(payments)
@@ -362,13 +351,23 @@ export class ExchangeCheckout {
       intentId = created;
     }
     const [reservation] = await this.db
-      .select()
+      .select({
+        lockExpiresAt: listings.lockExpiresAt,
+        policy: events.policyConfig,
+        role: identities.role,
+        isBanned: identities.isBanned,
+        verificationLevel: identities.verificationLevel
+      })
       .from(listings)
+      .innerJoin(events, eq(events.id, listings.eventId))
+      .innerJoin(identities, eq(identities.id, attempt.identityId))
       .where(and(eq(listings.id, attempt.listingId!), eq(listings.lockedByWaitlistId, attempt.waitlistId)));
     if (!reservation?.lockExpiresAt) throw new Error("Missing Auto-Buy deadline.");
-    // A restart after the hold must never initiate a late purchase. A charge
-    // that was already processing still needs to be reconciled.
-    return this.provider.readAuto(price, intentId, inspect ? "inspect" : reservation.lockExpiresAt <= now ? "expire" : "confirm");
+    // Recovery can run much later than the match. Cancel unconfirmed intents
+    // after expiry or loss of verification, but still reconcile a charge in flight.
+    const canConfirm =
+      reservation.lockExpiresAt > now && isVerifiedFan(reservation, reservation.policy.identityVerificationLevel);
+    return this.provider.readAuto(price, intentId, inspect ? "inspect" : canConfirm ? "confirm" : "expire");
   }
 
   private async observe(attempt: Attempt, now: Date, failed: boolean): Promise<CheckoutResult | SetupResult> {
@@ -477,6 +476,7 @@ export class ExchangeCheckout {
         )
           throw new Error("Exchange reservation changed.");
         if (result.status === "PAID") {
+          await eligible(tx, ev, entry.identityId);
           const sale = await this.exchange.recordSale(tx, {
             ev,
             listing,

@@ -175,8 +175,8 @@ export class StripePaymentAdapter implements PaymentAdapter {
   private readonly stripe: Stripe;
   readonly hostedCheckout: HostedCheckout;
 
-  constructor(secretKey: string, origin = process.env.WEB_ORIGIN) {
-    this.stripe = new Stripe(secretKey);
+  constructor(client: string | Stripe, origin = process.env.WEB_ORIGIN) {
+    this.stripe = typeof client === "string" ? new Stripe(client) : client;
     this.hostedCheckout = new StripeCheckout(this.stripe, origin);
   }
 

@@ -6,7 +6,6 @@ import {
   PolicyConfigSchema,
   runVerifiableLotteryDraw,
   validatePolicyForJurisdiction,
-  type IdentityVerificationLevel,
   type PolicyConfig
 } from "@ihatestubhub/core";
 import type { AppDb } from "../db/client.js";
@@ -21,7 +20,7 @@ import {
   waitlistEntries
 } from "../db/schema.js";
 import {
-  meetsVerificationLevel,
+  isVerifiedFan,
   type IdentityVerificationAdapter,
   type VerifiedIdentityInput
 } from "../adapters/identity.js";
@@ -206,12 +205,7 @@ export class TicketingService {
     if (!ident) throw new Error("Identity not found.");
     if (ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
 
-    if (
-      !meetsVerificationLevel(
-        ident.verificationLevel as IdentityVerificationLevel,
-        ev.policyConfig.identityVerificationLevel
-      )
-    ) {
+    if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
       throw new Error(
         `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${ident.verificationLevel}.`
       );
@@ -376,15 +370,16 @@ export class TicketingService {
     if (entry.status !== "WON" || entry.allocatedQuantity <= 0) {
       throw new Error(`Lottery entry is not claimable (status=${entry.status}).`);
     }
-    return {
-      entry,
-      ...(await this.primaryQuote({
-        eventId: entry.eventId,
-        tierId: entry.tierId,
-        identityId: entry.identityId,
-        quantity: entry.allocatedQuantity
-      }))
-    };
+    const quote = await this.primaryQuote({
+      eventId: entry.eventId,
+      tierId: entry.tierId,
+      identityId: entry.identityId,
+      quantity: entry.allocatedQuantity
+    });
+    const [fan] = await this.db.select().from(identities).where(eq(identities.id, entry.identityId)).for("update");
+    if (!isVerifiedFan(fan, quote.ev.policyConfig.identityVerificationLevel))
+      throw new Error("The winner no longer meets the event verification requirement.");
+    return { entry, ...quote };
   }
 
   async claimLotteryWin(input: { lotteryEntryId: string; paidAtOverride?: Date; identityId?: string }) {

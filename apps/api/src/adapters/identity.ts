@@ -88,3 +88,14 @@ export function meetsVerificationLevel(
 ): boolean {
   return LEVEL_RANK[actual] >= LEVEL_RANK[required];
 }
+
+export function isVerifiedFan(
+  account: { role: string; isBanned: boolean; verificationLevel: string } | undefined,
+  required: IdentityVerificationLevel
+) {
+  return (
+    account?.role === "FAN" &&
+    !account.isBanned &&
+    meetsVerificationLevel(account.verificationLevel as IdentityVerificationLevel, required)
+  );
+}

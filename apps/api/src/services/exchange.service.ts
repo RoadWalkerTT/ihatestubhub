@@ -6,7 +6,6 @@ import {
   calculateResaleBreakdown,
   isExchangeWindowOpen,
   selectSettlementRoute,
-  type IdentityVerificationLevel,
   type TicketStatus
 } from "@ihatestubhub/core";
 import type { AppDb } from "../db/client.js";
@@ -23,7 +22,7 @@ import {
 } from "../db/schema.js";
 import type { DistributedLock } from "../adapters/cache.js";
 import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
-import { meetsVerificationLevel } from "../adapters/identity.js";
+import { isVerifiedFan } from "../adapters/identity.js";
 import { ExchangeCheckout } from "./exchange-checkout.service.js";
 import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
@@ -227,12 +226,7 @@ export class ExchangeService {
     if (!ident) throw new Error("Identity not found.");
     if (ident.isBanned) throw new Error("Identity is banned.");
 
-    if (
-      !meetsVerificationLevel(
-        ident.verificationLevel as IdentityVerificationLevel,
-        ev.policyConfig.identityVerificationLevel
-      )
-    ) {
+    if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
       throw new Error(
         `Waitlist requires ${ev.policyConfig.identityVerificationLevel}, identity has ${ident.verificationLevel}.`
       );
@@ -365,10 +359,16 @@ export class ExchangeService {
       const listing = openListings[0];
       if (!listing) return null;
 
-      // Pick earliest WAITING entry whose identity is NOT the seller
+      // Preserve queue position if verification lapses, without blocking eligible buyers.
       const candidates = await tx
-        .select()
+        .select({
+          entry: waitlistEntries,
+          role: identities.role,
+          isBanned: identities.isBanned,
+          verificationLevel: identities.verificationLevel
+        })
         .from(waitlistEntries)
+        .innerJoin(identities, eq(identities.id, waitlistEntries.identityId))
         .where(
           and(
             eq(waitlistEntries.eventId, eventId),
@@ -378,9 +378,13 @@ export class ExchangeService {
           )
         )
         .orderBy(asc(waitlistEntries.fifoPosition))
-        .for("update", { skipLocked: true });
+        .for("update", { of: waitlistEntries, skipLocked: true });
 
-      const buyerEntry = candidates.find((c) => c.identityId !== listing.sellerIdentityId);
+      const buyerEntry = candidates.find(
+        (candidate) =>
+          candidate.entry.identityId !== listing.sellerIdentityId &&
+          isVerifiedFan(candidate, ev.policyConfig.identityVerificationLevel)
+      )?.entry;
       if (!buyerEntry) return null;
 
       const lockExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
@@ -485,6 +489,10 @@ export class ExchangeService {
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, listing.eventId));
     if (!ev) throw new Error("Event not found.");
+
+    const [buyer] = await this.db.select().from(identities).where(eq(identities.id, buyerEntry.identityId));
+    if (!isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel))
+      throw new Error("A verified customer account is required.");
 
     // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
     const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING" })
@@ -838,33 +846,33 @@ export class ExchangeService {
     now?: Date;
   }) {
     const now = input.now ?? new Date();
-    const [xfr] = await this.db
-      .select()
-      .from(ticketTransfers)
-      .where(eq(ticketTransfers.id, input.transferId));
-    if (!xfr || xfr.status !== "PENDING") {
-      throw new Error("Pending transfer not found.");
-    }
-    if (xfr.expiresAt.getTime() < now.getTime()) {
-      throw new Error("Transfer claim window has expired.");
-    }
+    // Keep the current recipient, event policy and single-use transfer together.
+    return this.db.transaction(async (tx) => {
+      const [xfr] = await tx
+        .select()
+        .from(ticketTransfers)
+        .where(eq(ticketTransfers.id, input.transferId))
+        .for("update");
+      if (xfr?.status !== "PENDING") throw new Error("Pending transfer not found.");
+      if (xfr.expiresAt <= now) throw new Error("Transfer claim window has expired.");
+      const [recipient] = await tx
+        .select()
+        .from(identities)
+        .where(eq(identities.id, input.recipientIdentityId))
+        .for("update");
+      if (!recipient || recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
+        throw new Error(
+          "Matching email rule violation: recipient account email must exactly match the transfer email."
+        );
+      }
+      const [oldTicket] = await tx.select().from(tickets).where(eq(tickets.id, xfr.ticketId)).for("update");
+      if (oldTicket?.status !== "TRANSFER_PENDING" || oldTicket.ownerIdentityId !== xfr.fromIdentityId)
+        throw new Error("Ticket is no longer available for transfer.");
+      const [ev] = await tx.select().from(events).where(eq(events.id, oldTicket.eventId));
+      if (!ev || !isVerifiedFan(recipient, ev.policyConfig.identityVerificationLevel))
+        throw new Error("The recipient must meet the event verification requirement.");
 
-    const [recipient] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, input.recipientIdentityId));
-    if (!recipient) throw new Error("Recipient identity not found.");
-    if (recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
-      throw new Error(
-        "Matching email rule violation: recipient account email must exactly match the transfer email."
-      );
-    }
-
-    const [oldTicket] = await this.db.select().from(tickets).where(eq(tickets.id, xfr.ticketId));
-    if (!oldTicket) throw new Error("Ticket not found.");
-
-    const newTicketId = uid("tkt");
-    await this.db.transaction(async (tx) => {
+      const newTicketId = uid("tkt");
       await tx
         .update(ticketTransfers)
         .set({ status: "ACCEPTED" })
@@ -879,7 +887,7 @@ export class ExchangeService {
         })
         .where(eq(tickets.id, oldTicket.id));
 
-      await tx.insert(tickets).values({
+      const [newTicket] = await tx.insert(tickets).values({
         id: newTicketId,
         eventId: oldTicket.eventId,
         tierId: oldTicket.tierId,
@@ -891,7 +899,7 @@ export class ExchangeService {
         credentialVersion: 1,
         transferCount: oldTicket.transferCount + 1,
         parentTicketId: oldTicket.id
-      });
+      }).returning();
 
       await tx.insert(ticketAuditEvents).values({
         id: uid("aud"),
@@ -904,10 +912,8 @@ export class ExchangeService {
           revokedParentTicketId: oldTicket.id
         }
       });
+      return { revokedTicketId: oldTicket.id, newTicket: newTicket! };
     });
-
-    const [newTicket] = await this.db.select().from(tickets).where(eq(tickets.id, newTicketId));
-    return { revokedTicketId: oldTicket.id, newTicket: newTicket! };
   }
 
   async listPoolState(eventId: string) {

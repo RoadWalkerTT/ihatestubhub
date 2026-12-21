@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { changeMember } from "../services/members.service.js";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
@@ -11,9 +12,16 @@ import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, StripePaymentAdapter } from "../adapters/payment.js";
 import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { TapPayPaymentAdapter } from "../adapters/tappay.js";
-import { StripeCheckout } from "../adapters/stripe-checkout.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
-import { authChallenges, identities, lotteryEntries, orders, tickets } from "../db/schema.js";
+import {
+  authChallenges,
+  identities,
+  lotteryEntries,
+  orders,
+  tickets,
+  ticketTransfers,
+  waitlistEntries
+} from "../db/schema.js";
 import { provisionOperator } from "../services/staff.service.js";
 import { signStripeWebhookPayload } from "../services/webhook.service.js";
 
@@ -52,14 +60,9 @@ async function venue(company = "venue", pgliteDataDir?: string) {
       ...changes
     };
   });
-  const paymentAdapter = Object.assign(
-    new StripePaymentAdapter(randomUUID(), "https://tickets.example.invalid"),
-    {
-      hostedCheckout: new StripeCheckout(
-        { checkout: { sessions: { create, retrieve } } } as unknown as Stripe,
-        "https://tickets.example.invalid"
-      )
-    }
+  const paymentAdapter = new StripePaymentAdapter(
+    { checkout: { sessions: { create, retrieve } } } as unknown as Stripe,
+    "https://tickets.example.invalid"
   );
   const { app, services } = createApp({
     db,
@@ -337,6 +340,130 @@ describe("Private customer enrollment", () => {
     await provisionOperator(db, email, "GATE_STAFF");
     expect((await post("auth/otp/verify", auth)).ok).toBe(false);
     expect((await post("auth/fan/request", { email })).ok).toBe(false);
+  });
+});
+
+describe("Pilot identity checks", () => {
+  it("checks the stored verification level for lottery entry and the hosted waitlist", async () => {
+    const { db, services, login, post, create } = await venue();
+    const { identity, sessionToken } = await login(randomUUID() + "@example.invalid");
+    expect(identity.verificationLevel).toBe("EMAIL_ONLY");
+    const levels = ["EMAIL_ONLY", "SMS_CARRIER_VERIFIED", "GOV_ID_KYC"] as const;
+    // Represent independently verified accounts only in the disposable fixture.
+    for (const [rank, actual] of levels.entries()) {
+      await db.update(identities).set({ verificationLevel: actual }).where(eq(identities.id, identity.id));
+      for (const [threshold, required] of levels.entries()) {
+        const { event, tiers } = await services.ticketing.createEvent({
+          slug: "policy-" + rank + "-" + threshold,
+          name: "Policy test",
+          venueName: "Hall",
+          city: "Tokyo",
+          startsAt: new Date(Date.now() + 86400000),
+          currency: "JPY",
+          policyConfig: { ...POLICY_PRESETS.JP_ANTI_SCALP_ACT, identityVerificationLevel: required },
+          tiers: [{ name: "GA", totalCapacity: 3, faceValueCents: 8800 }]
+        });
+        const fields = {
+          tierId: tiers[0]!.id,
+          requestedQuantity: 1,
+          verificationLevel: "GOV_ID_KYC",
+          govIdToken: randomUUID()
+        };
+        const prefix = "events/" + event.id;
+        const entry = await post(prefix + "/lottery/entries", fields, sessionToken);
+        expect(entry.status).toBe(rank >= threshold ? 201 : 400);
+        await services.ticketing.runLotteryDraw({ eventId: event.id, publicBeacon: "public-test" });
+        const wait = await post(prefix + "/waitlist", fields, sessionToken);
+        expect(wait.status).toBe(rank >= threshold ? 201 : 400);
+      }
+    }
+    expect(await db.select().from(lotteryEntries)).toHaveLength(6);
+    expect(await db.select().from(waitlistEntries)).toHaveLength(6);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rechecks eligibility before opening checkout for a winner whose verification changed", async () => {
+    const { db, services, login, post, create } = await venue();
+    const { identity, sessionToken } = await login(randomUUID() + "@example.invalid");
+    const { event, tiers } = await services.ticketing.createEvent({
+      slug: "strict-claim",
+      name: "Strict claim",
+      venueName: "Hall",
+      city: "Tokyo",
+      startsAt: new Date(Date.now() + 86400000),
+      currency: "JPY",
+      policyConfig: POLICY_PRESETS.JP_ANTI_SCALP_ACT,
+      tiers: [{ name: "GA", totalCapacity: 2, faceValueCents: 8800 }]
+    });
+    await db
+      .update(identities)
+      .set({ verificationLevel: "SMS_CARRIER_VERIFIED" })
+      .where(eq(identities.id, identity.id));
+    const entry = await services.ticketing.enterLottery({
+      eventId: event.id,
+      tierId: tiers[0]!.id,
+      identityId: identity.id,
+      requestedQuantity: 2
+    });
+    await services.ticketing.runLotteryDraw({ eventId: event.id, publicBeacon: "draw" });
+    await db
+      .update(identities)
+      .set({ verificationLevel: "EMAIL_ONLY" })
+      .where(eq(identities.id, identity.id));
+    expect((await post("lottery/" + entry.id + "/claim", {}, sessionToken)).ok).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    expect(await db.select().from(orders)).toHaveLength(0);
+  });
+
+  it("keeps a direct transfer pending until the recipient meets the event policy", async () => {
+    const { db, services, login, post } = await venue();
+    const sender = await login(randomUUID() + "@example.invalid");
+    const recipient = await login(randomUUID() + "@example.invalid");
+    const { event, tiers } = await services.ticketing.createEvent({
+      slug: "strict-transfer",
+      name: "Strict transfer",
+      venueName: "Hall",
+      city: "New York",
+      startsAt: new Date(Date.now() + 86400000),
+      currency: "USD",
+      policyConfig: POLICY_PRESETS.US_TRANSFER_COMPLIANT,
+      tiers: [{ name: "GA", totalCapacity: 2, faceValueCents: 0 }]
+    });
+    await db
+      .update(identities)
+      .set({ verificationLevel: "SMS_CARRIER_VERIFIED" })
+      .where(eq(identities.id, sender.identity.id));
+    const primary = await services.ticketing.issuePrimaryOrder({
+      eventId: event.id,
+      tierId: tiers[0]!.id,
+      identityId: sender.identity.id,
+      quantity: 1
+    });
+    const transfer = await services.exchange.initiateControlledTransfer({
+      ticketId: primary.tickets[0]!.id,
+      fromIdentityId: sender.identity.id,
+      toEmail: recipient.identity.email
+    });
+    const accept = () =>
+      post(
+        "transfers/" + transfer.id + "/accept",
+        { verificationLevel: "GOV_ID_KYC" },
+        recipient.sessionToken
+      );
+    expect((await accept()).ok).toBe(false);
+    expect(await db.select().from(ticketTransfers)).toMatchObject([{ status: "PENDING" }]);
+    expect(await db.select().from(tickets)).toMatchObject([
+      { ownerIdentityId: sender.identity.id, status: "TRANSFER_PENDING" }
+    ]);
+    await db
+      .update(identities)
+      .set({ verificationLevel: "SMS_CARRIER_VERIFIED" })
+      .where(eq(identities.id, recipient.identity.id));
+    const results = await Promise.all([accept(), accept()]);
+    expect(results.filter((response) => response.ok)).toHaveLength(1);
+    expect(
+      await db.select().from(tickets).where(eq(tickets.ownerIdentityId, recipient.identity.id))
+    ).toHaveLength(1);
   });
 });
 

@@ -190,6 +190,7 @@ try {
     compose("exec", "-T", "api", "node", "--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { POLICY_PRESETS } from "@ihatestubhub/core";
+      import { eq } from "drizzle-orm";
       import { createApp } from "./apps/api/dist/app.js";
       import { MockPaymentAdapter } from "./apps/api/dist/adapters/payment.js";
       import { DefaultIdentityAdapter } from "./apps/api/dist/adapters/identity.js";
@@ -257,6 +258,18 @@ try {
       assert.equal(item.status,"PENDING");
       if (!interrupt) assert.equal(item.checks[0].outcome,"STARTED");
       const check = () => app.request(path+"/PRIMARY/"+item.id+"/recheck",{method:"POST",headers});
+      if (!interrupt) {
+        // Payment succeeded while the buyer's verification lapsed. Keep both
+        // the payment and the early dispute recoverable without issuing a ticket.
+        const [fan] = await db.select().from(identities).where(eq(identities.role, "FAN"));
+        const level = verificationLevel => db.update(identities).set({verificationLevel}).where(eq(identities.id, fan.id));
+        await level("EMAIL_ONLY");
+        assert.deepEqual(await (await check()).json(),{outcome:"ERROR",after:"FULFILLMENT_FAILED"});
+        assert.equal((await db.select().from(tickets)).length,0);
+        assert.equal((await db.select().from(orders)).length,0);
+        assert.equal((await db.select().from(pendingStripeDisputes)).length,1);
+        await level(fan.verificationLevel);
+      }
       const response = await check();
       assert.equal(interrupt,false,"Expected an interrupted provider read");
       assert.deepEqual(await response.json(),{outcome:"CHECKED",after:"PAID"});
@@ -268,11 +281,11 @@ try {
       assert.deepEqual(await Promise.all([dispute(),dispute()]),["DISPUTE_ALREADY_RECORDED","DISPUTE_ALREADY_RECORDED"]);
       assert.equal((await db.select().from(identities)).find(row=>row.role==="FAN").riskScore,50);
       assert.equal((await db.select().from(ticketAuditEvents)).filter(row=>row.action==="CHARGEBACK_DISPUTE_OPENED").length,1);
-      assert.deepEqual((await list()).items[0].checks.map(c=>c.outcome),["CHECKED","STARTED"]);
+      assert.deepEqual((await list()).items[0].checks.map(c=>c.outcome),["CHECKED","ERROR","STARTED"]);
       await close();
     `, phase);
   }
-  console.log("Payment review and a queued dispute recovered across a process restart on PostgreSQL.");
+  console.log("Payment and a queued dispute recovered after restart and restored verification on PostgreSQL.");
 
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);

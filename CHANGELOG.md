@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Pilot verification
+- Added `npm run test:providers` for local Stripe and email checks. [Separate sandbox commands](docs/DEPLOYMENT.md#provider-sandbox-checks) can verify a test account or an organizer's inbox.
+- Ticket claims, resale and transfers recheck the event’s identity policy. Ineligible waitlist accounts no longer block the next eligible fan. Auto-Buy stops confirming payments after verification lapses.
+
 ### Payment recovery
 - Repeating an Auto-Buy cancellation after losing the response succeeds for the original buyer. An active reservation still blocks cancellation.
 - The API now queues signed disputes that arrive before an order, freezes refunds under review and keeps a verified refund reference when a dispute interrupts processing. Refund failures reported after a dispute retain the hold.

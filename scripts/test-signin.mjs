@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { administer, certificateExpiry, companyReady, runCertificateHook } from "./company-admin.mjs";
+import { verifyInbox } from "./provider-checks.mjs";
 import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
@@ -148,7 +149,7 @@ async function exerciseSignIn(dir) {
     });
     process.env.OTP_DELIVERY_URL = relay + "/deliver";
     process.env.OTP_DELIVERY_TOKEN = secret;
-    const { app } = createApp({
+    const { app, services } = createApp({
       db: handle.db,
       paymentAdapter: new MockPaymentAdapter(),
       identityAdapter: new DefaultIdentityAdapter(randomUUID()),
@@ -158,7 +159,7 @@ async function exerciseSignIn(dir) {
     });
     const origin = await listen(getRequestListener(app.fetch));
     const post = (path, data, source = origin) =>
-      fetch(origin + "/api/auth/" + (path === "fan" ? "fan/request" : "otp/" + path), {
+      fetch(origin + "/api/auth/otp/" + path, {
         method: "POST",
         headers: { origin: source, "content-type": "application/json" },
         body: JSON.stringify(data),
@@ -166,15 +167,15 @@ async function exerciseSignIn(dir) {
       });
     assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
     assert.equal(calls, 0);
-    const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles, "FAN"];
+    const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles];
     const addresses = new Map(
       roles.map((role) => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"])
     );
     for (const role of roles) {
       const address = addresses.get(role);
-      if (role !== "FAN" && !teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
+      if (!teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
       const before = calls;
-      const response = await post(role === "FAN" ? "fan" : "request", { email: address });
+      const response = await post("request", { email: address });
       assert.equal(response.status, 201);
       assert.equal(response.headers.get("cache-control"), "no-store");
       const challenge = await response.json();
@@ -226,6 +227,30 @@ async function exerciseSignIn(dir) {
       );
       assert.equal(await challengeCount(), count);
     }
+    // Exercise the same check as the opt-in inbox run after the relay recovers.
+    status = 202;
+    for (const expected of ["EMAIL_ONLY", "SMS_CARRIER_VERIFIED", "GOV_ID_KYC"]) {
+      const address = randomUUID() + "@example.invalid";
+      if (expected !== "EMAIL_ONLY") {
+        await services.ticketing.registerIdentity({
+          email: address,
+          displayName: "Fan",
+          phoneNumber: expected === "GOV_ID_KYC" ? "+12025550102" : "+12025550101",
+          govIdToken: expected === "GOV_ID_KYC" ? randomUUID() : undefined
+        });
+      }
+      const before = calls;
+      await verifyInbox({
+        base: origin,
+        address,
+        expected,
+        readCode: () => {
+          assert.ok(calls === before + 1 && message.email === address);
+          return message.code;
+        }
+      });
+    }
+    console.log("Local mail relay recovered. All three stored customer verification levels passed.");
     console.log(
       "Local HTTPS sign-in passed for organizer, delegated roles, gate staff and customers. Replay, logout, relay failure and redirect checks passed."
     );

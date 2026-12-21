@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { StripePaymentAdapter } from "../adapters/payment.js";
-import { StripeCheckout } from "../adapters/stripe-checkout.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import {
@@ -87,11 +86,7 @@ function provider() {
     },
     refunds: { create: refund, retrieve: retrieveRefund }
   } as unknown as Stripe;
-  const adapter = new StripePaymentAdapter(randomUUID(), "https://example.invalid");
-  Object.assign(adapter, {
-    stripe: client,
-    hostedCheckout: new StripeCheckout(client, "https://example.invalid")
-  });
+  const adapter = new StripePaymentAdapter(client, "https://example.invalid");
   function complete(id: string) {
     const session = sessions.get("cs_" + id)!;
     session.status = "complete";
@@ -604,6 +599,25 @@ describe("Stripe exchange", () => {
     expect(stripe.refund).not.toHaveBeenCalled();
   });
 
+  it("holds paid resale for review after a verification downgrade and recovers without a second charge", async () => {
+    const { db, buyer, stripe, manual, webhook, admin } = await setup();
+    const { id, path } = await manual();
+    const dashboard = await admin();
+    await db.update(identities).set({ verificationLevel: "EMAIL_ONLY" }).where(eq(identities.id, buyer.id));
+    expect((await buyer.post(path)).ok).toBe(false);
+    stripe.complete(id);
+    expect((await webhook(id)).ok).toBe(false);
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect((await dashboard.list("fulfillment")).items).toMatchObject([{ kind: "MANUAL", id }]);
+    await db
+      .update(identities)
+      .set({ verificationLevel: buyer.verificationLevel })
+      .where(eq(identities.id, buyer.id));
+    expect(await (await dashboard.check("MANUAL", id)).json()).toEqual({ outcome: "CHECKED", after: "PAID" });
+    expect(await db.select().from(orders)).toHaveLength(2);
+    expect(stripe.create).toHaveBeenCalledTimes(2);
+  });
+
   it("retries failed ticket reissue and only reads refunds already bound to a provider ID", async () => {
     const { admin, manual, stripe, db, exchange, later } = await setup();
     const dashboard = await admin();
@@ -828,6 +842,34 @@ describe("Stripe exchange", () => {
     expect((await readWallet(db, buyer)).tickets).toHaveLength(1);
     expect((await exchange.processDueSettlements(later(22))).releasedCount).toBe(0);
     expect((await exchange.processDueSettlements(later(3 * 1440))).releasedCount).toBe(1);
+  });
+
+  it("skips a waitlisted buyer who lost verification before the offer", async () => {
+    const { db, stripe, buyer, other, join, auto, list, webhook } = await setup();
+    const id = await auto();
+    stripe.complete(id);
+    await webhook(id);
+    await join(other);
+    await db.update(identities).set({ verificationLevel: "EMAIL_ONLY" }).where(eq(identities.id, buyer.id));
+    expect((await list()).status).toBe(201);
+    expect((await readWallet(db, other)).offers).toHaveLength(1);
+    expect(stripe.charge).not.toHaveBeenCalled();
+  });
+
+  it("cancels an unconfirmed Auto-Buy retry after verification is lost", async () => {
+    const { db, buyer, stripe, exchange, auto, list, later, webhook } = await setup();
+    const id = await auto();
+    stripe.complete(id);
+    await webhook(id);
+    stripe.behavior.confirm = "requires_confirmation";
+    await list();
+    expect(stripe.confirm).toHaveBeenCalledTimes(1);
+    await db.update(identities).set({ verificationLevel: "EMAIL_ONLY" }).where(eq(identities.id, buyer.id));
+    stripe.behavior.confirm = "succeeded";
+    await exchange.expireStaleOffers(later(1));
+    expect(stripe.confirm).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "OPEN" }]);
   });
 
   it("does not retry a never-confirmed automatic charge after the hold deadline", async () => {
