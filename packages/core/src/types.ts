@@ -38,6 +38,12 @@ export const IDENTITY_VERIFICATION_LEVELS = [
 
 export type IdentityVerificationLevel = (typeof IDENTITY_VERIFICATION_LEVELS)[number];
 
+/** Levels are ordered from email-only access to government ID. */
+export function meetsVerificationLevel(actual: string, required: IdentityVerificationLevel): boolean {
+  const rank = IDENTITY_VERIFICATION_LEVELS.indexOf(required);
+  return rank >= 0 && IDENTITY_VERIFICATION_LEVELS.findIndex((level) => level === actual) >= rank;
+}
+
 export const SETTLEMENT_ROUTES = [
   "NATIVE_REFUND",
   "FALLBACK_PAYOUT_OR_CREDIT"

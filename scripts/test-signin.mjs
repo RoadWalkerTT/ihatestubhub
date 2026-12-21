@@ -14,6 +14,7 @@ import { verifyInbox } from "./provider-checks.mjs";
 import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
+import { verificationFromEnvironment } from "../apps/api/dist/adapters/hosted-identity.js";
 import { DefaultIdentityAdapter } from "../apps/api/dist/adapters/identity.js";
 import { MockPaymentAdapter } from "../apps/api/dist/adapters/payment.js";
 import { createApp } from "../apps/api/dist/app.js";
@@ -251,6 +252,7 @@ async function exerciseSignIn(dir) {
       });
     }
     console.log("Local mail relay recovered. All three stored customer verification levels passed.");
+    await verifyHostedIdentity(handle.db, listen);
     console.log(
       "Local HTTPS sign-in passed for organizer, delegated roles, gate staff and customers. Replay, logout, relay failure and redirect checks passed."
     );
@@ -261,4 +263,80 @@ async function exerciseSignIn(dir) {
     }
     await handle.close();
   }
+}
+
+// Use a separate private app so the additional sign-in does not share the
+// per-client rate limit with the staff and delivery-failure checks above.
+async function verifyHostedIdentity(db, listen) {
+  const secret = randomUUID();
+  let pending;
+  const relay = await listen(async (req, res) => {
+    if (req.method !== "POST" || req.url !== "/start" || req.headers.authorization !== "Bearer " + secret) {
+      res.writeHead(403).end();
+      return;
+    }
+    let body = "";
+    for await (const part of req) body += part;
+    pending = JSON.parse(body);
+    res.writeHead(201, { "content-type": "application/json" }).end(
+      JSON.stringify({
+        checkId: pending.checkId,
+        url: relay + "/hosted"
+      })
+    );
+  });
+  const pepper = randomUUID();
+  const { app, services } = createApp({
+    db,
+    paymentAdapter: new MockPaymentAdapter(),
+    identityAdapter: new DefaultIdentityAdapter(pepper),
+    verification: verificationFromEnvironment({
+      IDENTITY_PEPPER: pepper,
+      IDENTITY_SMS_URL: relay + "/start",
+      IDENTITY_SMS_TOKEN: secret,
+      IDENTITY_KYC_URL: relay + "/start",
+      IDENTITY_KYC_TOKEN: secret
+    }),
+    webhookSecret: randomUUID()
+  });
+  const origin = await listen(getRequestListener(app.fetch));
+  const fan = (await services.ticketing.listIdentities()).find(
+    (i) => i.role === "FAN" && i.verificationLevel === "EMAIL_ONLY"
+  );
+  const { sessionToken } = await services.auth.mintSession(fan.id);
+  const call = (path, bearer, payload) =>
+    fetch(origin + path, {
+      method: payload ? "POST" : "GET",
+      headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+      redirect: "error",
+      body: JSON.stringify(payload)
+    });
+  const path = "/api/auth/verification";
+  for (const [method, level] of [
+    ["sms", "SMS_CARRIER_VERIFIED"],
+    ["kyc", "GOV_ID_KYC"]
+  ]) {
+    const start = await call(path, sessionToken, { method });
+    assert.equal(start.status, 201);
+    assert.ok((await start.json()).url === relay + "/hosted");
+    assert.equal(pending.method, method);
+    assert.deepEqual(Object.keys(pending).sort(), ["callbackToken", "checkId", "expiresAt", "method"]);
+    const answer = await call("/webhooks/identity", pending.callbackToken, {
+      method,
+      checkId: pending.checkId,
+      status: "verified",
+      subject: randomUUID(),
+      validUntil: new Date(Date.now() + 3600000).toISOString()
+    });
+    assert.equal(answer.status, 200);
+    assert.equal((await (await call(path, sessionToken)).json()).identity.verificationLevel, level);
+  }
+  const revoked = await call("/webhooks/identity", pending.callbackToken, {
+    method: pending.method,
+    checkId: pending.checkId,
+    status: "revoked"
+  });
+  assert.equal(revoked.status, 200);
+  assert.equal((await (await call(path, sessionToken)).json()).identity.verificationLevel, "EMAIL_ONLY");
+  console.log("Local HTTPS provider handoff, SMS and ID callbacks, and revocation passed.");
 }

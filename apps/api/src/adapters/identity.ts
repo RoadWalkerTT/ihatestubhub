@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { IdentityVerificationLevel } from "@ihatestubhub/core";
+import { meetsVerificationLevel, type IdentityVerificationLevel } from "@ihatestubhub/core";
 
 export interface VerifiedIdentityInput {
   email: string;
@@ -22,9 +22,8 @@ export interface IdentityVerificationAdapter {
 const VOIP_BLOCKLIST_PREFIXES = ["+1555", "+1999", "+886900000"];
 
 /**
- * Privacy-preserving identity verifier:
- * - Rejects known virtual/VoIP burner phone prefixes
- * - Stores ONLY irreversible salted SHA-256 hashes (raw phone/ID never hits DB)
+ * Development and seed data only. Format checks do not prove ownership.
+ * Private customer upgrades use the hosted provider and its callback.
  */
 export class DefaultIdentityAdapter implements IdentityVerificationAdapter {
   private readonly pepper: string;
@@ -76,26 +75,20 @@ export class DefaultIdentityAdapter implements IdentityVerificationAdapter {
   }
 }
 
-const LEVEL_RANK: Record<IdentityVerificationLevel, number> = {
-  EMAIL_ONLY: 0,
-  SMS_CARRIER_VERIFIED: 1,
-  GOV_ID_KYC: 2
-};
+type Verification = { verificationLevel: string; verificationExpiresAt: Date | null };
 
-export function meetsVerificationLevel(
-  actual: IdentityVerificationLevel,
-  required: IdentityVerificationLevel
-): boolean {
-  return LEVEL_RANK[actual] >= LEVEL_RANK[required];
+export function effectiveVerificationLevel(account: Verification): IdentityVerificationLevel {
+  if (account.verificationExpiresAt && account.verificationExpiresAt.getTime() <= Date.now()) return "EMAIL_ONLY";
+  return account.verificationLevel as IdentityVerificationLevel;
 }
 
 export function isVerifiedFan(
-  account: { role: string; isBanned: boolean; verificationLevel: string } | undefined,
+  account: (Verification & { role: string; isBanned: boolean }) | undefined,
   required: IdentityVerificationLevel
 ) {
   return (
     account?.role === "FAN" &&
     !account.isBanned &&
-    meetsVerificationLevel(account.verificationLevel as IdentityVerificationLevel, required)
+    meetsVerificationLevel(effectiveVerificationLevel(account), required)
   );
 }

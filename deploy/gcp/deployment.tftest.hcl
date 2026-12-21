@@ -72,3 +72,15 @@ run "staff_login_secret_references" {
     error_message = "The sign-in settings must use secret references and stay out of public configuration."
   }
 }
+
+run "identity_relay_secret_references" {
+  command = plan
+  variables { identity_methods = ["sms", "kyc"] }
+  assert {
+    condition = alltrue([for key in ["IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN", "IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN"] :
+      module.runtime.secret_names[key] == "${var.name}-${replace(lower(key), "_", "-")}" &&
+      !contains(keys(module.runtime.web_env), key) && !contains(keys(module.runtime.api_env), key)
+    ])
+    error_message = "Verification settings must remain private API secret references."
+  }
+}

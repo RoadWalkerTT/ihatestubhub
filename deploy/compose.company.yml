@@ -50,6 +50,10 @@ services:
       ORGANIZER_EMAIL: ${ORGANIZER_EMAIL:-}
       OTP_DELIVERY_URL: ${OTP_DELIVERY_URL:-}
       OTP_DELIVERY_TOKEN: ${OTP_DELIVERY_TOKEN:-}
+      IDENTITY_SMS_URL: ${IDENTITY_SMS_URL:-}
+      IDENTITY_SMS_TOKEN: ${IDENTITY_SMS_TOKEN:-}
+      IDENTITY_KYC_URL: ${IDENTITY_KYC_URL:-}
+      IDENTITY_KYC_TOKEN: ${IDENTITY_KYC_TOKEN:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/companies/'+process.env.COMPANY_ID+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 3s

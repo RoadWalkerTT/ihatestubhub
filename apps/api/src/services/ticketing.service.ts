@@ -20,6 +20,7 @@ import {
   waitlistEntries
 } from "../db/schema.js";
 import {
+  effectiveVerificationLevel,
   isVerifiedFan,
   type IdentityVerificationAdapter,
   type VerifiedIdentityInput
@@ -207,7 +208,7 @@ export class TicketingService {
 
     if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
       throw new Error(
-        `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${ident.verificationLevel}.`
+        `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${effectiveVerificationLevel(ident)}.`
       );
     }
 

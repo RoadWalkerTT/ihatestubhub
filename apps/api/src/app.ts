@@ -12,7 +12,9 @@ import { can, permissions, companyPath, sessionCookieName, type SiteConfig, POLI
 import { databaseCompany, isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
-import type { IdentityVerificationAdapter } from "./adapters/identity.js";
+import { effectiveVerificationLevel, type IdentityVerificationAdapter } from "./adapters/identity.js";
+import { verificationMethod, type VerificationConfig } from "./adapters/hosted-identity.js";
+import { VerificationService, verificationResult } from "./services/verification.service.js";
 import { MockPaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
 import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
 import { OPENAPI_SPEC } from "./openapi.js";
@@ -42,6 +44,7 @@ export interface AppDependencies {
   webhookSecret?: string;
   demoSandboxMode?: boolean;
   deliverCode?: DeliverCode;
+  verification?: VerificationConfig;
 }
 
 class HttpError extends Error {
@@ -71,7 +74,12 @@ export function createApp(deps: AppDependencies) {
     throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
   }
   const privateVenue = !demoSandboxMode;
-  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode, deliverCode: deps.deliverCode });
+  const verification = new VerificationService(deps.db, privateVenue ? deps.verification : undefined);
+  const auth = new AuthService(deps.db, {
+    isProduction: privateVenue && deps.verification ? true : undefined,
+    allowSandboxOtpPreview: demoSandboxMode,
+    deliverCode: deps.deliverCode
+  });
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
     deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
   );
@@ -190,6 +198,7 @@ export function createApp(deps: AppDependencies) {
       coordinator: deps.coordinatorDriver ?? "memory",
       paymentProvider: deps.paymentAdapter.providerName,
       demoSandboxMode,
+      hostedVerification: privateVenue && !!deps.verification,
       presets: Object.keys(POLICY_PRESETS)
     })
   );
@@ -239,6 +248,7 @@ export function createApp(deps: AppDependencies) {
     displayName: string;
     role: string;
     verificationLevel: string;
+    verificationExpiresAt: Date | null;
     passkeyRegistered: boolean;
     storeCreditCents: number;
     riskScore: number;
@@ -248,7 +258,8 @@ export function createApp(deps: AppDependencies) {
       email: i.email,
       displayName: i.displayName,
       role: i.role,
-      verificationLevel: i.verificationLevel,
+      verificationLevel: effectiveVerificationLevel(i),
+      verificationExpiresAt: i.verificationExpiresAt,
       passkeyRegistered: i.passkeyRegistered,
       storeCreditCents: i.storeCreditCents,
       riskScore: i.riskScore
@@ -338,6 +349,33 @@ export function createApp(deps: AppDependencies) {
     return c.json({ loggedOut: true });
   });
 
+  app.get("/api/auth/verification", async (c) => {
+    const fan = await requireRole(c, ["FAN"]);
+    return c.json({ identity: sanitizeIdentity(fan), ...(await verification.status(fan)) });
+  });
+  app.post("/api/auth/verification",
+    rateLimiter.middleware({ keyPrefix: "verification", windowMs: 60_000, maxRequests: 6 }),
+    async (c) => {
+      const fan = await requireRole(c, ["FAN"]);
+      const { method } = z.strictObject({ method: verificationMethod }).parse(await c.req.json().catch(() => null));
+      return c.json(await verification.start(fan, method), 201);
+    }
+  );
+  app.post("/api/auth/verification/cancel", async (c) => {
+    const fan = await requireRole(c, ["FAN"]);
+    const { checkId } = z.strictObject({ checkId: z.uuid() }).parse(await c.req.json().catch(() => null));
+    await verification.cancel(fan, checkId);
+    return c.json({ received: true });
+  });
+  app.post("/webhooks/identity", bodyLimit({ maxSize: 4096 }), async (c) => {
+    c.header("Cache-Control", "no-store");
+    const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header("authorization") ?? "")?.[1];
+    if (!token || !privateVenue) throw new HttpError(401, "Missing verification credential.");
+    const body = verificationResult.parse(await c.req.json().catch(() => null));
+    await verification.receive(token, body);
+    return c.json({ received: true });
+  });
+
   // --- Identities ---
   app.get("/api/identities", async (c) => {
     // This directory powers the local persona switcher. Never enumerate real accounts.
@@ -349,7 +387,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/identities", async (c) => {
-    if (privateVenue && process.env.NODE_ENV === "production") {
+    if (privateVenue && (deps.verification || process.env.NODE_ENV === "production")) {
       return c.json({ error: "Request a customer sign-in code to enroll." }, 403);
     }
     const body = z

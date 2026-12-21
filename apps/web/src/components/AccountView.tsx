@@ -2,6 +2,7 @@
 
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
+import { IdentityVerification } from "./IdentityVerification";
 import { FanSignIn } from "./FanSignIn";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { messagesFor } from "@/lib/operations-messages";
@@ -94,7 +95,7 @@ export function AccountView({
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
                   {t.emailLabel}
                 </div>
-                <div style={{ fontWeight: 600, marginTop: 2 }}>
+                <div style={{ fontWeight: 600, marginTop: 2, overflowWrap: "anywhere" }}>
                   {sessionIdentity?.email ?? "—"}
                 </div>
               </div>
@@ -153,6 +154,10 @@ export function AccountView({
             </div>
           </div>
         </div>
+
+        {health?.hostedVerification && sessionIdentity?.role === "FAN" && (
+          <IdentityVerification key={sessionIdentity.id} identity={sessionIdentity} t={t} onUpdate={onSessionChange} />
+        )}
 
         {health?.demoSandboxMode && <div className="navy-cap-card">
           <div className="navy-cap-header">

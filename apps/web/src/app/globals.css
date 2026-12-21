@@ -1388,6 +1388,28 @@ a:focus-visible {
   flex-shrink: 0;
 }
 
+.identity-check .card-padded {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.identity-check .pill-btn {
+  text-align: center;
+  text-decoration: none;
+}
+
+.verification-reset {
+  align-self: center;
+  padding: 8px;
+  border: none;
+  background: transparent;
+  color: var(--navy-900);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .account-row {
   display: flex;
   align-items: center;

@@ -23,6 +23,8 @@ function sandbox(port: number, company = "", demo = true) {
     env: {
       HOST: host, PORT: String(port), COMPANY_ID:company, NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
       SEED_DEMO_DATA: String(demo), DEMO_SANDBOX_MODE: String(demo),
+      IDENTITY_SMS_URL: "", IDENTITY_SMS_TOKEN: "", IDENTITY_KYC_URL: "", IDENTITY_KYC_TOKEN: "",
+      OTP_DELIVERY_URL: "", OTP_DELIVERY_TOKEN: "",
       SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
     },
     url: `http://${host}:${port}/health`,

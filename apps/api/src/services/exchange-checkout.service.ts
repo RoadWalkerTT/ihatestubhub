@@ -356,7 +356,8 @@ export class ExchangeCheckout {
         policy: events.policyConfig,
         role: identities.role,
         isBanned: identities.isBanned,
-        verificationLevel: identities.verificationLevel
+        verificationLevel: identities.verificationLevel,
+        verificationExpiresAt: identities.verificationExpiresAt
       })
       .from(listings)
       .innerJoin(events, eq(events.id, listings.eventId))

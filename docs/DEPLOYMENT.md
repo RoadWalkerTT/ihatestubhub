@@ -98,7 +98,7 @@ For external checks, use an isolated pilot with test data. Set `PILOT_WEB_ORIGIN
 
 1. Use a private HTTPS pilot with demo access disabled and the [mail relay](ORGANIZER.md#configure-a-real-deployment) configured. Set `PILOT_INBOX` to a dedicated test mailbox that you control. The check sends one email and can create a persistent customer account.
 2. Run `npm run test:providers -- --email-sandbox` in a private interactive terminal. Enter the six-digit code at the hidden prompt within five minutes. The check verifies the address, customer role, stored level, secure cookie, code replay rejection and logout.
-3. The default expected level is `EMAIL_ONLY`. For an independently verified test account set `PILOT_EXPECTED_LEVEL` to `SMS_CARRIER_VERIFIED` or `GOV_ID_KYC`. These checks read the stored level. They cannot establish phone ownership or validate documents. The built-in development adapter simulates those levels. Before opening a restricted event, verify successful, failed and revoked checks with your own identity service and test access again.
+3. The default expected level is `EMAIL_ONLY`. For an independently verified test account set `PILOT_EXPECTED_LEVEL` to `SMS_CARRIER_VERIFIED` or `GOV_ID_KYC`. These checks read the stored level. They cannot establish phone ownership or validate documents. Connect the [hosted identity relay](IDENTITY.md) and verify successful, failed and revoked checks with your own identity service before opening a restricted event.
 
 ### Recover an interrupted checkout
 

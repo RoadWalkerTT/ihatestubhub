@@ -2,7 +2,8 @@
 
 import { PosterArt, useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
-import { calculateResaleBreakdown, createLotteryCommitment } from "@ihatestubhub/core";
+import { IdentityVerification } from "./IdentityVerification";
+import { calculateResaleBreakdown, createLotteryCommitment, meetsVerificationLevel } from "@ihatestubhub/core";
 import {
   formatCents,
   type EventRecord,
@@ -27,6 +28,7 @@ interface MarketplaceViewProps {
   loading: boolean;
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
+  onVerificationChange?: (identity: IdentityRecord) => void;
   onSelectEventForFlow: (slug: string | null) => void;
   onJoinWaitlist: (eventId: string, tierId: string, quantity: number, autoBuy: boolean, total:number) => Promise<boolean>;
   onEnterLottery: (eventId: string, tierId: string, quantity: number) => Promise<boolean>;
@@ -62,6 +64,7 @@ export function MarketplaceView({
   loading,
   sessionIdentity,
   busy,
+  onVerificationChange,
   onSelectEventForFlow,
   onJoinWaitlist,
   onEnterLottery,
@@ -119,6 +122,9 @@ export function MarketplaceView({
     const activeTier =
       selectedEvent.tiers.find((tier) => tier.id === chosenTierId) ?? selectedEvent.tiers[0]!;
     const isDrawn = selectedEvent.lotteryStatus === "DRAWN";
+    const required = selectedEvent.policyConfig.identityVerificationLevel;
+    const needsVerification = onVerificationChange && sessionIdentity?.role === "FAN" &&
+      !meetsVerificationLevel(sessionIdentity.verificationLevel, required);
     const maxLimit = isDrawn ? 1 : selectedEvent.policyConfig.maxTicketsPerIdentity;
     const count = Math.min(quantity, maxLimit);
     const remainingSeats = Math.max(0, activeTier.totalCapacity - activeTier.allocatedCount);
@@ -433,6 +439,15 @@ export function MarketplaceView({
                     </label>
                   )}
 
+                  {needsVerification && (
+                    <IdentityVerification
+                      key={sessionIdentity.id}
+                      identity={sessionIdentity}
+                      t={t}
+                      required={required}
+                      onUpdate={onVerificationChange}
+                    />
+                  )}
                   <div className="row-between" style={{ paddingTop: 6 }}>
                     <button
                       type="button"
@@ -444,7 +459,7 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn green"
-                      disabled={busy || !sessionIdentity || (isDrawn && !breakdown)}
+                      disabled={busy || !sessionIdentity || needsVerification || (isDrawn && !breakdown)}
                       onClick={() => void handleConfirmOrder()}
                     >
                       {t.confirmOrderBtn}

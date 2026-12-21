@@ -66,6 +66,7 @@ export interface HealthStatus {
   coordinator: "redis" | "memory";
   paymentProvider: string;
   demoSandboxMode?: boolean;
+  hostedVerification?: boolean;
   presets: string[];
 }
 
@@ -75,9 +76,17 @@ export interface IdentityRecord {
   displayName: string;
   role: UserRole;
   verificationLevel: string;
+  verificationExpiresAt?: string | null;
   passkeyRegistered: boolean;
   storeCreditCents: number;
   riskScore?: number;
+}
+
+export type VerificationMethod = "sms" | "kyc";
+export interface VerificationState {
+  identity: IdentityRecord;
+  methods: VerificationMethod[];
+  check: { checkId: string; method: VerificationMethod; status: "pending" | "expired" | "failed" } | null;
 }
 
 export interface TicketTierRecord {
@@ -239,6 +248,15 @@ export const api = {
   session: () => request<{ identity: IdentityRecord | null }>("/api/auth/session"),
 
   // --- Auth ---
+  verification: () => request<VerificationState>("/api/auth/verification"),
+  cancelVerification: (checkId: string) =>
+    request<{ received: true }>("/api/auth/verification/cancel", {
+      method: "POST", body: JSON.stringify({ checkId })
+    }),
+  startVerification: (method: VerificationMethod) =>
+    request<{ checkId: string; url: string; expiresAt: string }>("/api/auth/verification", {
+      method: "POST", body: JSON.stringify({ method })
+    }),
   requestFanCode: (email: string) =>
     request<{ challengeId: string; expiresAt: string; devPreviewCode?: string }>(
       "/api/auth/fan/request", { method: "POST", body: JSON.stringify({ email }) }

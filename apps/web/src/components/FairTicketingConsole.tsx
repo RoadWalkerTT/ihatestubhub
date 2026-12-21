@@ -462,6 +462,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           loading={loadingEvents}
           sessionIdentity={sessionIdentity}
           busy={busy}
+          onVerificationChange={health?.hostedVerification ? setSessionIdentity : undefined}
           onSelectEventForFlow={setMarketSlug}
           onJoinWaitlist={(eventId, tierId, quantity, autoBuy, total) =>
             runAction(async () => {

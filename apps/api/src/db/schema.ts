@@ -18,12 +18,23 @@ export const identities = pgTable("identities", {
   phoneHash: text("phone_hash").notNull().unique(),
   identityDedupHash: text("identity_dedup_hash").notNull().unique(),
   verificationLevel: text("verification_level").notNull(),
+  verificationExpiresAt: timestamp("verification_expires_at", { withTimezone: true }),
   passkeyRegistered: boolean("passkey_registered").notNull().default(false),
   passkeyPublicKeyHex: text("passkey_public_key_hex"),
   storeCreditCents: integer("store_credit_cents").notNull().default(0),
   riskScore: integer("risk_score").notNull().default(0),
   isBanned: boolean("is_banned").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const identityChecks = pgTable("identity_checks", {
+  id: text("id").primaryKey(),
+  identityId: text("identity_id").notNull().references(() => identities.id, { onDelete: "cascade" }),
+  accessRevision: integer("access_revision").notNull(),
+  method: text("method").notNull(),
+  callbackHash: text("callback_hash").notNull().unique(),
+  status: text("status").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
 });
 
 export const authChallenges = pgTable("auth_challenges", {

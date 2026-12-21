@@ -31,6 +31,16 @@ variable "site_config_json" {
   }
 }
 
+variable "identity_methods" {
+  type        = set(string)
+  default     = []
+  description = "Private hosted identity relays to enable (sms, kyc)."
+  validation {
+    condition     = alltrue([for method in var.identity_methods : contains(["sms", "kyc"], method)])
+    error_message = "Choose sms, kyc, both, or leave identity_methods empty."
+  }
+}
+
 variable "staff_login" {
   type        = bool
   default     = false
@@ -74,7 +84,10 @@ output "secret_names" {
       "DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER",
       "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"
       ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY", "WEB_ORIGIN"] : [],
-    var.staff_login ? ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] : []) :
+      var.staff_login ? ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] : [],
+      contains(var.identity_methods, "sms") ? ["IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN"] : [],
+      contains(var.identity_methods, "kyc") ? ["IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN"] : []
+    ) :
     key => "${var.name}-${replace(lower(key), "_", "-")}"
   }
 }

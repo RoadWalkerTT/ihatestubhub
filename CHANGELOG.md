@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Hosted identity verification
+- Organizers can connect [private SMS and government ID relays](docs/IDENTITY.md) independently. Email-only events need no additional service. Customers can start a check in Account or during ticket review.
+- The API binds results to a customer and company, rejects duplicate identity claims and applies expiry and revocation to ticket eligibility. Back up the database before upgrading all replicas. Startup adds `identity_checks` and `identities.verification_expires_at`.
+
 ### Pilot verification
 - Added `npm run test:providers` for local Stripe and email checks. [Separate sandbox commands](docs/DEPLOYMENT.md#provider-sandbox-checks) can verify a test account or an organizer's inbox.
 - Ticket claims, resale and transfers recheck the event’s identity policy. Ineligible waitlist accounts no longer block the next eligible fan. Auto-Buy stops confirming payments after verification lapses.

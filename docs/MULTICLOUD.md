@@ -107,6 +107,13 @@ To enable [customer, organizer and staff sign-in](ORGANIZER.md#configure-a-real-
 | `<name>-otp-delivery-url` | `OTP_DELIVERY_URL` | Operator's HTTPS mail endpoint |
 | `<name>-otp-delivery-token` | `OTP_DELIVERY_TOKEN` | Relay credential |
 
+For [hosted verification](IDENTITY.md), set `identity_methods` to a list containing `"sms"`, `"kyc"` or both. The default is empty. Provide only the secret pairs for the selected methods. The private API needs outbound HTTPS to each relay. Route provider callbacks to `/api-proxy/webhooks/identity` on the company’s HTTPS origin.
+
+| Method | Endpoint secret ID | Credential secret ID |
+| --- | --- | --- |
+| `sms` | `<name>-identity-sms-url` | `<name>-identity-sms-token` |
+| `kyc` | `<name>-identity-kyc-url` | `<name>-identity-kyc-token` |
+
 The templates reference secret identifiers. Keep actual credentials out of Terraform inputs, container builds, tracked files and command output. Use short-lived provider authentication outside this checkout. Keep machine-specific configuration and personal identifiers out of Git. `.github/CODEOWNERS` is the sole reviewer-handle exception. Treat state and saved plans as private. Configure a separate access-controlled, encrypted backend for each shared deployment before applying.
 
 ## Deploy later to one environment

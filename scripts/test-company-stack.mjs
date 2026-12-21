@@ -94,6 +94,8 @@ async function prove(id) {
 try {
   await run("init");
   const checkout = {
+    IDENTITY_SMS_URL: "https://verify.example.invalid/start",
+    IDENTITY_SMS_TOKEN: randomBytes(32).toString("hex"),
     PAYMENT_PROVIDER: "stripe",
     STRIPE_SECRET_KEY: randomBytes(32).toString("hex"),
     STRIPE_WEBHOOK_SECRET: randomBytes(32).toString("hex")
@@ -112,7 +114,8 @@ try {
     assert.equal((await readSite(id)).defaults.site.title, "Venue " + id);
     const health = await (await fetch(info(id).api + "/health")).json();
     assert.equal(health.paymentProvider, id === "south" ? "stripe" : "mock-psp");
-    for (const key of [checkout.STRIPE_SECRET_KEY, checkout.STRIPE_WEBHOOK_SECRET]) {
+    assert.equal(health.hostedVerification, id === "south");
+    for (const key of [checkout.STRIPE_SECRET_KEY, checkout.STRIPE_WEBHOOK_SECRET, checkout.IDENTITY_SMS_URL, checkout.IDENTITY_SMS_TOKEN]) {
       assert.ok(!readFileSync(registry, "utf8").includes(key));
       assert.ok(!JSON.stringify(health).includes(key));
     }

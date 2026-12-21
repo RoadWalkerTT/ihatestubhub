@@ -20,6 +20,19 @@ CREATE TABLE IF NOT EXISTS identities (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE identities ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS identity_checks (
+  id TEXT PRIMARY KEY,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  access_revision INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  callback_hash TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS identity_checks_owner ON identity_checks(identity_id);
+
 CREATE TABLE IF NOT EXISTS auth_challenges (
   id TEXT PRIMARY KEY,
   identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,

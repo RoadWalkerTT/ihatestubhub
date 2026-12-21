@@ -1,3 +1,4 @@
+import { verificationFromEnvironment } from "./adapters/hosted-identity.js";
 import { deliveryFromEnvironment } from "./adapters/code-delivery.js";
 import { provisionOperator } from "./services/staff.service.js";
 import { companyId, parseSiteConfig } from "@ihatestubhub/core";
@@ -73,6 +74,7 @@ async function main() {
     db: dbHandle.db,
     defaultCurrency: siteDefaults.site.currency,
     siteDefaults,
+    verification: demoSandboxMode ? undefined : verificationFromEnvironment(),
     deliverCode: demoSandboxMode ? undefined : deliveryFromEnvironment(),
     paymentAdapter,
     identityAdapter,

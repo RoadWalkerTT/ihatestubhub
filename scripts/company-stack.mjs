@@ -124,6 +124,7 @@ function settings(dir) {
   const config = existsSync(path) ? readPrivate(path) : {};
   const allowed = [
     "ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN",
+    "IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN", "IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN",
     "PAYMENT_PROVIDER", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"
   ];
   if (
@@ -146,6 +147,13 @@ function settings(dir) {
   }
   if (!!env.OTP_DELIVERY_URL !== !!env.OTP_DELIVERY_TOKEN)
     throw new Error("Supply both email relay settings.");
+  for (const prefix of ["IDENTITY_SMS", "IDENTITY_KYC"]) {
+    const endpoint = env[prefix + "_URL"];
+    const url = URL.parse(endpoint);
+    if (!!endpoint !== !!env[prefix + "_TOKEN"] ||
+        (endpoint && (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)))
+      throw new Error("Supply a private HTTPS endpoint and token for each enabled verification method.");
+  }
   const stripe = env.PAYMENT_PROVIDER === "stripe";
   if (env.PAYMENT_PROVIDER && !stripe && env.PAYMENT_PROVIDER !== "mock")
     throw new Error("Choose mock or stripe for this company.");

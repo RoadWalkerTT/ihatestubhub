@@ -22,7 +22,7 @@ import {
 } from "../db/schema.js";
 import type { DistributedLock } from "../adapters/cache.js";
 import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
-import { isVerifiedFan } from "../adapters/identity.js";
+import { effectiveVerificationLevel, isVerifiedFan } from "../adapters/identity.js";
 import { ExchangeCheckout } from "./exchange-checkout.service.js";
 import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
@@ -228,7 +228,7 @@ export class ExchangeService {
 
     if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
       throw new Error(
-        `Waitlist requires ${ev.policyConfig.identityVerificationLevel}, identity has ${ident.verificationLevel}.`
+        `Waitlist requires ${ev.policyConfig.identityVerificationLevel}, identity has ${effectiveVerificationLevel(ident)}.`
       );
     }
 
@@ -365,7 +365,8 @@ export class ExchangeService {
           entry: waitlistEntries,
           role: identities.role,
           isBanned: identities.isBanned,
-          verificationLevel: identities.verificationLevel
+          verificationLevel: identities.verificationLevel,
+          verificationExpiresAt: identities.verificationExpiresAt
         })
         .from(waitlistEntries)
         .innerJoin(identities, eq(identities.id, waitlistEntries.identityId))

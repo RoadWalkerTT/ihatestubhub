@@ -4,6 +4,7 @@ import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
   authSessions,
+  identityChecks,
   hostedCheckouts,
   exchangePayments,
   waitlistEntries,
@@ -89,6 +90,7 @@ export class PrivacyService {
         .update(waitlistEntries)
         .set({ status: "CANCELLED", autoBuySetupIntentId: null })
         .where(and(eq(waitlistEntries.identityId, ident.id), eq(waitlistEntries.status, "WAITING")));
+      await tx.delete(identityChecks).where(eq(identityChecks.identityId, ident.id));
       await tx.delete(authChallenges).where(eq(authChallenges.signupEmail, ident.email));
       await tx
         .update(identities)
@@ -97,6 +99,8 @@ export class PrivacyService {
           displayName: "[ERASED PER GDPR ART. 17]",
           phoneHash: scrubbedPhoneHash,
           identityDedupHash: scrubbedDedupHash,
+          verificationLevel: "EMAIL_ONLY",
+          verificationExpiresAt: null,
           passkeyRegistered: false,
           passkeyPublicKeyHex: null,
           isBanned: true

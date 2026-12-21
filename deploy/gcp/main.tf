@@ -12,6 +12,12 @@ variable "payment_provider" {
   default = "mock"
 }
 
+variable "identity_methods" {
+  type        = set(string)
+  default     = []
+  description = "Private hosted identity relays to enable (sms, kyc)."
+}
+
 variable "staff_login" {
   type        = bool
   default     = false
@@ -25,6 +31,7 @@ module "runtime" {
   release          = var.release
   payment_provider = var.payment_provider
   staff_login      = var.staff_login
+  identity_methods = var.identity_methods
   site_config_json = var.site_config_json
 }
 

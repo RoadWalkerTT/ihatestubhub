@@ -183,6 +183,17 @@ export interface UiStrings {
   phoneLabel: string;
   verifiedLabel: string;
   kycTierLabel: string;
+  verifyMobile: string;
+  verifyId: string;
+  eventVerification: string;
+  verificationHint: string;
+  openProvider: string;
+  awaitVerification: string;
+  checkVerification: string;
+  verificationFailed: string;
+  verificationUnavailable: string;
+  restartVerification: string;
+  validUntil: string;
   passkeyLabel: string;
   registerNewFanBtn: string;
   gdprEraseBtn: string;
@@ -428,6 +439,17 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     phoneLabel: "Phone #",
     verifiedLabel: "Verified",
     kycTierLabel: "Identity Verification",
+    verifyMobile: "Verify mobile number",
+    verifyId: "Verify government ID",
+    eventVerification: "Complete the required check with the provider before confirming your order.",
+    verificationHint: "Some events require an extra check. Choose the method your event requires. Your details go directly to the provider.",
+    openProvider: "Open provider in a new tab",
+    awaitVerification: "Finish the check with the provider, then return here to check your status.",
+    checkVerification: "Check status",
+    verificationFailed: "Verification was unsuccessful. You can try again.",
+    verificationUnavailable: "Verification is unavailable. Please try again.",
+    restartVerification: "Start over",
+    validUntil: "Valid until",
     passkeyLabel: "Passkey Protection",
     registerNewFanBtn: "+ Register New Fan",
     gdprEraseBtn: "Erase My Personal Data (GDPR Art. 17)",
@@ -668,6 +690,17 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     phoneLabel: "手機號碼",
     verifiedLabel: "已驗證",
     kycTierLabel: "實名驗證等級",
+    verifyMobile: "驗證手機號碼",
+    verifyId: "驗證政府核發的證件",
+    eventVerification: "請先向驗證服務完成所需的驗證，再確認訂單。",
+    verificationHint: "部分活動需要額外驗證。請選擇活動要求的方式，直接向驗證服務提供資料。",
+    openProvider: "在新分頁開啟驗證服務",
+    awaitVerification: "完成驗證後，請返回此處查看狀態。",
+    checkVerification: "查看狀態",
+    verificationFailed: "驗證失敗，請再試一次。",
+    verificationUnavailable: "驗證服務暫時無法使用，請稍後再試。",
+    restartVerification: "重新開始",
+    validUntil: "有效期限",
     passkeyLabel: "Passkey 金鑰防護",
     registerNewFanBtn: "+ 註冊新粉絲帳號",
     gdprEraseBtn: "執行個資抹除 (GDPR 第 17 條)",
@@ -908,6 +941,17 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     phoneLabel: "Téléphone",
     verifiedLabel: "Vérifié",
     kycTierLabel: "Vérification d'identité",
+    verifyMobile: "Vérifier mon mobile",
+    verifyId: "Vérifier ma pièce d’identité",
+    eventVerification: "Terminez la vérification requise auprès du prestataire avant de confirmer votre commande.",
+    verificationHint: "Certains événements exigent une vérification supplémentaire. Choisissez la méthode demandée. Vos données sont transmises directement au prestataire.",
+    openProvider: "Ouvrir le prestataire dans un nouvel onglet",
+    awaitVerification: "Terminez la vérification chez le prestataire, puis revenez ici pour consulter le résultat.",
+    checkVerification: "Consulter le résultat",
+    verificationFailed: "La vérification a échoué. Réessayez.",
+    verificationUnavailable: "Vérification indisponible. Veuillez réessayer.",
+    restartVerification: "Recommencer",
+    validUntil: "Valable jusqu’au",
     passkeyLabel: "Clé Passkey",
     registerNewFanBtn: "+ Nouveau fan",
     gdprEraseBtn: "Effacer mes données (RGPD Art. 17)",
@@ -1148,6 +1192,17 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     phoneLabel: "Telefon",
     verifiedLabel: "Verifiziert",
     kycTierLabel: "Identitätsprüfung",
+    verifyMobile: "Mobilnummer bestätigen",
+    verifyId: "Ausweis bestätigen",
+    eventVerification: "Schließe die erforderliche Prüfung beim Anbieter ab, bevor du die Bestellung bestätigst.",
+    verificationHint: "Manche Veranstaltungen erfordern eine zusätzliche Prüfung. Wähle die geforderte Methode. Deine Daten gehen direkt an den Anbieter.",
+    openProvider: "Anbieter in neuem Tab öffnen",
+    awaitVerification: "Schließe die Prüfung beim Anbieter ab und kehre hierher zurück, um den Status zu prüfen.",
+    checkVerification: "Status prüfen",
+    verificationFailed: "Prüfung fehlgeschlagen. Versuche es erneut.",
+    verificationUnavailable: "Die Prüfung ist derzeit nicht verfügbar. Versuche es später erneut.",
+    restartVerification: "Neu starten",
+    validUntil: "Gültig bis",
     passkeyLabel: "Passkey-Schutz",
     registerNewFanBtn: "+ Neuen Fan anlegen",
     gdprEraseBtn: "Meine Daten löschen (DSGVO Art. 17)",
@@ -1388,6 +1443,17 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     phoneLabel: "電話番号",
     verifiedLabel: "認証済",
     kycTierLabel: "本人確認レベル",
+    verifyMobile: "携帯電話番号を認証",
+    verifyId: "公的身分証明書で本人確認",
+    eventVerification: "注文を確定する前に、確認サービスで必要な手続きを完了してください。",
+    verificationHint: "一部のイベントには追加の確認が必要です。イベントで指定された方法を選んでください。情報は確認サービスに直接送信されます。",
+    openProvider: "確認サービスを新しいタブで開く",
+    awaitVerification: "確認サービスで手続きを完了し、ここに戻って結果を確認してください。",
+    checkVerification: "結果を確認",
+    verificationFailed: "確認できませんでした。もう一度お試しください。",
+    verificationUnavailable: "現在、確認サービスを利用できません。後でもう一度お試しください。",
+    restartVerification: "やり直す",
+    validUntil: "有効期限",
     passkeyLabel: "パスキー保護",
     registerNewFanBtn: "+ 新規ファン登録",
     gdprEraseBtn: "個人データを消去 (GDPR 第17条)",

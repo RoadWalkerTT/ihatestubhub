@@ -128,6 +128,23 @@ export const OPENAPI_SPEC = {
         security: [{ bearerAuth: [] }]
       }
     },
+    "/api/auth/verification": {
+      get: { summary: "Fan’s current identity, available verification methods and pending check", security: [{ bearerAuth: [] }] },
+      post: {
+        summary: "Open a hosted identity check for the authenticated fan",
+        security: [{ bearerAuth: [] }],
+        requestBody: { required: true, content: { "application/json": {
+          schema: { type: "object", required: ["method"], properties: { method: { type: "string", enum: ["sms", "kyc"] } } }
+        } } },
+        responses: { "201": { description: "Temporary provider link and check expiry" } }
+      }
+    },
+    "/api/auth/verification/cancel": {
+      post: { summary: "Invalidate the fan’s pending verification by checkId", security: [{ bearerAuth: [] }] }
+    },
+    "/webhooks/identity": {
+      post: { summary: "Receive a verification result using the per-check callback bearer credential" }
+    },
     "/api/identities": {
       get: { summary: "Local demo identities. Empty outside the sandbox in production." },
       post: { summary: "Create a test identity in development or the sandbox" }

@@ -26,10 +26,11 @@ The completed checks below use local simulations. See the [customer and payment 
 - [x] Run the [local payment recovery tests](docs/DEPLOYMENT.md#payment-recovery-tests) for cancelled checkouts, Auto-Buy, delayed refunds, disputes and repeated or out-of-order Stripe webhooks. Verify recovery after a process restart.
 - [x] Run the Stripe adapter with simulated HTTP responses and exercise the HTTPS mail relay through failure and recovery. Add [separate opt-in Stripe and inbox checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
 - [x] Exercise all three stored verification levels for lottery and waitlist access. Recheck eligibility for winning claims, transfers, Auto-Buy retries and paid ticket issuance. Recover paid orders after verification is restored.
-- [ ] **Next** · Run the opt-in checks on an isolated organizer pilot. Verify delivery to a dedicated inbox and rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) with actual signed sandbox callbacks, refunds and disputes.
-- [ ] Before using a stricter event policy, validate SMS or government ID verification and revocation with the organizer’s identity provider. The local fixtures simulate stored levels only.
+- [x] **P0.3** · Add [pluggable identity verification](docs/IDENTITY.md) with optional SMS and government ID relays. Exercise provider callbacks, expiry, revocation, duplicate identities and account erasure locally. Keep email-only onboarding available.
+- [ ] **Next · P0.4** · Run the opt-in checks on an isolated organizer pilot. Verify delivery to a dedicated inbox and rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) with actual signed sandbox callbacks, refunds and disputes.
+- [ ] Before using a stricter event policy, validate SMS or government ID verification and revocation with the organizer’s identity provider. The local HTTPS relay simulates the vendor’s decisions.
 - [ ] Verify Adyen and TapPay customer payment flows before enabling them for sales.
-- [ ] Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
+- [ ] **P0.5** · Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
 
 ## Available in v0.6.0
 
