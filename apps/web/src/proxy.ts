@@ -1,8 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveTarget } from "./lib/upstream";
 
-// Reject unrecognized sites before rendering any page, metadata or public
-// widget. The proxy and server components also resolve their own target.
+// The API forwarding route resolves and checks the host before forwarding
+// every request. Avoid a second registry lookup for the same API request.
+export const config = { matcher: "/((?!api-proxy/).*)" };
+
+// Reject unrecognized sites before rendering any page, metadata or public widget.
 export async function proxy(req: NextRequest) {
   try {
     if (await resolveTarget(req.headers.get("host"))) return NextResponse.next();

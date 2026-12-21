@@ -1,3 +1,4 @@
+import { fetchPrivate } from "@ihatestubhub/core/registry-client";
 import { getCurrencySpec, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import type { EventRecord } from "./api";
 import { eventSlug, marketEvents, type SearchParams } from "./catalog";
@@ -18,7 +19,7 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
   // Intentionally independent of the proxy. Never forward cookies, bearer
   // credentials, query strings or upstream headers across this boundary.
   const { base } = await getTarget();
-  const response = await fetch(`${base}/api/events`, {
+  const response = await fetchPrivate(`${base}/api/events`, {
     cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error("Catalog unavailable");

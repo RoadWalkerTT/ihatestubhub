@@ -1,3 +1,4 @@
+import { fetchPrivate } from "@ihatestubhub/core/registry-client";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -16,7 +17,7 @@ const snapshot = cache(async () => {
   const { base, company } = await getTarget();
   const standalone = company ? null : parseSiteConfig(process.env.SITE_CONFIG_JSON);
   try {
-    const response = await fetch(base + "/api/site", {
+    const response = await fetchPrivate(base + "/api/site", {
       cache: "no-store",
       credentials: "omit",
       redirect: "error",

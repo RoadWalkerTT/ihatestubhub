@@ -92,3 +92,5 @@ jobs:
           npm run build --workspace=@ihatestubhub/api
           npm run build --workspace=@ihatestubhub/web
           npm run test:setup
+      - name: Check two-company sales, admission and registry recovery under a small burst
+        run: npm run trial:load

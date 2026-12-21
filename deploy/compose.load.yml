@@ -1,0 +1,28 @@
+# Only the load runner supplies these ephemeral credentials and project names.
+x-database: &database
+  image: postgres:17
+  environment:
+    - POSTGRES_PASSWORD
+  ports:
+    - "127.0.0.1::5432"
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 1s
+    timeout: 3s
+    retries: 45
+
+services:
+  north: *database
+  south: *database
+  redis:
+    image: redis:7-alpine
+    environment:
+      - REDIS_PASSWORD
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    ports:
+      - "127.0.0.1::6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 1s
+      timeout: 3s
+      retries: 45

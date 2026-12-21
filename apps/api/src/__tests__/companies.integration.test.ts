@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { POLICY_PRESETS, hostingMonth, parseSiteConfig, type HostingAccount } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
@@ -98,6 +98,50 @@ async function install(id: string, hosting?: { project: string; file: string }) 
 }
 
 describe("company-scoped installations", () => {
+  it("coalesces simultaneous public reads per company and retries a failed query", async () => {
+    const a = await install("alpha");
+    const b = await install("beta");
+    const list = vi.spyOn(a.services.ticketing, "listEvents");
+    list.mockRejectedValueOnce(new Error("Temporary outage"));
+    expect((await a.call("events", a.buyer)).status).toBe(400);
+    const burst = (site: typeof a) => Promise.all(Array.from({ length: 12 }, async () => {
+      const result = await site.call("events", site.buyer);
+      expect(await result.json()).toMatchObject({ events: [{ id: site.event.id }] });
+    }));
+    await Promise.all([burst(a), burst(b)]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect((await a.call("events", a.buyer)).status).toBe(200);
+    expect(list).toHaveBeenCalledTimes(3);
+  }, 15000);
+
+  it("rolls back a failed draw and accepts only one draw racing the last registration", async () => {
+    const { db, event, tier, fan, services } = await install("venue");
+    const second = await services.ticketing.registerIdentity({
+      email: "second@example.invalid", displayName: "Guest", phoneNumber: "+14155550018"
+    });
+    const enter = (identityId: string) => services.ticketing.enterLottery({
+      eventId: event.id, tierId: tier.id, identityId, requestedQuantity: 1
+    });
+    const draw = () => services.ticketing.runLotteryDraw({ eventId: event.id, publicBeacon: "beacon" });
+    await enter(fan.id);
+    // Fail the final write after allocation. No partial results may be visible on retry.
+    await db.execute(sql`ALTER TABLE ticket_audit_events ADD CONSTRAINT fail_draw CHECK (action <> 'LOTTERY_DRAWN')`);
+    await expect(draw()).rejects.toThrow();
+    expect((await db.execute(sql`SELECT lottery_status FROM events`)).rows).toEqual([{ lottery_status: "OPEN" }]);
+    expect((await db.execute(sql`SELECT allocated_count FROM ticket_tiers`)).rows).toEqual([{ allocated_count: 0 }]);
+    expect((await db.execute(sql`SELECT status FROM lottery_entries`)).rows).toEqual([{ status: "PENDING" }]);
+    await db.execute(sql`ALTER TABLE ticket_audit_events DROP CONSTRAINT fail_draw`);
+    const [one, late, two] = await Promise.allSettled([draw(), enter(second.id), draw()]);
+    expect([one.status, two.status].sort()).toEqual(["fulfilled", "rejected"]);
+    if (late.status === "rejected") expect(late.reason.message).toMatch(/already closed/);
+    const accepted = late.status === "fulfilled" ? 2 : 1;
+    const rows = (await db.execute(sql`SELECT status FROM lottery_entries`)).rows;
+    expect(rows).toHaveLength(accepted);
+    expect(rows.every((row) => row.status === "WON")).toBe(true);
+    expect((await db.execute(sql`SELECT allocated_count FROM ticket_tiers`)).rows).toEqual([{ allocated_count: accepted }]);
+    expect((await db.execute(sql`SELECT 1 FROM ticket_audit_events WHERE action = 'LOTTERY_DRAWN'`)).rows).toHaveLength(1);
+  }, 15000);
+
   it("scopes invoices and serializes the last available event slot across creators", async ({
     onTestFinished
   }) => {

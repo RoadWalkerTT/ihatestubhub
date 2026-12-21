@@ -1,3 +1,4 @@
+import { fetchPrivate } from "@ihatestubhub/core/registry-client";
 import { sessionCookieName } from "@ihatestubhub/core";
 import { resolveTarget } from "@/lib/upstream";
 import type { NextRequest } from "next/server";
@@ -12,7 +13,7 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
   } catch {
     return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
   }
-  if (!target) return new Response(null, { status: 421 });
+  if (!target) return new Response(null, { status: 421, headers: { "cache-control": "no-store" } });
   // Each segment is already decoded by Next. Keep it within the configured
   // company's path even when a client supplies encoded separators.
   if (
@@ -62,7 +63,7 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
 
   let upstreamRes: Response;
   try {
-    upstreamRes = await fetch(targetUrl, {
+    upstreamRes = await fetchPrivate(targetUrl, {
       method: req.method,
       headers,
       body,

@@ -22,6 +22,12 @@ test("unknown hosts cannot reach pages, private API routes or public widgets", a
     expect(res.status()).toBe(421);
     expect(res.headers()["cache-control"]).toContain("no-store");
   }
+  const unknown = await request.post(harbor + proxy + "/organizer/site", {
+    headers: { host: "absent.example.invalid", "x-forwarded-host": "localhost:3424" },
+    data: { action: "publish", revision: 0 }
+  });
+  expect(unknown.status()).toBe(421);
+  expect(unknown.headers()["cache-control"]).toContain("no-store");
   const actual = await request.get(harbor + proxy + "/site", {
     headers: { "x-forwarded-host": "localhost:3424", "x-company-id": "orchard" }
   });

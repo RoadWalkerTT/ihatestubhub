@@ -213,167 +213,176 @@ export class TicketingService {
     identityId: string;
     requestedQuantity: number;
   }) {
-    const ev = await this.getEventOrThrow(input.eventId);
-    if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
-      throw new Error("Lottery registration window is already closed for this event.");
-    }
+    // Registrations run together but must commit before a draw reads its entrants.
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          allocation: events.allocation, lotteryStatus: events.lotteryStatus, policyConfig: events.policyConfig,
+          tierId: ticketTiers.id,
+          fan: {
+            role: identities.role,
+            isBanned: identities.isBanned,
+            verificationLevel: identities.verificationLevel,
+            verificationExpiresAt: identities.verificationExpiresAt
+          }
+        })
+        .from(events)
+        .leftJoin(ticketTiers, and(eq(ticketTiers.eventId, events.id), eq(ticketTiers.id, input.tierId)))
+        .leftJoin(identities, eq(identities.id, input.identityId))
+        .where(eq(events.id, input.eventId))
+        .for("share", { of: events });
+      if (!row) throw new Error(`Event not found: ${input.eventId}`);
+      const { fan: ident, tierId, ...ev } = row;
+      if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
+        throw new Error("Lottery registration window is already closed for this event.");
+      }
 
-    const [ident] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, input.identityId));
-    if (!ident) throw new Error("Identity not found.");
-    if (ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
+      if (!ident) throw new Error("Identity not found.");
+      if (ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
 
-    if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
-      throw new Error(
-        `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${effectiveVerificationLevel(ident)}.`
-      );
-    }
+      if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
+        throw new Error(
+          `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${effectiveVerificationLevel(ident)}.`
+        );
+      }
 
-    if (
-      input.requestedQuantity < 1 ||
-      input.requestedQuantity > ev.policyConfig.maxTicketsPerIdentity
-    ) {
-      throw new Error(
-        `Requested quantity must be between 1 and ${ev.policyConfig.maxTicketsPerIdentity}.`
-      );
-    }
+      if (
+        input.requestedQuantity < 1 ||
+        input.requestedQuantity > ev.policyConfig.maxTicketsPerIdentity
+      ) {
+        throw new Error(
+          `Requested quantity must be between 1 and ${ev.policyConfig.maxTicketsPerIdentity}.`
+        );
+      }
 
-    const [tier] = await this.db
-      .select()
-      .from(ticketTiers)
-      .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId)));
-    if (!tier) throw new Error("Ticket tier not found for event.");
+      if (!tierId) throw new Error("Ticket tier not found for event.");
 
-    const existing = await this.db
-      .select()
-      .from(lotteryEntries)
-      .where(
-        and(eq(lotteryEntries.eventId, input.eventId), eq(lotteryEntries.identityId, input.identityId))
-      );
-    if (existing.length > 0) {
-      throw new Error("Identity already entered this event's verified lottery.");
-    }
-
-    const [entry] = await this.db
-      .insert(lotteryEntries)
-      .values({
-        id: uid("lot"),
-        eventId: input.eventId,
-        tierId: input.tierId,
-        identityId: input.identityId,
-        requestedQuantity: input.requestedQuantity,
-        allocatedQuantity: 0,
-        status: "PENDING"
-      })
-      .returning();
-
-    return entry!;
+      const [entry] = await tx
+        .insert(lotteryEntries)
+        .values({
+          id: uid("lot"),
+          eventId: input.eventId,
+          tierId: input.tierId,
+          identityId: input.identityId,
+          requestedQuantity: input.requestedQuantity,
+          allocatedQuantity: 0,
+          status: "PENDING"
+        })
+        .onConflictDoNothing({ target: [lotteryEntries.eventId, lotteryEntries.identityId] })
+        .returning();
+      if (!entry) throw new Error("Identity already entered this event's verified lottery.");
+      return entry;
+    });
   }
 
   async runLotteryDraw(input: { eventId: string; publicBeacon: string }) {
-    const ev = await this.getEventOrThrow(input.eventId);
-    if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
-      throw new Error("Lottery has already been drawn.");
-    }
+    // Keep registration closed until winners, waitlists, inventory and audit commit together.
+    return this.db.transaction(async (tx) => {
+      const [ev] = await tx.select().from(events).where(eq(events.id, input.eventId)).for("update");
+      if (!ev) throw new Error(`Event not found: ${input.eventId}`);
+      if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
+        throw new Error("Lottery has already been drawn.");
+      }
 
-    const tiers = await this.db
-      .select()
-      .from(ticketTiers)
-      .where(eq(ticketTiers.eventId, input.eventId));
-
-    const proofs = [];
-
-    for (const tier of tiers) {
-      const entries = await this.db
+      const tiers = await tx
         .select()
-        .from(lotteryEntries)
-        .where(and(eq(lotteryEntries.eventId, input.eventId), eq(lotteryEntries.tierId, tier.id)));
+        .from(ticketTiers)
+        .where(eq(ticketTiers.eventId, input.eventId))
+        .orderBy(ticketTiers.id)
+        .for("update");
 
-      const availableCapacity = Math.max(0, tier.totalCapacity - tier.allocatedCount);
-      const proof = runVerifiableLotteryDraw({
-        secretSeedHex: ev.lotterySecretSeedHex,
-        expectedCommitmentHash: ev.lotteryCommitmentHash,
-        publicBeacon: `${input.publicBeacon}:${tier.id}`,
-        entries: entries.map((e) => ({
-          entryId: e.id,
-          identityId: e.identityId,
-          requestedQuantity: e.requestedQuantity
-        })),
-        totalCapacity: availableCapacity
+      const proofs = [];
+
+      for (const tier of tiers) {
+        const entries = await tx
+          .select()
+          .from(lotteryEntries)
+          .where(and(eq(lotteryEntries.eventId, input.eventId), eq(lotteryEntries.tierId, tier.id)));
+
+        const availableCapacity = Math.max(0, tier.totalCapacity - tier.allocatedCount);
+        const proof = runVerifiableLotteryDraw({
+          secretSeedHex: ev.lotterySecretSeedHex,
+          expectedCommitmentHash: ev.lotteryCommitmentHash,
+          publicBeacon: `${input.publicBeacon}:${tier.id}`,
+          entries: entries.map((e) => ({
+            entryId: e.id,
+            identityId: e.identityId,
+            requestedQuantity: e.requestedQuantity
+          })),
+          totalCapacity: availableCapacity
+        });
+
+        for (const winner of proof.winners) {
+          await tx
+            .update(lotteryEntries)
+            .set({
+              allocatedQuantity: winner.allocatedQuantity,
+              status: "WON"
+            })
+            .where(eq(lotteryEntries.id, winner.entryId));
+        }
+
+        // Non-winners are automatically seeded into the deterministic FIFO waitlist
+        let pos = 1;
+        for (const wl of proof.waitlistOrder) {
+          await tx
+            .update(lotteryEntries)
+            .set({ status: "WAITLISTED", allocatedQuantity: 0 })
+            .where(eq(lotteryEntries.id, wl.entryId));
+
+          await tx.insert(waitlistEntries).values({
+            id: uid("wl"),
+            eventId: input.eventId,
+            tierId: tier.id,
+            identityId: wl.identityId,
+            // An exchange entry always reserves one seat, even after a group draw.
+            requestedQuantity: 1,
+            autoBuySetupIntentId: null,
+            status: "WAITING",
+            fifoPosition: pos++
+          });
+        }
+
+        await tx
+          .update(ticketTiers)
+          .set({ allocatedCount: tier.allocatedCount + proof.totalAllocatedSeats })
+          .where(eq(ticketTiers.id, tier.id));
+
+        proofs.push({ tierId: tier.id, tierName: tier.name, proof });
+      }
+
+      await tx
+        .update(events)
+        .set({ lotteryStatus: "DRAWN", lotteryBeacon: input.publicBeacon })
+        .where(eq(events.id, input.eventId));
+
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        eventId: input.eventId,
+        ticketId: null,
+        actorIdentityId: null,
+        action: "LOTTERY_DRAWN",
+        metadata: {
+          commitmentHash: ev.lotteryCommitmentHash,
+          revealedSeedHex: ev.lotterySecretSeedHex,
+          publicBeacon: input.publicBeacon,
+          tierProofSummaries: proofs.map((p) => ({
+            tierId: p.tierId,
+            winners: p.proof.winners.length,
+            waitlisted: p.proof.waitlistOrder.length,
+            allocatedSeats: p.proof.totalAllocatedSeats
+          }))
+        }
       });
 
-      for (const winner of proof.winners) {
-        await this.db
-          .update(lotteryEntries)
-          .set({
-            allocatedQuantity: winner.allocatedQuantity,
-            status: "WON"
-          })
-          .where(eq(lotteryEntries.id, winner.entryId));
-      }
-
-      // Non-winners are automatically seeded into the deterministic FIFO waitlist
-      let pos = 1;
-      for (const wl of proof.waitlistOrder) {
-        await this.db
-          .update(lotteryEntries)
-          .set({ status: "WAITLISTED", allocatedQuantity: 0 })
-          .where(eq(lotteryEntries.id, wl.entryId));
-
-        await this.db.insert(waitlistEntries).values({
-          id: uid("wl"),
-          eventId: input.eventId,
-          tierId: tier.id,
-          identityId: wl.identityId,
-          // An exchange entry always reserves one seat, even after a group draw.
-          requestedQuantity: 1,
-          autoBuySetupIntentId: null,
-          status: "WAITING",
-          fifoPosition: pos++
-        });
-      }
-
-      await this.db
-        .update(ticketTiers)
-        .set({ allocatedCount: tier.allocatedCount + proof.totalAllocatedSeats })
-        .where(eq(ticketTiers.id, tier.id));
-
-      proofs.push({ tierId: tier.id, tierName: tier.name, proof });
-    }
-
-    await this.db
-      .update(events)
-      .set({ lotteryStatus: "DRAWN", lotteryBeacon: input.publicBeacon })
-      .where(eq(events.id, input.eventId));
-
-    await this.db.insert(ticketAuditEvents).values({
-      id: uid("aud"),
-      eventId: input.eventId,
-      ticketId: null,
-      actorIdentityId: null,
-      action: "LOTTERY_DRAWN",
-      metadata: {
+      return {
+        eventId: input.eventId,
         commitmentHash: ev.lotteryCommitmentHash,
         revealedSeedHex: ev.lotterySecretSeedHex,
         publicBeacon: input.publicBeacon,
-        tierProofSummaries: proofs.map((p) => ({
-          tierId: p.tierId,
-          winners: p.proof.winners.length,
-          waitlisted: p.proof.waitlistOrder.length,
-          allocatedSeats: p.proof.totalAllocatedSeats
-        }))
-      }
+        tierProofs: proofs
+      };
     });
-
-    return {
-      eventId: input.eventId,
-      commitmentHash: ev.lotteryCommitmentHash,
-      revealedSeedHex: ev.lotterySecretSeedHex,
-      publicBeacon: input.publicBeacon,
-      tierProofs: proofs
-    };
   }
 
   // Call within a transaction. Both checkout preparation and issuance

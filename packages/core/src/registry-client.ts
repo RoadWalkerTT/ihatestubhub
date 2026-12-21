@@ -30,6 +30,45 @@ export function registryOrigin(value?: string) {
   return url.origin;
 }
 
+// Bursts from multiple web replicas can otherwise open hundreds of simultaneous
+// connections to one private listener. Bound requests awaiting headers separately
+// by origin. Never share results, cache authorization, or retry a write.
+const pending = new Map<string, { active: number; queue: Set<() => void> }>();
+
+export async function fetchPrivate(url: string, init: RequestInit) {
+  const origin = new URL(url).origin;
+  const pool = pending.get(origin) ?? { active: 0, queue: new Set<() => void>() };
+  pending.set(origin, pool);
+  if (pool.active < 24) {
+    pool.active++;
+  } else {
+    if (pool.queue.size >= 1024) throw new Error("Upstream busy.");
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        pool.queue.delete(start);
+        reject(new Error("Upstream busy."));
+      }, 3000);
+      pool.queue.add(start);
+    });
+  }
+  try {
+    init.signal?.throwIfAborted();
+    return await fetch(url, init);
+  } finally {
+    const next = pool.queue.values().next().value;
+    if (next) {
+      pool.queue.delete(next);
+      next();
+    } else if (--pool.active === 0) {
+      pending.delete(origin);
+    }
+  }
+}
+
 export async function lookupCompany(
   host: string | null,
   origin?: string,
@@ -57,7 +96,7 @@ export async function lookupCompany(
         "x-registry-request": requestId
       }
     } as const;
-    const response = await fetch(endpoint + lookupPath, options);
+    const response = await fetchPrivate(endpoint + lookupPath, options);
     if (response.headers.get("x-registry-request") !== requestId) throw new Error();
     if (response.status === 421) return null;
     if (response.status !== 200) throw new Error();

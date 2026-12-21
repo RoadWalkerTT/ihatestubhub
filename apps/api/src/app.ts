@@ -441,7 +441,13 @@ export function createApp(deps: AppDependencies) {
   });
 
   // --- Events & Lottery ---
-  app.get("/api/events", async (c) => c.json({ events: await ticketing.listEvents() }));
+  // A burst of identical public catalog reads shares only the current query on
+  // this company's API. Never retain a completed result or share private reads.
+  let catalog: ReturnType<typeof ticketing.listEvents> | undefined;
+  app.get("/api/events", async (c) => {
+    catalog ??= ticketing.listEvents().finally(() => { catalog = undefined; });
+    return c.json({ events: await catalog });
+  });
 
   app.post("/api/events", async (c) => {
     const actor = await requireRole(c, permissions.events);

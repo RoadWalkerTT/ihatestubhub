@@ -243,21 +243,17 @@ export class AuthService {
 
   async resolveSession(rawToken: string, now = new Date()) {
     const tokenHash = sha256Hex(rawToken);
-    const [session] = await this.db
-      .select()
+    // Check the session and its current role revision in one database snapshot.
+    const [row] = await this.db
+      .select({ session: authSessions, identity: identities })
       .from(authSessions)
+      .innerJoin(identities, eq(identities.id, authSessions.identityId))
       .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)));
-
-    if (!session) return null;
-    if (session.expiresAt.getTime() < now.getTime()) return null;
-
-    const [ident] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, session.identityId));
-    if (!ident || ident.isBanned || ident.role === "INACTIVE" || session.accessRevision !== ident.accessRevision) return null;
-
-    return { sessionId: session.id, identity: ident };
+    if (!row) return null;
+    const { session, identity } = row;
+    if (session.expiresAt.getTime() < now.getTime() || identity.isBanned ||
+        identity.role === "INACTIVE" || session.accessRevision !== identity.accessRevision) return null;
+    return { sessionId: session.id, identity };
   }
 
   async revokeSession(rawToken: string, now = new Date()) {
