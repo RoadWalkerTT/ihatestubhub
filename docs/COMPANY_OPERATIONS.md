@@ -19,9 +19,11 @@ npm ci
 npm run build
 npm run test:company
 npm run test:signin
+npm run trial:disaster
+npm run trial:disaster -- --gap
 ```
 
-The first drill creates two disposable stacks. It issues a ticket, records admission, restores the first company's database, switches back and confirms the other company remains available. It also rejects damaged and mixed-company backups. The second uses a local HTTPS server, temporary certificates and simulated DNS and email. Neither drill requires live provider credentials. The test stacks and temporary data are removed on completion.
+The first drill creates two disposable stacks. It issues a ticket, records admission, restores the first company's database, switches back and confirms the other company remains available. It also rejects damaged and mixed-company backups. The second uses a local HTTPS server, temporary certificates and simulated DNS and email. The [host loss drills](DISASTER_RECOVERY.md) replace both companies and check recovery with a current backup and one missing draft. All four checks run without live provider credentials. The test stacks and temporary data are removed on completion.
 
 For unattended setup of several companies, follow [batch provisioning](REPLICAS.md#prepare-a-batch) after initializing the registry.
 
@@ -108,4 +110,4 @@ Replace `BACKUP_ID` with the ID printed by `backup`. `backup` prints an ID and c
 5. To roll back, use `switch` with the previous database name while the site remains closed. A failed switch leaves the registration closed. Check `databases` and use `start` for the last confirmed selection. Keep both databases until reconciliation is complete.
 6. Publish the new TXT record from `challenge harbor` and run `npm run company -- resume harbor`. Confirm the site, staff access and [gate recovery](VENUE_SCANNING.md) before admitting guests.
 
-`npm run company -- stop harbor` stops a suspended or pending stack and retains its volume. `npm run company -- start harbor` brings it back. Neither automatically reopens the public site. This procedure covers individual company recovery on an available host. Complete host replacement and distributed cloud failover require separate rehearsals.
+`npm run company -- stop harbor` stops a suspended or pending stack and retains its volume. `npm run company -- start harbor` brings it back. Neither automatically reopens the public site. This procedure covers individual company recovery on an available host. For loss of the operator host, prepare [protected checkpoints](DISASTER_RECOVERY.md#prepare-protected-checkpoints) in advance. A full [independent-host rehearsal](DISASTER_RECOVERY.md#recover-on-a-clean-machine) and distributed cloud failover remain open.

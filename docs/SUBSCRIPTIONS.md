@@ -127,6 +127,8 @@ Every billing change writes a private snapshot before publishing the updated com
 
 Keep consistent protected copies of these files, the matching instance state and the state root's `receipt-*.private.json` reservations in independent backup storage. Pause writers during the copy. Back up relay settings through your private configuration process. The local snapshots share a disk with the instance. Budget space for one full snapshot per change and manage retention after validating off-host copies. Retain the current revision. A checksum detects a corrupted copy. Restore only from a trusted source.
 
+For complete [operator host recovery](DISASTER_RECOVERY.md), capture the ledger, its current revision, private delivery settings, all receipt reservations and ticket data in the same maintenance window. The host recovery command checks their consistency before initializing replacement storage. Reconcile newer provider and relay activity independently.
+
 Ticket database backups, restores and transfers do not copy or reset subscriptions. Coordinate cancellation and final billing separately when moving to self-hosting.
 
 ### Recover a lost account file

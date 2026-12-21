@@ -11,8 +11,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
 2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
 3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). Six local stress runs passed reconciliation. Repeat latency measurements on representative hardware. Five runs exceeded the proposed API target.
-4. **Next** · [P5.3 · Disaster recovery](#p5-scaling-and-cloud-operations). Restore an operator host and reconcile inventory, orders and admissions.
-5. [P5.4 · Cloud deployments](#p54-deployment-checks). Verify each authorized cloud target separately.
+4. [P5.3 · Disaster recovery](docs/DISASTER_RECOVERY.md#local-results). Local recovery and missing-write detection passed. Repeat on independent hardware with off-host backups and physical scanners.
+5. **Next** · [P5.4 · Multi-host provisioning](#p54-deployment-checks). Automate repeatable provisioning and verify each authorized cloud target separately.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -38,7 +38,7 @@ All versions before v1.0.0 are **Beta**. During Beta, verify fresh installations
 | **P2 · In progress** | Organizer onboarding and fan experience | Test two first-time tasks. An organizer publishes in under 15 minutes with a prepared payment account. A fan completes a direct purchase within 3 minutes. |
 | **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4 · In progress** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
-| **P5 · In progress** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Repeat the local load checks on deployment hardware, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
+| **P5 · In progress** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Repeat the local load checks on deployment hardware, rehearse disaster recovery on an independent host and verify the three cloud targets before managed rollout. |
 
 ### P0 launch checks
 
@@ -139,7 +139,9 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 - [x] **P5.2 · Local sales and gate load** · [Measure two companies across two replicas](docs/LOAD_TESTING.md#local-measurements) with 1,000 visitors, 500 lottery entries, 100 buyers and 50 scanners. Check last-seat races, expired holds, late refunds, offline replay and mixed traffic against both databases.
 - [x] **P5.2 · Local registry outage** · Measure slow lookups, suspend one company and stop the reader. Reject all 150 interrupted writes, preserve suspension on restart, then reconcile purchases and admissions after retries.
 - [ ] **P5.2 · Latency follow-up** · Profile lottery registration and payment reconciliation. Repeat sustained traffic on representative infrastructure with a separate load generator. The proposed 500 ms API p95 target remains open.
-- [ ] **P5.3 · Disaster recovery** · Rebuild an operator host and registry from protected backups. Measure downtime and data loss. Reconcile routes, billing, tickets, signed admissions and scanner queues before reopening.
+- [x] **P5.3 · Local host loss** · [Recover two companies on fresh volumes](docs/DISASTER_RECOVERY.md#local-results) from an encrypted copy. Reconcile billing, ownership and four signed admissions. Reopen the formerly active site after 24.316 seconds with no observed missing writes. Keep the suspended site closed.
+- [x] **P5.3 · Stale backup** · Detect one missing draft revision in 11.326 seconds. Keep both routes closed and API workers stopped.
+- [ ] **P5.3 · Independent host** · [Restore from off-host storage](docs/DISASTER_RECOVERY.md#recover-on-a-clean-machine) on a separate machine. Include real DNS, TLS, test inboxes, provider reconciliation and physical scanners. Record the full outage and missing writes per company.
 - [ ] **P5.4 · Provisioning** · Automate private multi-host provisioning and test repeat runs without duplicating resources. [Local Terraform checks](docs/MULTICLOUD.md#local-verification) cover mocked plans and containers.
 
 #### P5.4 deployment checks

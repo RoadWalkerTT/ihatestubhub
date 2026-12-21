@@ -29,7 +29,7 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Proceed with [P5.3 disaster recovery](#load-and-recovery) while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Proceed with [P5.4 multi-host provisioning](#cloud-deployments) while arranging participants and an independent recovery host. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
@@ -73,7 +73,9 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 **Performance follow-up.** Five of six runs exceeded the proposed 500 ms p95 for at least one successful API operation. Profile lottery entry and payment processing, repeat with a separate load driver on intended deployment hardware and include sustained traffic. Continue checking [company isolation](#company-isolation), inventory, admissions, errors, throughput and timing by operation. Keep HTML, provider delays, intentional rejections and injected failures separate. Use the [local results](../LOAD_TESTING.md#local-measurements) as a comparison point.
 
-**P5.3.** Rebuild on a clean replacement host using protected copies of the registry, private company settings, databases and [billing records](../SUBSCRIPTIONS.md#storage-and-recovery). Compare the last known writes with recovered data. Report downtime and any lost writes. Verify routes, suspended companies, ticket ownership, billing and scanner reconciliation before reopening.
+**P5.3.** The [local host loss rehearsal](../DISASTER_RECOVERY.md#local-results) rebuilt both companies from an encrypted copy, reconciled [billing records](../SUBSCRIPTIONS.md#storage-and-recovery), verified ticket ownership and drained both simulated scanner queues. The active site reopened after 24.316 seconds with no observed missing writes. A second run detected one missing draft revision in 11.326 seconds and kept both sites closed.
+
+Repeat the [recovery procedure](../DISASTER_RECOVERY.md#recover-on-a-clean-machine) on an independent host. Include backup retrieval, DNS and TLS, inbox and provider checks, physical scanner reconciliation and a separate record of the latest acknowledged writes. Measure total downtime and data loss per company before reopening approved routes.
 
 ## Optional managed hosting
 
@@ -83,6 +85,6 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 ## Cloud deployments
 
-For P5.4, keep a separate result for Cloud Run, ECS on Fargate and Azure Container Apps. Start with the [local checks and infrastructure requirements](../MULTICLOUD.md#local-verification). On each authorized deployment, verify image startup, private routing across hosts, registry availability, DNS, certificate renewal and recovery. Record the outcome and cleanup for each provider. A single Compute Engine installation cannot establish any of these managed-service results.
+For P5.4, automate private multi-host provisioning and verify repeated runs create no duplicate resources. Then keep a separate result for Cloud Run, ECS on Fargate and Azure Container Apps. Start with the [local checks and infrastructure requirements](../MULTICLOUD.md#local-verification). On each authorized deployment, verify image startup, private routing across hosts, registry availability, DNS, certificate renewal and recovery. Record the outcome and cleanup for each provider. A single Compute Engine installation cannot establish any of these managed-service results.
 
 Keep raw records private. Publish only the revision, environment, timings, aggregate counts, assistance, failures and cleanup status. Omit personal details, credentials, identifiers and ticket data.
