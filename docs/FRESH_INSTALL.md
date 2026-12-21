@@ -37,7 +37,7 @@ On 2026-12-21, both scripted runs passed on the same Mac with Docker Desktop (En
 | `fb48854` | Fresh install, HTTPS, sign-in, publication, restart and restore | 60 s |
 | `cb67ace` to `fb48854` | Same checks plus upgrade and rollback | 105 s |
 
-These timings measure automation on an existing Docker host. Public DNS, public certificate trust, real inbox delivery and first-time operator effort remain unverified. Repeat the upgrade between two tagged releases once both include compatible guided installers.
+These timings measure automation on an existing Docker host. They exclude public DNS, public certificate trust, real inbox delivery and first-time operator effort. Repeat the upgrade between two tagged releases once both include compatible guided installers.
 
 ## Hong Kong VM results
 
@@ -64,6 +64,21 @@ On 2026-12-21, an assisted installation of `43b0cf4` ran on a separate 8 GB Ubun
 The temporary DNS record was removed and the original records were checked for changes. Public and local DNS stopped returning the VM address before it was released. The VM and temporary mailbox were deleted within 28 minutes of creation. No instances, disks, snapshots or reserved addresses remained. The test network and temporary local files were removed, billing was unlinked and the project entered Google's deletion period. The temporary sign-in links are no longer usable.
 
 This run cannot establish delivery through an independent mailbox provider or the time a new operator needs to install the site. Use a dedicated external inbox for the operator trial below. The browser also reported a missing default `/favicon.ico` on the unbranded sign-in page. The form and language selector were usable.
+
+## Assisted mobile sign-in
+
+On 2026-12-21, a participant signed in to a fresh installation of `43b0cf4` on an 8 GB Hong Kong VM using mobile data and a real inbox. The [public operator check](SELF_HOSTING.md#public-operator-check) passed.
+
+| Who | Steps and evidence |
+| --- | --- |
+| Assistant | Provisioned the VM, set up temporary DNS and public HTTPS, installed the software and configured mail. Prerequisites and checkout took 59 seconds from startup script execution. Dependencies were ready at 77 seconds. The installer then ran for 164 seconds. |
+| Assistant | Started `npm run setup -- verify-public` and supplied a QR code, a temporary organizer alias and sign-in instructions. An authenticated relay forwarded requests over a private tunnel to Apple Mail on a Mac. Only the Mac held the mapping to the approved inbox. |
+| Participant | Confirmed using mobile data, receiving the new email and signing in to the studio. The participant entered the code on the website and kept the session open for verification. |
+| Server | Verified public DNS, certificate trust, the organizer page and API readiness. After the participant confirmed, the command matched a newly consumed code and an active session for the original administrator. |
+
+The participant ended the exercise after sign-in. The assistant closed the mail tunnel and restarted the installation with saved settings in 18 seconds. The Mac then verified public DNS, TLS, the organizer page and API readiness again. Publication and restore were covered separately in the [automated rehearsal](#public-https-and-email-rehearsal). This trial covered one approved recipient. First-time installation and hands-on time remain unmeasured.
+
+The assistant removed the temporary DNS record and verified the original records were unchanged. Local and public DNS stopped returning the trial address before VM deletion. Creation through deletion took 13 minutes 47 seconds. No instances, disks, snapshots or reserved addresses remained. The trial network, relay and temporary local files were removed. Billing was unlinked and the temporary project entered pending deletion.
 
 ## Try a separate host
 
