@@ -1,5 +1,7 @@
 # Single-host company operations
 
+For one team on a dedicated server, use [guided self-hosting](SELF_HOSTING.md). The commands below manage a shared web installation. Keep each installation’s private directory separate.
+
 A platform operator can run a dedicated API, PostgreSQL database and Redis instance for each company on one Docker host. The shared web process runs on the same host and reaches each API through its own loopback port. The [routing guide](COMPANIES.md) explains hostname matching, private API origins and the managed registry.
 
 This workflow uses production-mode authentication and persistent data. It defaults to free tickets with simulated charges disabled. It disables demo seeding, preview codes and sandbox resets. It does not create cloud infrastructure, change public DNS or send invitation emails.

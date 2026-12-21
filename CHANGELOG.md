@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Guided self-hosting
+- Added `npm run setup` for a [single-team free-event installation](docs/SELF_HOSTING.md) with persistent PostgreSQL, Redis and a loopback web service. The installer generates private credentials outside the checkout. Operators supply HTTPS and a code delivery relay.
+- Added status and stop commands and a disposable Docker test for organizer sign-in and restart.
+
 ### Purchase through admission
 - Added a [local HTTPS browser rehearsal](docs/DEPLOYMENT.md#purchase-through-admission) with separate organizer, buyer and gate staff sessions. It resumes an interrupted purchase, repeats the callback and return, scans the wallet QR and checks that one signed admission survives a duplicate scan.
 

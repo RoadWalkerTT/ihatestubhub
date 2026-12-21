@@ -73,6 +73,8 @@ When creating an event, presets requiring SMS show an unchecked **Allow entry wi
 
 ## Configure a real deployment
 
+For a new free-event site on one server, follow the [guided setup and first sign-in](SELF_HOSTING.md). It provisions the initial organizer and configures the delivery relay from private inputs.
+
 Use HTTPS and private, persistent PostgreSQL storage. Keep sandbox mode and demo seeding disabled. Follow the [deployment checklist](DEPLOYMENT.md#production-go-live-checklist). Deploy the web service and API together. Startup adds `access_revision` to identities, sessions and sign-in challenges with a default of zero for existing records. Upgrade all API replicas before assigning roles. Startup also creates missing tables and adds the OTP attempt column and optional `offline_scan_id` and `operator_id` columns on `gate_checkins`. Back up the database before upgrading. Existing staff accounts need assignments before online entry. Sync old queues before upgrading. Scans queued without an ID still follow the original duplicate review process.
 
 Set these private runtime values for the API in your hosting environment or [cloud secret manager](MULTICLOUD.md#private-configuration). Keep all of them out of `SITE_CONFIG_JSON`, public environment variables and version control.

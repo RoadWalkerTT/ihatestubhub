@@ -75,7 +75,7 @@ function writePrivate(path, value) {
   }
 }
 
-function readPrivate(path) {
+export function readPrivate(path) {
   try {
     if (realpathSync(path) !== path || statSync(path).mode & 0o077) throw new Error();
     return JSON.parse(readFileSync(path, "utf8"));
@@ -86,7 +86,7 @@ function readPrivate(path) {
   }
 }
 
-function openState(dir, entry, create) {
+export function openState(dir, entry, create) {
   const path = join(dir, privateFile);
   const { id, host, api } = entry;
   if (!existsSync(path) && create) {
@@ -95,6 +95,7 @@ function openState(dir, entry, create) {
       id,
       host,
       api,
+      ...(entry.selfHost && { selfHost: entry.selfHost }),
       project: "fairfirst-" + handle(),
       credentials,
       current: "tickets",
@@ -105,6 +106,7 @@ function openState(dir, entry, create) {
   const state = readPrivate(path);
   if (
     state?.id !== id ||
+    Boolean(state.selfHost) !== Boolean(entry.selfHost) ||
     state.host !== host ||
     state.api !== api ||
     !/^fairfirst-[a-f0-9]{24}$/.test(state.project) ||
@@ -119,9 +121,9 @@ function openState(dir, entry, create) {
   return state;
 }
 
-function settings(dir) {
+function settings(dir, selfHost) {
   const path = join(dir, "settings.private.json");
-  const config = existsSync(path) ? readPrivate(path) : {};
+  const config = selfHost ? selfHost.mail : existsSync(path) ? readPrivate(path) : {};
   const allowed = [
     "ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN",
     "IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN", "IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN",
@@ -165,7 +167,7 @@ function settings(dir) {
   return env;
 }
 
-function dockerFor(state, dir) {
+export function localDocker() {
   const dockerEnv = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
@@ -182,10 +184,28 @@ function dockerFor(state, dir) {
     }).trim();
   if (!endpoint.startsWith("unix://") || (dockerEnv.DOCKER_CONTEXT && dockerEnv.DOCKER_HOST))
     throw new Error("Select a local Docker socket.");
+  return dockerEnv;
+}
+
+export function dockerFor(state, dir) {
+  const overlays = ["-f", composeFile];
+  const web = {};
+  if (state.selfHost) {
+    overlays.push("-f", join(root, "deploy", "compose.self-host.yml"));
+    web.SELF_HOST_PORT = state.selfHost.port;
+    web.SELF_HOST_ROUTES = JSON.stringify([{ id: state.id, host: state.host, api: state.api }]);
+    const ca = join(dir, "relay-ca.pem");
+    if (existsSync(ca)) {
+      if (realpathSync(ca) !== ca || !statSync(ca).isFile()) throw new Error("Invalid private CA file.");
+      overlays.push("-f", join(root, "deploy", "compose.relay-ca.yml"));
+      web.RELAY_CA_FILE = ca;
+    }
+  }
   const env = {
-    ...dockerEnv,
+    ...localDocker(),
+    ...web,
     ...state.credentials,
-    ...settings(dir),
+    ...settings(dir, state.selfHost),
     WEB_ORIGIN: "https://" + state.host,
     COMPANY_ID: state.id,
     COMPANY_PORT: new URL(state.api).port,
@@ -196,7 +216,7 @@ function dockerFor(state, dir) {
     try {
       return execFileSync(
         "docker",
-        ["compose", "--env-file", "/dev/null", "-p", state.project, "-f", composeFile, ...args],
+        ["compose", "--env-file", "/dev/null", "-p", state.project, ...overlays, ...args],
         { env, encoding: "utf8", stdio: "pipe", ...options }
       )?.trim();
     } catch {
@@ -220,8 +240,7 @@ function checkScope(compose, database, id) {
     throw new StackError("Storage binding mismatch.");
 }
 
-async function start(state, dir, ready, build = false) {
-  const compose = dockerFor(state, dir);
+export async function startStack(state, dir, ready, build = false, compose = dockerFor(state, dir)) {
   compose(["up", "--wait", "-d", "postgres", "redis"]);
   if (!state.initialized) {
     // All SQL identifiers are fixed. The generated password is validated hex and sent on stdin.
@@ -233,7 +252,7 @@ async function start(state, dir, ready, build = false) {
     // A lost volume must not silently initialize a replacement company.
     checkScope(compose, state.current, state.id);
   }
-  compose(["up", "--wait", build ? "--build" : "--no-build", "-d", "api"]);
+  compose(["up", "--wait", build ? "--build" : "--no-build", "-d", "api", ...(state.selfHost ? ["web"] : [])]);
   for (let attempt = 0; ; attempt++) {
     if (await ready(state).catch(() => false)) break;
     if (attempt === 4) throw new StackError("Scoped readiness failed.");
@@ -338,7 +357,7 @@ export async function manageStack(registry, entry, command, argument, ready) {
     return state.databases.map((db) => db + (db === state.current ? " (selected)" : "")).join("\n");
   try {
     if (command === "provision" || command === "start") {
-      await start(state, dir, ready, command === "provision");
+      await startStack(state, dir, ready, command === "provision");
       return "Company API ready.";
     }
     const compose = dockerFor(state, dir);
@@ -360,7 +379,7 @@ export async function manageStack(registry, entry, command, argument, ready) {
         "BEGIN; DELETE FROM auth_sessions; DELETE FROM auth_challenges; UPDATE identities SET passkey_registered=false,passkey_public_key_hex=NULL; COMMIT;"
       );
       try {
-        await start({ ...state, current: argument }, dir, ready);
+        await startStack({ ...state, current: argument }, dir, ready);
       } catch (error) {
         // Keep the site closed on failure. A subsequent start uses the last confirmed selection.
         compose(["stop", "api"]);

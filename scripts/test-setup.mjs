@@ -1,0 +1,274 @@
+// Exercise the actual installer in a fresh private directory. All credentials,
+// HTTPS traffic and persistent volumes belong to this disposable rehearsal.
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync
+} from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { dockerFor, localDocker, readPrivate } from "./company-stack.mjs";
+
+const tmp = mkdtempSync(join(realpathSync(tmpdir()), "ticket-setup-"));
+const dir = join(tmp, "data");
+const file = join(dir, "instance.private.json");
+const host = "tickets.example.invalid";
+const email = randomUUID() + "@example.invalid";
+const token = randomUUID();
+const docker = localDocker();
+const env = { ...docker, SELF_HOST_DIR: dir };
+
+function run(args, inputs = {}, expected = 0) {
+  const child = spawnSync(process.execPath, ["scripts/setup.mjs", ...args], {
+    env: { ...env, ...inputs },
+    encoding: "utf8",
+    timeout: 360000,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const result = child.stdout + child.stderr;
+  for (const value of [
+    email,
+    token,
+    "https://relay:8443",
+    ...Object.values(existsSync(file) ? readPrivate(file).credentials : {})
+  ])
+    assert.ok(!result.includes(value), "Installer diagnostics disclosed private settings");
+  assert.equal(child.status, expected, result);
+  return result;
+}
+
+async function portNumber() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = server.address().port;
+  server.close();
+  await once(server, "close");
+  return port;
+}
+
+// Model the trusted TLS terminator's loopback hop to the web container.
+function site(port, path, data, cookie, hostname = host) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: "127.0.0.1",
+        // Do not reuse a socket after the web container has restarted.
+        agent: false,
+        port,
+        path,
+        method: data ? "POST" : "GET",
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          host: hostname,
+          ...(cookie && { cookie }),
+          ...(data && { origin: "https://" + hostname, "content-type": "application/json" })
+        }
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (part) => (body += part));
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      }
+    );
+    req.on("error", reject);
+    req.end(data ? JSON.stringify(data) : undefined);
+  });
+}
+
+const receiver = `
+const https=require("node:https");
+let input="";
+process.stdin.on("data",part=>input+=part).on("end",()=>{
+  const {cert,key,email,token}=JSON.parse(input);
+  const server=https.createServer({cert,key},async (req,res)=>{
+    let raw="";
+    for await (const part of req) raw+=part;
+    const body=JSON.parse(raw);
+    if(req.url!=="/send"||req.headers.authorization!=="Bearer "+token||body.email!==email){
+      res.writeHead(403).end();return;
+    }
+    process.stdout.write(body.code+"\\n");
+    res.writeHead(202).end();
+  });
+  server.listen(8443,"0.0.0.0",()=>console.log("ready"));
+});`;
+
+const name = "setup-mail-" + randomUUID();
+let relay;
+try {
+  const port = await portNumber();
+  const cert = join(dir, "relay-ca.pem"),
+    key = join(tmp, "key.pem");
+  mkdirSync(dir, { mode: 0o700 });
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-nodes",
+      "-newkey",
+      "rsa:2048",
+      "-x509",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=relay",
+      "-addext",
+      "subjectAltName=DNS:relay",
+      "-keyout",
+      key,
+      "-out",
+      cert
+    ],
+    { stdio: "pipe" }
+  );
+  chmodSync(cert, 0o644);
+  const config = {
+    SELF_HOST_ORIGIN: "https://" + host,
+    SELF_HOST_PORT: String(port),
+    ORGANIZER_EMAIL: email,
+    OTP_DELIVERY_URL: "https://relay:8443/send",
+    OTP_DELIVERY_TOKEN: token,
+    DEMO_SANDBOX_MODE: "true",
+    PROVIDER_PILOT: "true",
+    PAYMENT_PROVIDER: "stripe",
+    COMPOSE_PROJECT_NAME: "ignored"
+  };
+  assert.match(run([], { ...config, OTP_DELIVERY_URL: "http://relay" }, 1), /HTTPS mail relay/);
+  assert.equal(existsSync(file), false);
+  const busy = createServer();
+  busy.listen(port, "127.0.0.1");
+  await once(busy, "listening");
+  try {
+    assert.match(run([], config, 1), /web port is unavailable/);
+    assert.equal(existsSync(file), false);
+  } finally {
+    busy.close();
+    await once(busy, "close");
+  }
+  console.log("Starting guided setup in a disposable Docker project.");
+  assert.match(run([], config), /No active organizer session/);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const before = readFileSync(file);
+  const state = readPrivate(file);
+  const compose = dockerFor(state, dir);
+  const services = JSON.parse(compose(["config", "--format", "json"])).services;
+  for (const service of ["postgres", "redis", "api"]) assert.ok(!services[service].ports?.length);
+  for (const secret of [token, email, ...Object.values(state.credentials)])
+    assert.ok(!JSON.stringify(services.web).includes(secret));
+  const health = JSON.parse((await site(port, "/api-proxy/health")).body);
+  assert.ok(
+    health.demoSandboxMode === false &&
+      health.dbDriver === "postgres" &&
+      health.coordinator === "redis" &&
+      health.paymentProvider === "mock-psp"
+  );
+  assert.equal(
+    (await site(port, "/api-proxy/ready", undefined, undefined, "other.example.invalid")).status,
+    421
+  );
+  assert.equal((await site(port, "/api-proxy/api/pilot")).status, 404);
+  assert.equal((await site(port, "/organizer")).status, 200);
+
+  // Supply the disposable private key over stdin. There is no host port, log
+  // driver or external mail provider. Only the public certificate is mounted.
+  console.log("Private web proxy and host routing passed. Starting the test relay.");
+  const image = compose(["images", "-q", "api"]);
+  relay = spawn(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "--log-driver",
+      "none",
+      "-i",
+      "--name",
+      name,
+      "--network",
+      state.project + "_default",
+      "--network-alias",
+      "relay",
+      image,
+      "node",
+      "-e",
+      receiver
+    ],
+    { env: docker, stdio: ["pipe", "pipe", "pipe"] }
+  );
+  const lines = createInterface({ input: relay.stdout })[Symbol.asyncIterator]();
+  relay.stdin.end(
+    JSON.stringify({ key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8"), email, token })
+  );
+  assert.ok((await lines.next()).value === "ready", "Local test relay did not start.");
+  const path = "/api-proxy/api/auth/";
+  const challenge = await site(port, path + "otp/request", { email });
+  assert.equal(challenge.status, 201);
+  const data = JSON.parse(challenge.body);
+  assert.deepEqual(Object.keys(data).sort(), ["challengeId", "expiresAt"]);
+  const code = (await lines.next()).value;
+  assert.ok(/^\d{6}$/.test(code));
+  const login = await site(port, path + "otp/verify", { challengeId: data.challengeId, code });
+  assert.equal(login.status, 200);
+  assert.ok(JSON.parse(login.body).identity.role === "ORGANIZER_ADMIN");
+  const header = login.headers["set-cookie"][0];
+  assert.ok(header.includes("Secure") && header.includes("HttpOnly") && header.includes("SameSite=Lax"));
+  const cookie = header.split(";")[0];
+  const created = await site(
+    port,
+    "/api-proxy/api/events",
+    {
+      slug: "first-free-event",
+      name: "Community day",
+      city: "Test City",
+      venueName: "Hall",
+      startsAt: new Date(Date.now() + 3600000).toISOString(),
+      policyConfig: { identityVerificationLevel: "EMAIL_ONLY" },
+      tiers: [{ name: "General", faceValueCents: 0, totalCapacity: 10 }]
+    },
+    cookie
+  );
+  assert.equal(created.status, 201);
+  assert.equal(JSON.parse(created.body).tiers[0].faceValueCents, 0);
+  assert.match(run(["status"]), /An organizer session is active/);
+  console.log("Organizer sign-in confirmed. Rehearsing a stop and restart.");
+  assert.match(run(["stop"]), /Storage retained/);
+  assert.match(run(["status"], {}, 1), /Site unavailable/);
+  assert.match(
+    run([], { ...config, ORGANIZER_EMAIL: randomUUID() + "@example.invalid" }),
+    /An organizer session is active/
+  );
+  assert.ok(readFileSync(file).equals(before), "Restart replaced private state");
+  assert.ok(
+    JSON.parse((await site(port, path + "session", undefined, cookie)).body).identity.role ===
+      "ORGANIZER_ADMIN"
+  );
+  const events = JSON.parse((await site(port, "/api-proxy/api/events")).body).events;
+  assert.deepEqual(
+    events.map((event) => event.slug),
+    ["first-free-event"]
+  );
+  assert.equal((await site(port, path + "logout", {}, cookie)).status, 200);
+  assert.match(run(["status"]), /No active organizer session/);
+  console.log("Free-event setup, private ports, HTTPS mail, organizer access, restart and logout passed.");
+} finally {
+  if (relay) spawnSync("docker", ["rm", "-f", name], { env: docker, stdio: "ignore" });
+  if (existsSync(file)) {
+    const state = readPrivate(file);
+    assert.match(state.project, /^fairfirst-[a-f0-9]{24}$/);
+    dockerFor(state, dir)(["down", "-v", "--rmi", "local"]);
+  }
+  rmSync(tmp, { recursive: true, force: true });
+}

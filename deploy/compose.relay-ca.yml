@@ -1,0 +1,10 @@
+# Optional trust anchor for an operator's private HTTPS mail relay.
+services:
+  api:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/relay-ca.pem
+    volumes:
+      - type: bind
+        source: ${RELAY_CA_FILE:?Missing relay CA certificate}
+        target: /run/relay-ca.pem
+        read_only: true

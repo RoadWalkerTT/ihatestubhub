@@ -1,0 +1,29 @@
+# Applied to compose.company.yml by npm run setup.
+services:
+  api:
+    ports: !reset []
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SELF_HOST_PORT:?Run npm run setup}:3000"
+    environment:
+      COMPANY_ROUTES_JSON: ${SELF_HOST_ROUTES:?Run npm run setup}
+      SITE_CONFIG_JSON: ${SITE_CONFIG_JSON:?Run npm run setup}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >
+          require('node:http').get({hostname:'127.0.0.1',port:3000,
+          path:'/api-proxy/ready',headers:{host:JSON.parse(process.env.COMPANY_ROUTES_JSON)[0].host}},
+          res=>process.exit(res.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      interval: 3s
+      timeout: 5s
+      retries: 20

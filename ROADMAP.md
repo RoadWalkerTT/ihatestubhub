@@ -7,7 +7,7 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 | Priority | Outcome | Acceptance criteria |
 | --- | --- | --- |
 | **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
-| **P1** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
+| **P1 · In progress** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
 | **P2** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
 | **P3** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
@@ -36,10 +36,10 @@ The completed checks below use local simulations. See the [customer and payment 
 
 ### P1 · Guided self-hosting
 
-The next development priority is a guided setup for a single team. The external P0 checks above remain required before that team opens paid sales.
+The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The external P0 checks above remain required before a team opens paid sales.
 
-- [ ] **P1.1** · Guide a first-time operator through a private installation, from prerequisites and a fresh data directory to the first organizer sign-in. Start with free events. Keep credentials outside the checkout.
-- [ ] **P1.2** · Show which readiness checks passed, which need operator action and how to retry. Keep payment and stricter identity checks optional for teams that do not use them.
+- [x] **P1.1** · Guide a first-time operator from a private installation to organizer sign-in. Rehearse setup, code delivery, login, restart and logout with disposable Docker services and a local HTTPS relay. Keep credentials outside the checkout.
+- [ ] **Next · P1.2** · Show which readiness checks passed, which need operator action and how to retry. Keep payment and stricter identity checks optional for teams that do not use them.
 - [ ] **P1.3** · Guide a backup, upgrade and restore rehearsal. Verify that published settings, issued tickets and admission history survive the operation.
 
 ## Available in v0.6.0
