@@ -115,15 +115,18 @@ This check uses the operator’s synthetic authorization and a test method subst
 
 ### P4.6 external verification result
 
-**Partially verified on 2026-12-21 UTC.** The recovery trial ran against a fresh temporary Stripe sandbox with CLI 1.57.0 and SDK 23.4.0. The final run used the collector and callback fixes in `c60fe75`. The command exited with a failure at dispute resolution. The test key returned HTTP 403 when reading disputes.
+**Dispute closure passed, reported by the operator on 2026-12-21 UTC.** The operator ran [`npm run trial:dispute`](#connect-for-dispute-closure) from revision `8a0c2d5` and shared the success message. The check created a new USD 19 test payment, verified signed `invoice.paid` and `charge.dispute.created` events and blocked a conflicting refund. After submitting test evidence, the receiver verified `charge.dispute.closed`. A fresh Stripe read and the hosting ledger both showed `won` for the disputed payment.
 
-| Check | Evidence from the final run |
+The next simulated billing month left collection disabled, with only the original paid invoice and no refunds. The trial confirmed deletion of its test customer. This result covers the new test dispute only. The earlier sandbox disputes were left untouched.
+
+**Earlier recovery trial on 2026-12-21 UTC.** The temporary Stripe sandbox used CLI 1.57.0 and SDK 23.4.0 with the collector and callback fixes in `c60fe75`. The command stopped at dispute resolution when Stripe denied dispute reads with HTTP 403. That run submitted no evidence.
+
+| Check | Evidence from the temporary sandbox |
 | --- | --- |
 | Incomplete setup | Stripe created a hosted setup session. The studio refused approval. Expiration and withdrawal left zero invoices for that customer. |
 | Replacement and refund | The receiver verified `invoice.payment_failed` and `invoice.paid`. The operator fixture switched test methods and retried on the same invoice. Repeating the approved refund left one successful USD 19 refund. The receiver verified `refund.created`. |
 | Bank authentication | Stripe required action and sent `invoice.payment_action_required`. The verified hosted invoice link became unavailable through the app after collection was disabled. The unpaid invoice was voided during cleanup. |
 | Dispute opening | The receiver verified `charge.dispute.created`. Stripe marked the charge disputed. The app stopped collection, refused a refund and showed that the outcome needed verification. |
-| Dispute closure | **Pending.** The restricted key could not read the dispute. No evidence was submitted and no signed closure was verified. Repeat the recovery trial in a dedicated sandbox with dispute read and write access. |
 
 Two issues surfaced during the earlier attempts. Stripe delivered a dispute before the original payment response. The receiver now looks up the [invoice payment](https://docs.stripe.com/api/invoice-payment/list) by payment intent and verifies it against the company ledger. When Stripe denies dispute details, the collector checks the [charge](https://docs.stripe.com/api/charges/object) linked to the verified payment. An unknown outcome stays `unverified` and blocks refunds and new collection. A permission error by itself never authorizes a refund.
 
@@ -214,4 +217,4 @@ A signed callback or explicit sync can discover a dispute. Review the evidence d
 
 The collector [finalizes](https://docs.stripe.com/api/invoices/finalize) one invoice with automatic advancement disabled and [requests payment](https://docs.stripe.com/api/invoices/pay) using a persisted attempt number and [idempotency key](https://docs.stripe.com/api/idempotent_requests). It excludes unrelated pending items and verifies the exact amount and currency. Hosting stores whole TWD, so the adapter converts TWD to hundredths for [Stripe charges](https://docs.stripe.com/currencies). JPY remains in whole units.
 
-Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. The [external recovery result](#p46-external-verification-result) covers the provider API and signed events. Complete the remaining dispute and hosted organizer checks before considering live collection.
+Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. The [external recovery result](#p46-external-verification-result) covers the provider API and signed events, including dispute closure. Complete the [hosted organizer walkthrough](#rehearse-with-an-organizer) before considering live collection.
