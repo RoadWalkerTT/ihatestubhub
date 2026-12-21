@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lte, desc } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDb } from "../db/client.js";
-import { events, gateAssignments as grants, identities } from "../db/schema.js";
+import {
+  events,
+  gateAssignments as grants,
+  gateReports,
+  identities,
+  ticketAuditEvents
+} from "../db/schema.js";
 
 export const staffEmail = z.string().trim().toLowerCase().email().max(254);
 
@@ -105,6 +111,72 @@ export async function acceptAssignment(db: AppDb, id: string, staffId: string) {
     )
     .returning();
   return row && { id: row.id };
+}
+
+// Serialize with heartbeats and revocation. A retry after a lost reply is safe
+// even when the last device has already closed this assignment.
+export async function retireScanner(db: AppDb, id: string, staffId: string, deviceId: string) {
+  return db.transaction(async (tx) => {
+    const [grant] = await tx
+      .select()
+      .from(grants)
+      .where(and(eq(grants.id, id), eq(grants.staffId, staffId), isNotNull(grants.acceptedAt)))
+      .for("update");
+    if (!grant) return "denied";
+    const devices = await tx.select().from(gateReports).where(eq(gateReports.assignmentId, id)).for("update");
+    const current = devices.find((row) => row.deviceId === deviceId);
+    if (current?.retiredAt) return "retired";
+    if (grant.revokedAt) return "denied";
+    if (
+      !current ||
+      current.pending ||
+      current.conflicts.length ||
+      Date.now() - current.lastSeen.getTime() > 90000
+    )
+      return "pending";
+
+    // A replacement invitation can recover the same browser's queue after an
+    // emergency revocation. Never supersede a different operator, device or lane.
+    const previous = await tx
+      .select({ report: gateReports })
+      .from(gateReports)
+      .innerJoin(grants, eq(grants.id, gateReports.assignmentId))
+      .where(
+        and(
+          eq(grants.staffId, staffId),
+          eq(grants.eventId, grant.eventId),
+          eq(grants.gateId, grant.gateId),
+          isNotNull(grants.revokedAt),
+          eq(gateReports.deviceId, deviceId),
+          isNull(gateReports.retiredAt)
+        )
+      )
+      .for("update");
+    if (previous.some(({ report }) => report.conflicts.length && !report.reviewed)) return "pending";
+    const retiredAt = new Date();
+    for (const row of [current, ...previous.map(({ report }) => report)]) {
+      await tx
+        .update(gateReports)
+        .set({ retiredAt, pending: 0, conflicts: [] })
+        .where(eq(gateReports.id, row.id));
+      await tx.insert(ticketAuditEvents).values({
+        id: randomUUID(),
+        eventId: grant.eventId,
+        actorIdentityId: staffId,
+        action: "SCANNER_RETIRED",
+        metadata: {
+          assignmentId: row.assignmentId,
+          finalAssignmentId: id,
+          gateId: grant.gateId,
+          deviceId,
+          previousPending: row.pending
+        }
+      });
+    }
+    if (devices.every((row) => row.retiredAt || row.id === current.id))
+      await tx.update(grants).set({ revokedAt: retiredAt }).where(eq(grants.id, id));
+    return "retired";
+  });
 }
 
 export async function revokeAssignment(db: AppDb, id: string) {

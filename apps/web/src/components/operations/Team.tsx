@@ -14,6 +14,7 @@ type Report = {
   pending: number;
   revision: number;
   lastSeen: string;
+  retiredAt: string | null;
   reviewed: boolean;
   conflicts: { ticketId: string; reason: string; scannedAtUnixSec: number }[];
 };
@@ -149,10 +150,14 @@ export function Team({
                 <strong>
                   {grant?.event} · {grant?.gateId} · {t.device} {report.deviceId.slice(0, 6)}
                 </strong>
-                <p>
-                  {t.queued.replace("{count}", String(report.pending))} · {stale ? t.lastSeen : t.reported}{" "}
-                  {new Date(report.lastSeen).toLocaleString(locale)}
-                </p>
+                {report.retiredAt ? (
+                  <p>{t.scannerRetired} · {new Date(report.retiredAt).toLocaleString(locale)}</p>
+                ) : (
+                  <p>
+                    {t.queued.replace("{count}", String(report.pending))} · {stale ? t.lastSeen : t.reported}{" "}
+                    {new Date(report.lastSeen).toLocaleString(locale)}
+                  </p>
+                )}
                 {report.conflicts.length > 0 && (
                   <>
                     {report.conflicts.map((item) => (

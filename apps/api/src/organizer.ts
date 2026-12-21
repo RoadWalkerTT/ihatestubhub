@@ -17,6 +17,7 @@ import {
   acceptAssignment,
   inviteStaff,
   listAssignments,
+  retireScanner,
   revokeAssignment,
   staffEmail
 } from "./services/staff.service.js";
@@ -216,6 +217,7 @@ export function organizerRoutes(
         .from(gateReports)
         .where(and(eq(gateReports.assignmentId, assignmentId), eq(gateReports.deviceId, input.deviceId)))
         .for("update");
+      if (prev?.retiredAt) return null;
       const same =
         prev &&
         prev.conflicts.length === input.conflicts.length &&
@@ -240,6 +242,14 @@ export function organizerRoutes(
       return { reviewed };
     });
     return result ? c.json(result) : c.json({ error: "Assignment unavailable." }, 403);
+  });
+  app.post("/api/staff/assignments/:id/retire", async (c) => {
+    const staff = await requireRole(c, ["GATE_STAFF"]);
+    const { deviceId } = z.strictObject({ deviceId: z.string().uuid() }).parse(await c.req.json());
+    const result = await retireScanner(db, c.req.param("id"), staff.id, deviceId);
+    if (result === "denied") return c.json({ error: "Assignment unavailable." }, 403);
+    if (result === "pending") return c.json({ error: "Sync and report an empty queue first." }, 409);
+    return c.json({ retired: true });
   });
   app.post("/api/organizer/reports/:id/review", async (c) => {
     const actor = await supervisor(c);

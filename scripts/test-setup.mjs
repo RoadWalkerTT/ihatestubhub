@@ -449,7 +449,7 @@ try {
   const hostedEnv = { ...env, ...config, COMPANY_STATE_DIR: hostedRoot, COMPANY_ROUTES_FILE: registry };
   function company(args, expected = 0, overrides = {}) {
     const child = spawnSync(process.execPath, ["scripts/company-admin.mjs", ...args], {
-      env: { ...hostedEnv, ...overrides },
+      env: { ...hostedEnv, ...(args[0].startsWith("move-") && { SELF_HOST_DIR: undefined }), ...overrides },
       encoding: "utf8",
       timeout: 240000,
       stdio: ["ignore", "pipe", "pipe"]
@@ -606,6 +606,121 @@ try {
   console.log(
     "Self-hosted to managed and back preserved the site, both tickets, admission, gate assignment and sign-in."
   );
+
+  // Separate CLI processes only exchange the request, authenticated copy and
+  // rollback receipt. Each command has access to its own installation settings.
+  const transfer = (from, to, name) => {
+    const src = join(from, name);
+    assert.equal(statSync(src).mode & 0o777, 0o600);
+    copyFileSync(src, join(to, name));
+  };
+  const moveId = (output) => output.match(/Prepared ([a-f0-9]{24})/)[1];
+  const moving = (step, id, expected) => company(["move-" + step, "harbor", ...(id ? [id] : [])], expected);
+  const canceled = moveId(moving("prepare"));
+  assert.match(moving("rollback", canceled), /Rollback verified/);
+  assert.match(moving("stage", canceled, 1), /migration step/);
+  const id = moveId(moving("prepare"));
+  const requestFile = id + ".request.private.json";
+  const packageFile = id + ".move";
+  const releaseFile = id + ".release.private.json";
+  transfer(hostedDir, dir, requestFile);
+  const requestKey = readPrivate(join(dir, requestFile)).key;
+  assert.match(run(["move-pack", id], {}, 1), /Stop the local/);
+  run(["stop"]);
+  compose(["start", "--wait", "postgres"]);
+  query(back, "UPDATE gate_assignments SET accepted_at=now() WHERE gate_id='EAST';");
+  assert.match(run(["move-pack", id], {}, 1), /retire every scanner/);
+  query(
+    back,
+    `INSERT INTO gate_reports (id,assignment_id,device_id,pending,conflicts,revision,reviewed,last_seen)
+    SELECT 'test',id,gen_random_uuid(),0,'[]',1,false,now() FROM gate_assignments WHERE gate_id='EAST';
+    UPDATE gate_assignments SET revoked_at=now() WHERE gate_id='EAST';`
+  );
+  assert.match(run(["move-pack", id], {}, 1), /retire every scanner/);
+  query(back, "UPDATE gate_reports SET retired_at=now(),pending=1;");
+  assert.match(run(["move-pack", id], {}, 1), /retire every scanner/);
+  query(back, "UPDATE gate_reports SET pending=0;");
+  const packed = run(["move-pack", id]);
+  assert.ok(!packed.includes(requestKey) && !existsSync(join(dir, requestFile)));
+  assert.match(run(["databases"]), /Migration [a-f0-9]{24} · sent/);
+  assert.match(run(["start"], {}, 1), /Migration in progress/);
+  assert.match(run(["move-reopen", id], {}, 1), /release is required/);
+  transfer(dir, hostedDir, packageFile);
+  const bytes = readFileSync(join(hostedDir, packageFile));
+  for (const privateValue of [email, requestKey, state.credentials.IDENTITY_PEPPER, "PGDMP"])
+    assert.ok(!bytes.includes(privateValue), "Plaintext in transfer");
+  bytes[bytes.length - 1] ^= 1;
+  writeFileSync(join(hostedDir, packageFile), bytes);
+  assert.match(moving("stage", id, 1), /authentication failed/);
+  assert.equal(existsSync(join(hostedDir, requestFile)), true);
+  assert.equal(readPrivate(hostedFile).current, first);
+  transfer(dir, hostedDir, packageFile);
+  const transferred = moving("stage", id).match(/Staged (recovery_[a-f0-9]{24})/)[1];
+  assert.equal(readPrivate(hostedFile).current, first);
+  assert.ok(!existsSync(join(hostedDir, requestFile)));
+  assert.match(moving("stage", id, 1), /migration step/);
+  assert.match(company(["switch", "harbor", transferred], 1), /Migration in progress/);
+  assert.equal(
+    sql(remote, transferred, "SELECT count(*) FROM gate_reports WHERE retired_at IS NOT NULL"),
+    "1"
+  );
+  assert.equal(sql(remote, transferred, "SELECT count(*) FROM auth_sessions"), "0");
+  const drift = "UPDATE tickets SET credential_version=credential_version";
+  sql(remote, transferred, drift + "+1;");
+  assert.match(moving("activate", id, 1), /reconcile writes/);
+  assert.equal(readPrivate(hostedFile).current, first);
+  sql(remote, transferred, drift + "-1;");
+  assert.match(moving("activate", id), /activated destination/);
+  assert.equal(readPrivate(hostedFile).current, transferred);
+  await assert.rejects(activate("resume"), /roll back the migration/);
+  assert.match(company(["status", "harbor"]), /Website published yes .*Events 1/);
+  assert.match(moving("rollback", id, 1), /Stop the local/);
+  company(["stop", "harbor"]);
+  remote(["start", "--wait", "postgres"]);
+  const change = "UPDATE tickets SET credential_version=credential_version+1;";
+  const revert = "UPDATE tickets SET credential_version=credential_version-1;";
+  for (const db of [transferred, first]) {
+    sql(remote, db, change);
+    assert.match(moving("rollback", id, 1), /reconcile writes/);
+    assert.equal(existsSync(join(hostedDir, releaseFile)), false);
+    assert.equal(readPrivate(hostedFile).current, transferred);
+    sql(remote, db, revert);
+  }
+  assert.match(moving("rollback", id), /Rollback verified/);
+  assert.equal(existsSync(registry + ".harbor.move"), false);
+  assert.equal(readPrivate(hostedFile).current, first);
+  assert.ok(!readPrivate(hostedFile).databases.includes(transferred));
+  assert.match(moving("activate", id, 1), /migration step/);
+  writeFileSync(join(dir, releaseFile), JSON.stringify({ id, release: randomUUID() }), { mode: 0o600 });
+  assert.match(run(["move-reopen", id], {}, 1), /Invalid rollback release/);
+  transfer(hostedDir, dir, releaseFile);
+  query(back, change);
+  assert.match(run(["move-reopen", id], {}, 1), /reconcile writes/);
+  query(back, revert);
+  assert.match(run(["move-reopen", id]), /reopened source/);
+  assert.ok(records(back) === issued);
+  assert.equal(await title(), "After snapshot");
+  await signIn();
+  console.log(
+    "Protected transfer, scanner checks, replay refusal and verified rollback preserved signed admission."
+  );
+
+  // Now commit a transfer in the other direction.
+  run(["stop"]);
+  const reverseId = moveId(run(["move-prepare"]));
+  transfer(dir, hostedDir, reverseId + ".request.private.json");
+  assert.match(moving("pack", reverseId), /Packed/);
+  transfer(hostedDir, dir, reverseId + ".move");
+  assert.match(run(["move-stage", reverseId]), /Staged/);
+  assert.match(run(["move-activate", reverseId]), /activated destination/);
+  assert.match(run(["move-finish", reverseId]), /Destination committed/);
+  run(["stop"]);
+  assert.match(run(["move-rollback", reverseId], {}, 1), /migration step/);
+  assert.match(run([]), /Local checks passed/);
+  assert.ok(records(readPrivate(file).current) === issued);
+  assert.equal(await title(), "After snapshot");
+  assert.match(company(["start", "harbor"], 1), /Migration in progress/);
+  console.log("Reverse transfer committed on the guided server. The previous managed server remains closed.");
 } finally {
   if (web && web.exitCode === null) web.kill("SIGTERM");
   if (relay) spawnSync("docker", ["rm", "-f", name], { env: docker, stdio: "ignore" });

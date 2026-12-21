@@ -44,6 +44,14 @@ async function fixture(t) {
   };
 }
 
+test("a private migration prevents routing even when the API is ready", async (t) => {
+  const { run, file, target } = await fixture(t);
+  writeFileSync(file + ".hall.move", "", { mode: 0o600 });
+  for (const command of ["verify", "issue", "resume"])
+    await assert.rejects(run(command, "hall"), /roll back the migration/);
+  assert.equal(target(), undefined);
+});
+
 test("only verified routes serve traffic and a suspension requires a new proof", async (t) => {
   const { run, read, target, expiry, setProof } = await fixture(t);
   assert.equal(target(), undefined);

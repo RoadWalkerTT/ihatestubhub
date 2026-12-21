@@ -5,7 +5,7 @@ import { MockPaymentAdapter } from "../adapters/payment.js";
 import { deliveryFromEnvironment, type DeliverCode } from "../adapters/code-delivery.js";
 import { createApp } from "../app.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
-import { gateAssignments } from "../db/schema.js";
+import { gateAssignments, gateReports, ticketAuditEvents } from "../db/schema.js";
 import { seedDemoData } from "../seed.js";
 import { provisionOperator } from "../services/staff.service.js";
 
@@ -139,6 +139,11 @@ describe("organizer and assigned gate access", () => {
     expect((await call(reportPath, colleague, report)).status).toBe(403);
     expect((await call(reportPath, staff, { ...report, token: "private" })).status).toBe(400);
     expect(await (await call(reportPath, staff, report)).json()).toEqual({ reviewed: false });
+    const retirePath = "staff/assignments/" + id + "/retire";
+    const first = { deviceId: report.deviceId };
+    expect((await call(retirePath, colleague, first)).status).toBe(403);
+    expect((await call(retirePath, adminToken, first)).status).toBe(403);
+    expect((await call(retirePath, staff, first)).status).toBe(409);
     const team = (await (await call("organizer/staff", adminToken)).json()) as {
       reports: { id: string; revision: number }[];
     };
@@ -148,6 +153,7 @@ describe("organizer and assigned gate access", () => {
     expect((await call(review, adminToken, { revision: revision + 1 })).status).toBe(409);
     expect((await call(review, adminToken, { revision })).status).toBe(200);
     expect(await (await call(reportPath, staff, report)).json()).toEqual({ reviewed: true });
+    expect((await call(retirePath, staff, first)).status).toBe(409);
     report.conflicts[0]!.ticketId = "another";
     expect(await (await call(reportPath, staff, report)).json()).toEqual({ reviewed: false });
     expect((await call("organizer/staff/" + id + "/revoke", adminToken, {})).status).toBe(200);
@@ -158,6 +164,37 @@ describe("organizer and assigned gate access", () => {
       );
     }
     expect((await call(gate + "bundle", staff)).status).toBe(403);
+    // Recover a revoked scanner on the same lane. A second device keeps the lane open.
+    const replacement = (await (await call("organizer/staff", adminToken, create)).json()) as { id: string };
+    const path = "staff/assignments/" + replacement.id;
+    expect((await call(path + "/accept", staff, {})).status).toBe(200);
+    const second = { deviceId: crypto.randomUUID() };
+    expect((await call(path + "/retire", staff, second)).status).toBe(409);
+    for (const device of [first, second]) {
+      expect((await call(path + "/report", staff, { ...device, pending: 0, conflicts: [] })).status).toBe(
+        200
+      );
+    }
+    expect((await call(path + "/retire", staff, first)).status).toBe(409);
+    expect((await call(review, adminToken, { revision: revision + 1 })).status).toBe(200);
+    await handle.db
+      .update(gateReports)
+      .set({ lastSeen: new Date(0) })
+      .where(eq(gateReports.assignmentId, replacement.id));
+    expect((await call(path + "/retire", staff, first)).status).toBe(409);
+    for (const device of [first, second]) {
+      expect((await call(path + "/report", staff, { ...device, pending: 0, conflicts: [] })).status).toBe(
+        200
+      );
+    }
+    expect((await call(path + "/retire", staff, first)).status).toBe(200);
+    expect((await call(path + "/report", staff, report)).status).toBe(403);
+    expect((await call(gate + "bundle", staff)).status).toBe(200);
+    for (let i = 0; i < 2; i++) expect((await call(path + "/retire", staff, second)).status).toBe(200);
+    expect((await call(gate + "bundle", staff)).status).toBe(403);
+    expect(
+      await handle.db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SCANNER_RETIRED"))
+    ).toHaveLength(3);
     const next = (await (await call("organizer/staff", adminToken, create)).json()) as { id: string };
     await handle.db
       .update(gateAssignments)

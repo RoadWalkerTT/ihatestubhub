@@ -15,6 +15,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { moveCommands, moveHelp } from "./move-package.mjs";
 import { maintenance, maintenanceArgs, SetupError } from "./setup-recovery.mjs";
 import { configuration, diagnose, proxyReady } from "./setup-diagnostics.mjs";
 import { parseCompanyRoutes } from "@ihatestubhub/core";
@@ -38,6 +39,7 @@ const usage = [
   "Run npm run setup to install or resume. Use npm run setup -- status or npm run setup -- stop.",
   "Use npm run setup -- backup, restore BACKUP_ID or databases. Restore creates an inactive copy.",
   "After stopping, run npm run setup -- upgrade or npm run setup -- switch DATABASE.",
+  moveHelp,
   "See docs/SELF_HOSTING.md before maintenance. Switching clears sign-in sessions and passkeys.",
   "Requires Node.js 22+, local Docker Compose, an HTTPS hostname and an HTTPS code delivery relay.",
   "The first run prompts for the website origin, web port, organizer inbox, relay URL and token.",
@@ -261,8 +263,9 @@ export function checkRelayCA(dir) {
 export async function setup(args, env = process.env, log = console.log) {
   const command = args[0] ?? "start";
   const recovery = maintenanceArgs(command, args);
+  const moving = moveCommands.includes(command) && args.length === (command === "move-prepare" ? 1 : 2);
   requireSetting(
-    recovery || (args.length <= 1 && ["start", "status", "stop", "--help"].includes(command)),
+    moving || recovery || (args.length <= 1 && ["start", "status", "stop", "--help"].includes(command)),
     usage
   );
   if (command === "--help") {
@@ -311,6 +314,13 @@ export async function setup(args, env = process.env, log = console.log) {
         "Check site.local.json, relay-ca.pem and the local Docker socket. Keep the saved instance file."
       );
     }
+    if (moving) {
+      const { move } = await import("./server-migration.mjs");
+      log(await move({ dir, state, compose, ready: proxyReady }, command, args[1]));
+      return;
+    }
+    if (state.move && !["status", "stop", "backup", "databases"].includes(command))
+      throw new SetupError("Migration in progress. Follow docs/MIGRATION.md before restarting or switching.");
     if (recovery) return await maintenance(command, args[1], state, dir, compose, log);
     if (command === "stop") {
       compose(["stop"]);
@@ -350,6 +360,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const action = process.argv[2];
     if (detail === usage) {
       console.error("Check the command and arguments with npm run setup -- --help.");
+    } else if (moveCommands.includes(action) || detail.startsWith("Migration in progress")) {
+      console.error("Keep traffic paused. Check the current migration step in docs/MIGRATION.md.");
     } else if (maintenanceArgs(action, process.argv.slice(2))) {
       if (action === "upgrade" || action === "switch")
         console.error(

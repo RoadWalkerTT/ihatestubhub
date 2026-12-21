@@ -18,6 +18,15 @@ import { checkRelayCA, guidedEntry, installation, privateDirectory, setup } from
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
 import { maintenance } from "./setup-recovery.mjs";
 import { managedMail, nextStep, usageReport } from "./managed-hosting.mjs";
+import {
+  checkRequest,
+  createRequest,
+  digest,
+  readTransfer,
+  seal,
+  unseal,
+  writeTransfer
+} from "./move-package.mjs";
 import { stageMove } from "./hosting-migration.mjs";
 import { backup, copyInstallation, openState, readPrivate, restore, startStack } from "./company-stack.mjs";
 
@@ -525,4 +534,54 @@ test("a failed copy comparison leaves both selections unchanged without rebindin
   assert.ok(readFileSync(file).equals(before));
   assert.equal(state.current, "tickets");
   assert.deepEqual(destination.databases, ["tickets"]);
+});
+
+test("one-time transfer packages bind the exact request, reject tampering and keep secrets private", (t) => {
+  const dir = temporary(t);
+  const { project } = openState(dir, installation(env), true);
+  const binding = digest(randomUUID());
+  const { request, release } = createRequest(project, true, binding);
+  assert.equal(request.releaseHash, digest(release));
+  assert.ok(!JSON.stringify(request).includes(release));
+  checkRequest(request, request.id, binding);
+  for (const change of [
+    { expires: Date.now() - 1 },
+    { version: 2 },
+    { id: "wrong" },
+    { site: "wrong" },
+    { key: randomUUID() }
+  ]) {
+    assert.throws(() => checkRequest({ ...request, ...change }, request.id, binding), /expired/);
+  }
+  const path = join(dir, "test.dump");
+  const file = join(dir, "test.move");
+  const content = Buffer.from("PGDMP" + randomUUID());
+  const metadata = { pepper: digest(randomUUID()) };
+  writeTransfer(path, content);
+  assert.throws(() => seal(request, metadata, path, digest("other")), /checksum/);
+  const packed = seal(request, metadata, path, digest(content));
+  for (const value of [metadata.pepper, request.key, content]) assert.ok(!packed.includes(value));
+  writeTransfer(file, packed);
+  assert.throws(() => writeTransfer(file, packed), /EEXIST/);
+  assert.deepEqual(unseal(request, file), { metadata, dump: content });
+  for (const change of [
+    { key: digest(randomUUID()) },
+    { project: "other" },
+    { id: "other" },
+    { expires: request.expires + 1 }
+  ])
+    assert.throws(() => unseal({ ...request, ...change }, file), /authentication failed/);
+  for (const index of [0, 15, packed.length - 17, packed.length - 1]) {
+    const corrupted = Buffer.from(packed);
+    corrupted[index] ^= 1;
+    writeFileSync(file, corrupted);
+    assert.throws(() => unseal(request, file), /authentication failed/);
+  }
+  writeFileSync(file, packed.subarray(0, 8));
+  assert.throws(() => unseal(request, file), /authentication failed/);
+  assert.throws(() => readTransfer(file, 7), /size/);
+  chmodSync(file, 0o644);
+  assert.throws(() => readTransfer(file), /private regular/);
+  symlinkSync(path, join(dir, "alias.move"));
+  assert.throws(() => readTransfer(join(dir, "alias.move")), /private regular/);
 });

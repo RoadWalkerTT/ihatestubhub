@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { ApiError, request } from "./api";
 
 export interface QueuedOfflineScan {
   // Older saved queues have no ID and continue to use duplicate detection.
@@ -39,12 +39,16 @@ export function useOfflineQueue(
   onReportError?: (error: unknown) => void
 ) {
   const key = scope ? "fairfirst.gate.v2." + scope : "fairfirst.gate.v1";
+  const marker = assignmentId && "fairfirst.gate.retired." + assignmentId;
+  const [closed, setClosed] = useState<string | null>(null);
+  const [emptyReport, setEmptyReport] = useState(false);
   const [scans, setScans] = useState<QueuedOfflineScan[]>([]);
   const [storageError, setStorageError] = useState(false);
   useEffect(() => {
     const restore = () => {
       try {
         setScans(read(key));
+        if (marker) setClosed(localStorage.getItem(marker));
         setStorageError(false);
       } catch {
         setStorageError(true);
@@ -53,12 +57,13 @@ export function useOfflineQueue(
     restore();
     window.addEventListener("storage", restore);
     return () => window.removeEventListener("storage", restore);
-  }, [key]);
+  }, [key, marker]);
 
   // Read at commit time so a response cannot erase scans added during the request.
   function commit(change: (current: QueuedOfflineScan[]) => QueuedOfflineScan[]) {
     try {
       const current = read(key);
+      if (marker && localStorage.getItem(marker)) return false;
       const next = change(current);
       if (next === current) return false;
       localStorage.setItem(key, JSON.stringify(next));
@@ -74,7 +79,8 @@ export function useOfflineQueue(
   // Report queue counts when connected. A supervisor can acknowledge rejected
   // records only. The exact ticket, timestamp and result must still match.
   useEffect(() => {
-    if (!assignmentId || storageError) return;
+    setEmptyReport(false);
+    if (!assignmentId || storageError || closed) return;
     const controller = new AbortController();
     let pending = false;
     async function report() {
@@ -101,7 +107,9 @@ export function useOfflineQueue(
             body: JSON.stringify({ deviceId, pending: queue.length, conflicts })
           }
         );
-        if (!response.reviewed || !conflicts.length || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
+        setEmptyReport(queue.length === 0);
+        if (!response.reviewed || !conflicts.length) return;
         const current = read(key);
         const retained = current.filter(
           (scan) =>
@@ -118,7 +126,10 @@ export function useOfflineQueue(
         }
       } catch (error) {
         // An outage or a revoked session must leave the local queue untouched.
-        if (!controller.signal.aborted) onReportError?.(error);
+        if (!controller.signal.aborted) {
+          setEmptyReport(false);
+          onReportError?.(error);
+        }
       } finally {
         pending = false;
       }
@@ -131,10 +142,40 @@ export function useOfflineQueue(
       clearInterval(timer);
       window.removeEventListener("online", report);
     };
-  }, [assignmentId, key, scans, storageError, onReportError]);
+  }, [assignmentId, key, scans, storageError, onReportError, closed]);
 
   return {
     storageError,
+    retired: closed === "retired",
+    retiring: closed === "closing",
+    canRetire: !storageError && scans.length === 0 && (emptyReport || closed === "closing"),
+    async retire() {
+      if (!assignmentId || !marker || !navigator.onLine) throw new Error("Unavailable");
+      const deviceId = localStorage.getItem("fairfirst.gate.device");
+      if (!deviceId || read(key).length) throw new Error("Check the device queue.");
+      // Block further entries in this profile, including other tabs. An interrupted
+      // request leaves a retryable marker. Never delete saved admissions here.
+      localStorage.setItem(marker, "closing");
+      setClosed("closing");
+      try {
+        if (read(key).length) throw new ApiError(409, "Check the device queue.");
+        await request("/api/staff/assignments/" + assignmentId + "/retire", {
+          method: "POST",
+          body: JSON.stringify({ deviceId })
+        });
+        localStorage.setItem(marker, "retired");
+        setClosed("retired");
+      } catch (error) {
+        // Only a definitive conflict should resume scanning. After a lost
+        // response the server might already have closed this assignment.
+        if (error instanceof ApiError && error.status === 409) {
+          localStorage.removeItem(marker);
+          setClosed(null);
+          setScans(read(key));
+        }
+        throw error;
+      }
+    },
     offlineQueue: scans.filter((s) => s.eventId === eventId),
     enqueue(scan: QueuedOfflineScan) {
       const item = { ...scan, scanId: globalThis.crypto?.randomUUID?.() };

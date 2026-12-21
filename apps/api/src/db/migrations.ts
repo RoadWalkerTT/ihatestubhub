@@ -285,6 +285,7 @@ CREATE TABLE IF NOT EXISTS gate_reports (
   revision INTEGER NOT NULL, reviewed BOOLEAN NOT NULL, last_seen TIMESTAMPTZ NOT NULL,
   UNIQUE(assignment_id, device_id)
 );
+ALTER TABLE gate_reports ADD COLUMN IF NOT EXISTS retired_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS site_state (
   id INTEGER PRIMARY KEY CHECK (id=1),
   revision INTEGER NOT NULL DEFAULT 0, draft JSONB, published JSONB, previous JSONB,

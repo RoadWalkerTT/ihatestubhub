@@ -334,7 +334,7 @@ export async function startStack(state, dir, ready, options = {}) {
 
 // Each selected copy must continue using the identity secret that produced its existing hashes.
 // Keep secrets exclusively in the private instance file, never in the archive manifest.
-function identityPepper(state) {
+export function identityPepper(state) {
   return state.identityPeppers?.[state.current] ?? state.credentials.IDENTITY_PEPPER;
 }
 
@@ -403,6 +403,11 @@ async function loadArchive(compose, state, dir, key) {
     (await checksum(file)) !== manifest.digest
   )
     throw new StackError("Backup does not match this company or checksum.");
+  return { database: restoreDump(compose, state.id, file), manifest };
+}
+
+// Call only with an authenticated package or a checked local backup.
+export function restoreDump(compose, sourceId, file) {
   const database = "recovery_" + handle();
   compose([...pg, "createdb", "-U", "postgres", "-O", "ticket_app", database]);
   const fd = openSync(file, "r");
@@ -424,7 +429,7 @@ async function loadArchive(compose, state, dir, key) {
   } finally {
     closeSync(fd);
   }
-  checkScope(compose, database, state.id);
+  checkScope(compose, database, sourceId);
   if (
     sql(
       compose,
@@ -433,7 +438,7 @@ async function loadArchive(compose, state, dir, key) {
     ) !== "0"
   )
     throw new StackError("Restored sign-in state is not empty.");
-  return { database, manifest };
+  return database;
 }
 
 function rememberDatabase(state, database, pepper) {
@@ -469,20 +474,36 @@ export async function copyInstallation(source, target, verify) {
   const key = await backup(source.compose, from, source.dir);
   const { database } = await loadArchive(compose, from, source.dir, key);
   verify(database);
+  adoptCopy(target, from.id, identityPepper(from), database);
+  saveInstance(dir, state);
+  return { key, database };
+}
+
+export function saveInstance(dir, state) {
+  writePrivate(join(dir, privateFile), state);
+}
+
+export function adoptCopy({ state, compose }, sourceId, pepper, database) {
+  if (
+    !companyId(sourceId) ||
+    !companyId(state.id) ||
+    !/^[a-f0-9]{64}$/.test(pepper) ||
+    !buildName.test(database) ||
+    state.databases.includes(database)
+  )
+    throw new StackError("Invalid migration copy.");
   clearSignIn(compose, database);
   // companyId accepted only lowercase ASCII ID characters. Never rewrite the source or selected database.
   const changed = sql(
     compose,
     database,
-    `UPDATE installation_scope SET company_id='${state.id}' WHERE id=1 AND company_id='${from.id}' RETURNING company_id;`
+    `UPDATE installation_scope SET company_id='${state.id}' WHERE id=1 AND company_id='${sourceId}' RETURNING company_id;`
   );
   if (changed !== state.id) throw new StackError("Unexpected restored binding.");
   checkScope(compose, database, state.id);
-  rememberDatabase(state, database, identityPepper(from));
+  rememberDatabase(state, database, pepper);
   if (state.selfHost && state.builds?.[state.current])
     state.builds = { ...state.builds, [database]: state.builds[state.current] };
-  writePrivate(join(dir, privateFile), state);
-  return { key, database };
 }
 
 export function clearSignIn(compose, database) {
@@ -494,13 +515,25 @@ export function clearSignIn(compose, database) {
   );
 }
 
+export function databaseList(state) {
+  const rows = state.databases.map((db) => db + (db === state.current ? " (selected)" : ""));
+  const move = state.move;
+  if (move) {
+    if (!/^[a-f0-9]{24}$/.test(move.id) || !["prepared", "sent", "staged", "active"].includes(move.phase))
+      throw new Error("Check the private migration state.");
+    rows.push("Migration " + move.id + " · " + move.phase + ". See docs/MIGRATION.md.");
+  }
+  return rows;
+}
+
 export async function manageStack(registry, entry, command, argument, ready) {
   if ((command === "switch" || command === "stop") && entry.status === "active")
     throw new Error("Suspend this site before stopping or switching its database.");
   const dir = directoryFor(registry, entry.id);
   const state = openState(dir, entry, command === "provision");
-  if (command === "databases")
-    return state.databases.map((db) => db + (db === state.current ? " (selected)" : "")).join("\n");
+  if (state.move && !["stop", "databases", "backup"].includes(command))
+    throw new Error("Migration in progress. Follow docs/MIGRATION.md before restarting or switching.");
+  if (command === "databases") return databaseList(state).join("\n");
   try {
     if (command === "provision" || command === "start") {
       await startStack(state, dir, ready, { build: command === "provision" });

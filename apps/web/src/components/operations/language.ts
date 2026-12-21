@@ -27,6 +27,7 @@ export function displayError(t: OperationsText, e: unknown, fallback = t.failed)
   if (msg.startsWith("Use a separate work")) return t.separate;
   if (msg.startsWith("Invitation expired")) return t.unavailable;
   if (/active assignment|assignment has been revoked|Assignment unavailable/.test(msg)) return t.noAccess;
+  if (msg.startsWith("Sync and report an empty queue")) return t.retirePending;
   if (msg.startsWith("This report changed")) return t.changedReport;
   if (msg.includes("SITE_CONFIG_JSON")) return t.invalidFile;
   if (e instanceof TypeError) return t.failed;

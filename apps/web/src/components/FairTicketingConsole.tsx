@@ -88,7 +88,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
       setAccessDenied(error.status);
     }
   }, [staffLane]);
-  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(
+  const { offlineQueue, enqueue, reconcile, storageError, retire, retired, retiring, canRetire } = useOfflineQueue(
     opsSelectedEventId,
     lane && JSON.stringify([lane.staff.id, lane.event.id, lane.gateId]),
     accessDenied ? undefined : lane?.id,
@@ -262,7 +262,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
 
   const venueAccess = lane || health?.demoSandboxMode ||
     sessionIdentity?.role === "ORGANIZER_ADMIN";
-  const activeDetailEventId = venueAccess && activeView === "ops" ? opsSelectedEventId : "";
+  const activeDetailEventId = !retired && !retiring && venueAccess && activeView === "ops" ? opsSelectedEventId : "";
   useEffect(() => {
     if (!activeDetailEventId || !connected || accessDenied) return;
     let current = true;
@@ -381,6 +381,17 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
   const myTickets = wallet?.tickets ?? [];
   const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
+
+  useEffect(() => {
+    if (!retired && !retiring) return;
+    opsRequest.current++;
+    setGateBundleState(null);
+    setScannerToken("");
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+  }, [retiring, retired]);
+
+  if (lane && retired) return <p role="status" className="work-success">{lane.messages.scannerRetired}</p>;
 
   // A revoked assignment or expired login must stop the camera and all entry
   // actions. Keep pending scans in the original browser profile for recovery.
@@ -613,7 +624,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
       {!lane && activeView === "ops" && !health?.demoSandboxMode && sessionIdentity?.role !== "ORGANIZER_ADMIN" && (
         <div className="page-container"><a href="/staff" className="pill-btn navy">{t.opsTabScanner}</a></div>
       )}
-      {(lane || (features.venueOps && venueAccess)) && activeView === "ops" && (
+      {!retiring && (lane || (features.venueOps && venueAccess)) && activeView === "ops" && (
         <VenueOpsView
           assignedGate={lane?.gateId}
           laneMessages={lane?.messages}
@@ -730,6 +741,19 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           }
           onNotify={(type, text) => setNotice({ type, text })}
         />
+      )}
+      {lane && (
+        <div className="work-card">
+          <p>{lane.messages.retireHint}</p>
+          <button
+            disabled={!connected || busy || !canRetire}
+            onClick={() => {
+              if (window.confirm(lane.messages.retireConfirm)) void runAction(retire, false);
+            }}
+          >
+            {lane.messages.retireScanner}
+          </button>
+        </div>
       )}
       {!lane && <SiteFooter />}
     </SiteContext.Provider>

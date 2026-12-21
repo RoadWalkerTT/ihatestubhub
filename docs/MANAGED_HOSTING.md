@@ -86,11 +86,13 @@ Multiply sampled cores by `core`, RAM GiB by `ramGiB` and PostgreSQL GiB by `dis
 
 ## Move a free-event site
 
+For different servers use the [protected transfer and rollback guide](MIGRATION.md). The local rehearsal above exercises both workflows using separate Docker projects on one machine.
+
 This is an offline copy between two trusted installations controlled by the same operator on one Docker host. Use the same release, hostname, public defaults and single organizer inbox. Both sides must have already been initialized. For a new destination, run the appropriate installer privately and leave public routing closed. Set `SELF_HOST_DIR` explicitly to the guided installation and retain the two company environment variables above.
 
 Use only the guided mail settings for this operation. Sites with paid tiers, charges, hosted payments, pending settlements, provider identity checks or external issuers need a separate migration plan. Never load an archive supplied by an untrusted party. The commands take their own fresh snapshot. They do not merge records.
 
-1. Pause public traffic, sync every scanner and reconcile outstanding work. Keep protected backups of both installations and the original routing settings. Suspend the managed route if active. Skip suspension if already pending or suspended.
+1. [Retire all scanners](VENUE_SCANNING.md#retire-scanners-before-moving-servers) while connected, then pause public traffic. Keep protected backups of both installations and the original routing settings. Suspend the managed route if active. Skip suspension if already pending or suspended.
 
    ```sh
    npm run company -- suspend harbor
@@ -107,6 +109,6 @@ Use only the guided mail settings for this operation. Sites with paid tiers, cha
 
    Record the source backup ID, prior destination database and new `recovery_…` name. Use that new name for `DATABASE`. Staging leaves both applications stopped and both original databases selected. Check available space and review the copy before switching. The identity secret for existing records follows the copy in the private instance file. Mail credentials, application passwords and provider settings stay with their respective installations.
 
-3. Select the copy using the command above. Keep the source stopped. Confirm site settings, administrator and team access, tickets and admission history. Point the HTTPS proxy to the selected web service. For managed hosting, use `verify` for a pending route or `resume` for a suspended route after refreshing its TXT record. For self-hosting, keep the managed route unavailable and run `npm run setup -- status`. Sign in again, re-register passkeys and check scanner queues before reopening.
+3. Select the copy using the command above. Keep the source stopped. Confirm site settings, administrator and team access, tickets and admission history. Point the HTTPS proxy to the selected web service. For managed hosting, use `verify` for a pending route or `resume` for a suspended route after refreshing its TXT record. For self-hosting, keep the managed route unavailable and run `npm run setup -- status`. Sign in again, re-register passkeys and invite the gate team again before reopening.
 
 4. If validation fails, leave traffic paused. Check `npm run company -- databases harbor` or `npm run setup -- databases`. Stop the destination before switching back to its previous selection. Reconcile any writes before restarting the source and restoring its original route. Keep both databases and private files until the team confirms recovery. Never run both copies against live traffic.

@@ -2,10 +2,20 @@
 // only needs a read-only mount of its parent directory.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { moveCommands, moveHelp } from "./move-package.mjs";
 import { loopbackOrigin, manageStack } from "./company-stack.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Resolver } from "node:dns/promises";
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
 import { isAbsolute } from "node:path";
 import { connect } from "node:tls";
 import { pathToFileURL } from "node:url";
@@ -16,6 +26,7 @@ const usage = [
   "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
+  moveHelp,
   "Offline copy: stage-managed ID | stage-self-host ID",
   "Manual setup: register ID HOST API | provision ID HOST PORT",
   "Keep private settings out of arguments. See docs/MANAGED_HOSTING.md."
@@ -190,6 +201,7 @@ export async function administer(file, args, checks = liveChecks) {
     onboard: 4,
     status: 2,
     usage: 2,
+    ...Object.fromEntries(moveCommands.map((name) => [name, name === "move-prepare" ? 2 : 3])),
     "stage-managed": 2,
     "stage-self-host": 2,
     provision: 4,
@@ -265,6 +277,15 @@ export async function administer(file, args, checks = liveChecks) {
     if (command === "status" || command === "usage") {
       const { inspectCompany } = await import("./managed-hosting.mjs");
       return await inspectCompany(file, current, command, checks.ready);
+    }
+    // A candidate may be healthy during private verification. Keep the route
+    // closed even for a CLI process without access to the private stack.
+    const barrier = file + "." + id + ".move";
+    if (["verify", "issue", "resume"].includes(command) && existsSync(barrier))
+      throw new Error("Finish or roll back the migration before enabling this route.");
+    if (moveCommands.includes(command)) {
+      const { moveCompany } = await import("./server-migration.mjs");
+      return await moveCompany(file, current, command, host, checks.ready, barrier);
     }
     if (command === "stage-managed" || command === "stage-self-host") {
       const { stageMove } = await import("./hosting-migration.mjs");

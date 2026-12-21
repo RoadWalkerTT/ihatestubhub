@@ -178,7 +178,9 @@ export async function inspectCompany(file, entry, command, ready) {
       entry.id + " · " + entry.host,
       "Private API ready. Storage, organizer and relay settings checked.",
       `Website published ${published === "t" ? "yes" : "no"} · Events ${events} · Gate assignments ${gates}`,
-      nextStep(entry)
+      state.move
+        ? "Migration in progress. Keep the route closed until move-finish or move-rollback."
+        : nextStep(entry)
     ].join("\n");
   } catch (error) {
     if (error instanceof SetupError) throw error;

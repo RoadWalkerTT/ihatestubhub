@@ -165,7 +165,7 @@ Open [Organizer studio](http://localhost:3000/organizer) after starting the sand
 
 Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md). Operators can [register, verify and suspend domains](./docs/COMPANIES.md#manage-company-domains) using `npm run company` and a private registry file.
 
-For operator-assisted hosting, follow the [managed hosting guide](docs/MANAGED_HOSTING.md). Run `npm run managed:web` with a private registry, onboard organizations, inspect each stack and rehearse moves between managed hosting and the free-event installer on one host.
+For operator-assisted hosting, follow the [managed hosting guide](docs/MANAGED_HOSTING.md). Run `npm run managed:web` with a private registry, onboard organizations, inspect each stack and rehearse moves between managed hosting and the free-event installer. [Moving between separate servers](docs/MIGRATION.md) includes scanner retirement, an encrypted handoff and verified rollback.
 
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 

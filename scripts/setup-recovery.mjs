@@ -1,4 +1,13 @@
-import { backup, checkScope, clearSignIn, dockerFor, restore, sql, startStack } from "./company-stack.mjs";
+import {
+  backup,
+  databaseList,
+  checkScope,
+  clearSignIn,
+  dockerFor,
+  restore,
+  sql,
+  startStack
+} from "./company-stack.mjs";
 import { configuration, diagnose, proxyReady } from "./setup-diagnostics.mjs";
 
 // Only fixed operator instructions may reach the terminal. Database output,
@@ -60,7 +69,7 @@ async function takeBackup(compose, state, dir, log) {
 export async function maintenance(command, argument, state, dir, compose, log) {
   if (!state.initialized) throw new SetupError("Finish the initial installation with npm run setup first.");
   if (command === "databases") {
-    for (const db of state.databases) log(db + (db === state.current ? " (selected)" : ""));
+    for (const row of databaseList(state)) log(row);
     return;
   }
   if (command === "switch" && (argument === state.current || !state.databases.includes(argument)))

@@ -54,7 +54,9 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P3.1 · Operator-assisted onboarding** · [Start a shared website and onboard a team](docs/MANAGED_HOSTING.md#bring-a-team-online) with isolated services, private mail settings and a pending domain. Exercise organizer sign-in through the web proxy after simulated DNS and TLS verification.
 - [x] **P3.2 · Organization management** · Check the route, private API, organizer, published site, events and gate assignments. [Sample each stack](docs/MANAGED_HOSTING.md#estimate-isolated-hosting-costs) and estimate monthly cost using operator-supplied rates.
 - [x] **P3.3 · Same-host rehearsal** · [Stage free-event sites in both directions](docs/MANAGED_HOSTING.md#move-a-free-event-site) while retaining the original databases. Check branding, tickets, signed admissions, gate assignments and fresh sign-in.
-- [ ] **Next · P3.4** · Rehearse moving a free-event organization between separate hosts, including protected transfer, verified rollback and offboarding offline scanners. Keep provider-bound and paid migrations separate until their callbacks and account ownership can be reconciled.
+- [x] **P3.4 · Separate-server workflow** · [Rehearse encrypted migration and verified rollback](docs/MIGRATION.md) between isolated local installations. [Retire offline scanners](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers) and block transfer while reported devices or accepted assignments remain open.
+- [ ] **Next · P3.5** · Run the [two-server field rehearsal](docs/MIGRATION.md#verify-on-separate-servers) on independent machines with trusted transport, private routing checks, physical scanners and a timed rollback before moving a live team.
+- [ ] Keep paid and provider-bound sites separate until callbacks, unsettled transactions and account ownership can be reconciled.
 - [ ] Compare representative sales and scanning loads against actual per-company hosting and support costs before deciding whether to pool any resources. Keep the isolated option.
 
 ## Available in v0.6.0

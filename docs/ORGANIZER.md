@@ -84,6 +84,8 @@ To change what customers see, set **Language** in the site editor, check the pre
 4. Follow the [gate checklist](VENUE_SCANNING.md). **Refresh** shows the latest device reports. Unreported or disconnected devices can have additional scans. Check each physical device before closing.
 5. After a shift, sync the queues and review rejected scans before revoking access. **Revoke** ends the specific invitation or assignment. Other gates remain available. An offline device can hold older verification data until it reconnects. If access was revoked with scans outstanding, secure the device for supervisor reconciliation.
 
+Before moving servers, [retire every scanner](VENUE_SCANNING.md#retire-scanners-before-moving-servers) while the original site is online. Check **Scanner retired** for each assigned device. A zero queue count alone is insufficient.
+
 ## Customer access
 
 Customers use **Account** on your site to request a six-digit code and verify their inbox. First-time verification creates a fan account. Keep staff addresses separate. Customers who only verify an inbox have the `EMAIL_ONLY` level. They cannot enter a lottery, join a waitlist or accept a transfer requiring SMS or government ID verification.

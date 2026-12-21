@@ -576,7 +576,7 @@ test("a one-hour outage, lost sync reply and browser restart produce one admissi
   }
 });
 
-test("two disconnected gates reconcile one admission and a supervisor-reviewed duplicate", async ({
+test("two disconnected gates reconcile one admission and a supervisor-reviewed duplicate before retirement", async ({
   page,
   browser
 }) => {
@@ -611,6 +611,7 @@ test("two disconnected gates reconcile one admission and a supervisor-reviewed d
         await staff.getByRole("button", { name: /Offline Verify/ }).click();
         await staff.getByRole("button", { name: "Queue Offline" }).click();
         await expect(sync(staff)).toBeDisabled();
+        await expect(staff.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
       })
     );
     expect((await attendance()).metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn);
@@ -628,6 +629,7 @@ test("two disconnected gates reconcile one admission and a supervisor-reviewed d
     const pending = devices[conflict]!;
     await expect(sync(devices[1 - conflict]!)).toHaveCount(0);
     await expect(pending.getByText(/DUPLICATE_SCAN/)).toBeVisible();
+    await expect(pending.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
     await expect(async () => {
       await page.getByRole("button", { name: "Refresh" }).click();
       const row = page.locator(".work-report").filter({ hasText: lanes[conflict]!.gate });
@@ -638,6 +640,51 @@ test("two disconnected gates reconcile one admission and a supervisor-reviewed d
     await expect(page.getByText(/Review recorded/)).toBeVisible();
     await pending.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(sync(pending)).toHaveCount(0);
+    for (const device of devices) {
+      const retire = device.getByRole("button", { name: "Retire this scanner" });
+      await expect(retire).toBeEnabled();
+      if (device !== pending) {
+        await device.route(
+          "**/retire",
+          (route) =>
+            route.fulfill({
+              status: 409,
+              json: { error: "Sync and report an empty queue first." }
+            }),
+          { times: 1 }
+        );
+        device.once("dialog", (dialog) => dialog.accept());
+        await retire.click();
+        await expect(device.getByText(messagesFor("en").retirePending)).toBeVisible();
+        await expect(device.locator("textarea")).toBeVisible();
+        await expect(retire).toBeEnabled();
+      } else {
+        // A lost response must not re-enable entry. Retrying acknowledges the
+        // original retirement even if that device closed the assignment.
+        await device.route(
+          "**/retire",
+          async (route) => {
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            await route.abort("failed");
+          },
+          { times: 1 }
+        );
+        device.once("dialog", (dialog) => dialog.accept());
+        await retire.click();
+        await expect(retire).toBeEnabled();
+        await expect(device.locator("textarea")).toHaveCount(0);
+      }
+      device.once("dialog", (dialog) => dialog.accept());
+      await retire.click();
+      await expect(device.getByText("Scanner retired")).toBeVisible();
+      await expect(device.locator("textarea")).toHaveCount(0);
+      await device.reload();
+      await expect(device.getByRole("button", { name: "Test scanner" })).toBeVisible();
+      await expect(device.getByRole("button", { name: "Open scanner" })).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(page.locator(".work-report").filter({ hasText: "Scanner retired" })).toHaveCount(2);
     const after = await attendance();
     expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
     const audit = after.recentAuditTrail.filter((row) => row.ticketId === ticket.id);

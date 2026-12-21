@@ -670,6 +670,29 @@ const translations = {
     "In Warteschlange · {count}",
     "待機中 {count}件"
   ],
+  retireScanner: ["Retire this scanner", "停用此掃描器", "Retirer ce scanner", "Scanner stilllegen", "この端末を停止"],
+  scannerRetired: ["Scanner retired", "掃描器已停用", "Scanner retiré", "Scanner stillgelegt", "端末を停止しました"],
+  retireHint: [
+    "Moving servers? Reconnect, sync every scan and resolve any conflicts before retiring this device at this gate.",
+    "準備遷移伺服器？請先連線、同步所有掃描並解決衝突，再停用此入口的裝置。",
+    "Changement de serveur ? Reconnectez-vous, synchronisez les scans et réglez les conflits avant de retirer cet appareil à cette entrée.",
+    "Serverwechsel? Vor der Stilllegung an diesem Eingang online gehen, alle Scans synchronisieren und Konflikte klären.",
+    "サーバー移行時は、再接続してすべてのスキャンを同期し、競合を解決してからこのゲートの端末を停止してください。"
+  ],
+  retirePending: [
+    "Sync this gate, ask a supervisor to review any earlier conflicts and retry after the next report.",
+    "同步此入口，請主管審核先前的衝突，並在下次回報後重試。",
+    "Synchronisez cette entrée, faites vérifier les conflits antérieurs et réessayez après le prochain rapport.",
+    "Eingang synchronisieren, frühere Konflikte prüfen lassen und nach dem nächsten Bericht erneut versuchen.",
+    "このゲートを同期し、過去の競合の確認を責任者に依頼して、次の報告後に再試行してください。"
+  ],
+  retireConfirm: [
+    "Retire this scanner at this gate? The last device closes the assignment. Returning requires a new invitation.",
+    "停用此入口的掃描器？最後一部裝置停用後將結束指派，需重新邀請。",
+    "Retirer ce scanner ? Le dernier appareil clôt l’affectation. Il faudra une nouvelle invitation.",
+    "Scanner stilllegen? Mit dem letzten Gerät endet die Zuweisung. Danach ist eine neue Einladung nötig.",
+    "この端末を停止しますか？最後の端末で担当が終了し、再招待が必要になります。"
+  ],
   lastSeen: ["Last seen", "最後連線", "Dernière connexion", "Zuletzt online", "最終接続"],
   reported: ["Reported", "回報時間", "Rapport du", "Gemeldet am", "報告日時"],
   reviewWait: [

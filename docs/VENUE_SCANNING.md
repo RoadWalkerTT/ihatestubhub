@@ -76,4 +76,16 @@ The assigned scanner reports its latest queue count on connection, queue changes
 
 In **Organizer studio → Gate team**, choose **Refresh**. For each outstanding device, reconnect it, open the same gate and synchronize. Select **Review conflicts**, verify the original entry with a supervisor and choose **Acknowledge rejected scans**. This records the decision in the audit trail. It clears only the matching rejected items on the next device report and never grants entry. Verify empty queues on each actual device before signing out or revoking an assignment.
 
-The [roadmap](../ROADMAP.md) tracks remaining physical device and network outage trials.
+## Retire scanners before moving servers
+
+An empty report can be stale. Collect every device and browser profile, including backups, and stop scanning before switching servers. No server can remotely erase a disconnected device or discover a queue that never reported.
+
+1. Keep the original site online. Close extra tabs. On each assigned scanner, open the original gate in `/staff` and [close the shift](#close-a-shift). Wait for the final empty report. Review every outstanding conflict, including any on an earlier revoked assignment.
+2. On each device choose **Retire this scanner** and confirm. This requires connectivity, a readable empty queue and an empty server report within 90 seconds. If the reply is lost, reconnect and retry. A successful retirement closes the reader and is recorded in the audit trail. When the last reported device retires, the assignment closes.
+3. Refresh **Gate team** in `/organizer`. Match **Scanner retired** against each device and gate. Resolve accepted assignments without reports by checking the actual device, then opening and retiring its scanner. Revoke unused invitations if they should expire before the move. Pending invitations otherwise follow the copy.
+4. Also check any administrator-operated scanners manually. They can have local queues outside staff reports. After every queue is reconciled and attendance is confirmed, sign out, close all tabs and clear the site's data on returned devices. Clearing storage early can destroy the only copy of an admission.
+5. On the chosen server, invite gate staff again, sign in, download current gate data and test a sample ticket before admitting guests. Repeat these checks after rollback.
+
+**Emergency revocation** stops online access but leaves the browser queue intact. If it is safe to restore access, a supervisor can invite the same employee to the same event and gate. Use the original browser and device. Sync, have the supervisor review any rejected entries and retire the replacement scanner. Its final empty report also closes prior reports for that same employee, event, gate and device. A missing device or irrecoverable queue requires operator reconciliation. Leave migration paused.
+
+Run `npm run test:e2e -- e2e/organizer.spec.ts -g retirement` after a build to rehearse duplicate handling, a lost retirement reply and closure on two simulated phones. The [roadmap](../ROADMAP.md) tracks remaining physical device and network outage trials.

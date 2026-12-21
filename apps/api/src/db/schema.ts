@@ -360,5 +360,6 @@ export const gateReports = pgTable("gate_reports", {
   conflicts: jsonb("conflicts").$type<GateConflict[]>().notNull(),
   revision: integer("revision").notNull(),
   reviewed: boolean("reviewed").notNull(),
+  retiredAt: timestamp("retired_at", {withTimezone:true}),
   lastSeen: timestamp("last_seen", {withTimezone:true}).notNull()
 });

@@ -12,6 +12,7 @@ companies.local.json.*
 *.private.json.*
 *.dump
 *.dump.json
+*.move
 apps/web/public/branding/
 .env.*
 !.env.example

@@ -8,17 +8,19 @@ import { managedMail } from "./managed-hosting.mjs";
 import { checkRelayCA, existing, privateDirectory } from "./setup.mjs";
 import { SetupError } from "./setup-recovery.mjs";
 
-function defaults(dir) {
+export function defaults(dir) {
   const file = join(dir, "site.local.json");
   return JSON.stringify(parseSiteConfig(existsSync(file) ? readFileSync(file, "utf8") : undefined));
 }
 
-function requireStopped({ state, compose }, id) {
+export function requireStopped({ state, compose }, id) {
   const services = state.selfHost ? ["api", "web"] : ["api"];
   const states = compose(["ps", "--all", "--format", "{{.State}}", ...services]).split(/\s+/);
   if (states.length !== services.length || states.some((s) => s !== "exited"))
     throw new SetupError(
-      "Stop both installations first with npm run setup -- stop and npm run company -- stop " + id + "."
+      id
+        ? "Stop both installations first with npm run setup -- stop and npm run company -- stop " + id + "."
+        : "Stop the local installation and pause all traffic before continuing."
     );
 }
 
@@ -30,6 +32,7 @@ const portable = `SELECT
   AND NOT EXISTS (SELECT 1 FROM events WHERE external_issuer_webhook_url IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM hosted_checkouts)
   AND NOT EXISTS (SELECT 1 FROM exchange_payments)
+  AND NOT EXISTS (SELECT 1 FROM payment_rechecks)
   AND NOT EXISTS (SELECT 1 FROM pending_stripe_disputes)
   AND NOT EXISTS (SELECT 1 FROM pending_settlements)
   AND NOT EXISTS (SELECT 1 FROM identity_checks);`;
@@ -51,18 +54,52 @@ const tables = [
   "gate_assignments",
   "gate_reports",
   "site_state",
-  "site_images"
+  "site_images",
+  "identity_checks",
+  "hosted_checkouts",
+  "exchange_payments",
+  "payment_rechecks",
+  "pending_stripe_disputes",
+  "pending_settlements"
 ];
-const fingerprint = tables
-  .map((table) => `SELECT count(*), coalesce(sum(hashtextextended(to_jsonb(r)::text,0)),0) FROM ${table} r;`)
-  .join("\n");
+function fingerprint(omitPasskeys) {
+  return tables
+    .map((table) => {
+      const row =
+        table === "identities" && omitPasskeys
+          ? "(to_jsonb(r)-'passkey_registered'-'passkey_public_key_hex')"
+          : "to_jsonb(r)";
+      return `SELECT count(*), coalesce(sum(hashtextextended(${row}::text,0)),0) FROM ${table} r;`;
+    })
+    .join("\n");
+}
 
-function validateInstallation({ state, compose }, inbox) {
+export function inventory(compose, database, omitPasskeys = false) {
+  const result = sql(compose, database, fingerprint(omitPasskeys));
+  if (result.split("\n").length !== tables.length) throw new Error();
+  return result;
+}
+
+export function validateInstallation({ state, compose }, inbox) {
   compose(["start", "--wait", "postgres"]);
   checkScope(compose, state.current, state.id);
   const query = (statement) => sql(compose, state.current, statement);
   if (query("SELECT email FROM identities WHERE role='ORGANIZER_ADMIN' AND NOT is_banned;") !== inbox)
     throw new SetupError("Check the original organizer account on both installations.");
+  if (
+    query(
+      "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='gate_reports' AND column_name='retired_at';"
+    ) !== "1"
+  )
+    throw new SetupError("Upgrade both installations to the scanner retirement release before migrating.");
+  if (
+    query(`SELECT NOT EXISTS (SELECT 1 FROM gate_assignments WHERE accepted_at IS NOT NULL AND revoked_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM gate_reports WHERE retired_at IS NULL OR pending <> 0 OR conflicts <> '[]'::jsonb);`) !==
+    "t"
+  )
+    throw new SetupError(
+      "Reconcile and retire every scanner and close accepted assignments. See docs/VENUE_SCANNING.md."
+    );
   if (query(portable) !== "t")
     throw new SetupError(
       "The guided migration only accepts free-event sites without provider or external issuer records."
@@ -94,6 +131,8 @@ export async function stageMove(file, entry, command) {
     const hosted = { dir: managedDir, state: openState(managedDir, entry, false) };
     const inbox = managedMail(managedDir).ORGANIZER_EMAIL;
     if (
+      local.state.move ||
+      hosted.state.move ||
       !local.state.initialized ||
       !hosted.state.initialized ||
       local.state.host !== entry.host ||
@@ -111,10 +150,9 @@ export async function stageMove(file, entry, command) {
       requireStopped(site, entry.id);
     }
     for (const site of [source, target]) validateInstallation(site, inbox);
-    const expected = sql(source.compose, source.state.current, fingerprint);
-    if (expected.split("\n").length !== tables.length) throw new Error();
+    const expected = inventory(source.compose, source.state.current);
     const { key, database } = await copyInstallation(source, target, (database) => {
-      if (sql(target.compose, database, fingerprint) !== expected)
+      if (inventory(target.compose, database) !== expected)
         throw new SetupError("The restored records differ. Both original databases remain selected.");
     });
     const switchCommand = target.state.selfHost ? "setup -- switch " : "company -- switch " + entry.id + " ";
