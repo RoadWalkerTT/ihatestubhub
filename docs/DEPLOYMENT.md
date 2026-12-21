@@ -113,6 +113,20 @@ Inside the API image use `node scripts/check-readiness.mjs` with the same option
 2. Run `npm run test:providers -- --email-sandbox` in a private interactive terminal. Enter the six-digit code at the hidden prompt within five minutes. The check verifies the address, customer role, stored level, secure cookie, code replay rejection and logout.
 3. The default expected level is `EMAIL_ONLY`. For an independently verified test account set `PILOT_EXPECTED_LEVEL` to `SMS_CARRIER_VERIFIED` or `GOV_ID_KYC`. These checks read the stored level. They cannot establish phone ownership or validate documents. Connect the [hosted identity relay](IDENTITY.md) and verify successful, failed and revoked checks with your own identity service before opening a restricted event.
 
+### Purchase through admission
+
+Use a private HTTPS rehearsal site with a dedicated Stripe sandbox and separate organizer, customer and staff accounts. Use synthetic event data and a fresh browser profile for each role. Keep the rehearsal environment separate from live sales. Complete the [provider checks](#provider-sandbox-checks) first. Those synthetic callbacks do not exercise the ticket ledger.
+
+| Who | Action | What to verify |
+| --- | --- | --- |
+| Organizer | [Create a test event and assign a gate](ORGANIZER.md#set-up-a-gate). Use one paid seat and schedule the event within the pass release window. | The customer meets the event’s identity policy. The staff member accepts the assignment. Attendance starts at zero. |
+| Customer | Sign in, enter for one seat and ask the administrator to run the draw. Claim the win in **Tickets**. Close checkout before paying, then resume the claim. | The same open checkout resumes. No paid order, ticket or pass exists yet. |
+| Customer and operator | Complete the sandbox payment. Revisit the return URL and [redeliver the completion event](https://docs.stripe.com/webhooks#event-delivery-behaviors) from Stripe. | The provider shows one successful payment for the correct amount and currency. [Finance](ORGANIZER.md#review-payment-activity) shows one paid order. The customer sees one ticket after reloading. |
+| Gate staff | Scan the current pass at the assigned gate using the [online entry procedure](VENUE_SCANNING.md#admit-a-guest-online). Present the pass again. | The first entry returns a signed receipt for the correct seat and gate. The second is denied. Attendance increases by exactly one. |
+| Supervisor | Compare the provider, Finance, wallet and gate records after replay. Run the [offline drill](VENUE_SCANNING.md#rehearse-recovery-before-opening) with separate tickets. | All counts agree and each offline queue is reconciled. |
+
+Record the release revision, date, environment, results and unresolved failures in a private change record. Exclude addresses, session cookies, payment identifiers, pass codes, signatures and screenshots of customer data. Stop the launch if the counts differ. Investigate [checkout recovery](#recover-an-interrupted-checkout) or the [gate result](VENUE_SCANNING.md#admit-a-guest-online) before repeating the drill with fresh data.
+
 ### Recover an interrupted checkout
 
 A paid lottery claim starts or resumes Checkout. The server calculates the amount from the winning quantity and tier. A browser return or signed notification triggers a provider lookup. Issuance requires a matching reservation, amount, currency and successful payment. Both paths share one database transaction for the order, tickets and claim status.
@@ -158,6 +172,6 @@ Before accepting live fan payments for a real event, complete these checks.
 1. Set `NODE_ENV=production` on `@ihatestubhub/api` (requires a mail relay and hides code previews when sandbox mode is off).
 2. Set `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
 3. Provision managed PostgreSQL 16+ (`DATABASE_URL`) and Redis 7+ (`REDIS_URL`).
-4. Complete the [checkout pilot](#customer-sign-in-and-primary-checkout). Rehearse cancellations, refunds, delayed payments, dispute handling and recovery for every enabled provider. Keep unverified flows disabled.
+4. Complete the [purchase through admission rehearsal](#purchase-through-admission). Rehearse cancellations, refunds, delayed payments, dispute handling and recovery for every enabled provider. Keep unverified flows disabled.
 5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
 6. [Configure the organizer and delivery relay](ORGANIZER.md#configure-a-real-deployment), invite staff for each gate, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.

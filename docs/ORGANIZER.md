@@ -28,6 +28,8 @@ To change a role, open **Team access → Edit access**, select the new role or *
 
 ## Review payment activity
 
+Before selling paid tickets, [rehearse one purchase through admission](DEPLOYMENT.md#purchase-through-admission). Use an actual test order for the Finance check. The automated provider probes create no customer orders.
+
 Open **Organizer studio → Finance**. The activity list covers this company's hosted lottery purchases, resale checkouts, Auto-Buy and native Stripe seller refunds. Event totals remain below the list. A setup amount is the customer's Auto-Buy limit. Only paid orders count toward gross charges.
 
 1. Start with **Unresolved**. **Issuance failed** isolates verified payments that could not produce a ticket. **Open refunds** includes pending, disputed and flagged refunds. These two filters are subsets of the unresolved count. **All activity** also includes completed attempts and future scheduled refunds.

@@ -57,6 +57,8 @@ The original **Venue Ops → Gate Scanner (Staff)** remains available for organi
 
 ## Rehearse recovery before opening
 
+For a paid event, first [follow a test purchase through admission](DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site. Confirm one receipt and one attendance increase, including after the duplicate scan.
+
 Use test tickets in a separate rehearsal environment. Check the initial attendance and record the device and assigned gate. Keep a supervisor present for the drill.
 
 1. With the scanner ready, disconnect the phone from both mobile data and Wi-Fi. Verify a fresh pass and queue it. Verify it again and check for a duplicate warning. A second disconnected phone cannot see this queue.

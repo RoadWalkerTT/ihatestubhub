@@ -77,23 +77,25 @@ The diagram below shows how the ticketing modules interact. The [cloud deploymen
 
 ```mermaid
 flowchart LR
-    Fan["Verified Fan (Web / PWA)"] --> API["Modular Monolith API (Hono)"]
-    Admin["Organizer Telemetry"] --> API
-    Gate["Offline Gate Scanner (Ed25519 + CRL)"] --> API
-
-    API --> Lottery["Commit-Reveal Lottery"]
-    API --> Exchange["FIFO Waitlist + Atomic Refund-and-Reissue"]
-    API --> Policy["Jurisdiction Policy Engine"]
-    API --> FairPass["Open FairPass Signer (Ed25519)"]
-
-    Exchange --> DB[("PostgreSQL / PGlite ACID Ledger")]
-    Exchange --> PSP["Payment Adapter (Stripe / Mock)"]
-    Exchange -.-> Bridge["External Issuer Webhook Bridge"]
+    Fan["Customer wallet"] --> Web["Company website and same-origin proxy"]
+    Admin["Organizer studio"] --> Web
+    Gate["Staff scanner"] --> Web
+    Web --> API["Ticketing API"]
+    API --> Auth["Email and optional identity relays"]
+    API --> Lottery["Lottery and hosted checkout"]
+    API --> Exchange["Waitlist and resale"]
+    Lottery --> Stripe["Organizer's Stripe account"]
+    Exchange --> Stripe
+    Stripe -->|Signed callbacks| Web
+    API --> FairPass["Pass issuance and admission"]
+    API --> DB[("Company database")]
+    API --> Redis[("Redis locks, rate limits and pilot receipts")]
+    Exchange -.-> Bridge["External issuer webhook"]
 ```
 
 ### Key Technical Mechanisms
 
-- **Atomic Refund-and-Reissue (`apps/api/src/services/exchange.service.ts`):** When a verified fan returns a ticket to the exchange pool, PostgreSQL `FOR UPDATE SKIP LOCKED` atomically pairs it with the earliest eligible FIFO waitlist fan, charges the buyer via the organizer's own merchant account, permanently revokes the seller's ticket credential, mints a fresh ticket linked via `parent_ticket_id`, and refunds the seller's original payment method (zero seller KYC onboarding and zero 1099-K reporting on zero-profit resales).
+- **Confirmed payments and ticket issuance** · The API checks the provider's payment record before issuing a paid ticket. A return URL alone cannot establish payment. Resale records ticket replacement and the seller's refund obligation together. The organizer can track exceptions in [Finance](docs/ORGANIZER.md#review-payment-activity).
 - **180-Day Refund Cliff Protection (`packages/core/src/policy.ts`):** Original charges older than 170 days automatically route to organizer store credit or a pluggable payout adapter instead of failing against card-network 180-day refund limits.
 - **Open FairPass Offline Verification (`packages/core/src/fairpass.ts`):** Web clients never receive long-lived TOTP secrets. Credentials stay locked until `N` hours before event start, then issue short-TTL Ed25519-signed `FP1.*` tokens verifiable 100% offline against the event public key and Certificate Revocation List (CRL), generating signed attendance receipts for chargeback defense.
 - **Zero-Dependency Local Execution:** Uses Drizzle ORM with dual-mode PostgreSQL (`node-postgres` when `DATABASE_URL` is configured, embedded `PGlite` WASM PostgreSQL otherwise) so contributors can build, test, and run the entire stack locally without Docker or external API keys.
@@ -153,7 +155,7 @@ Open [Organizer studio](http://localhost:3000/organizer) after starting the sand
 
 Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md). Operators can [register, verify and suspend domains](./docs/COMPANIES.md#manage-company-domains) using `npm run company` and a private registry file.
 
-For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies with mock payments.
+For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 
 ### Customize the website
 
@@ -195,6 +197,8 @@ Invited employees open [Staff sign-in](http://localhost:3000/staff) on the local
 The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offline queues and supervisor review. Disconnected gates cannot see each other's scans until synchronization.
 
 ## Roadmap
+
+The current priority is [P0 · Trustworthy sign-in and checkout](ROADMAP.md#p0-launch-checks). Local provider rehearsals pass. A paid launch still needs [provider delivery and a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site.
 
 | Version | Focus |
 | --- | --- |
