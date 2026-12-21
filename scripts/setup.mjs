@@ -12,12 +12,12 @@ import {
   realpathSync,
   unlinkSync
 } from "node:fs";
-import { get } from "node:http";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { configuration, diagnose, proxyReady } from "./setup-diagnostics.mjs";
 import { parseCompanyRoutes } from "@ihatestubhub/core";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
 import { staffEmail } from "../apps/api/dist/services/staff.service.js";
@@ -111,17 +111,39 @@ export function installation(env) {
 function existing(dir) {
   const file = join(dir, stateName);
   requireSetting(lstatSync(file).isFile(), "The saved instance must be a regular private file.");
-  const saved = readPrivate(file);
+  let saved;
+  try {
+    saved = readPrivate(file);
+  } catch {
+    throw new SetupError(
+      "Check instance.private.json permissions (0600) and JSON syntax. Restore the original file if damaged."
+    );
+  }
   requireSetting(
     saved?.selfHost?.mail && typeof saved.selfHost.port === "string",
     "This is not a guided installation. Use the original data directory."
   );
-  const entry = installation({
-    ...saved.selfHost.mail,
-    SELF_HOST_ORIGIN: "https://" + saved.host,
-    SELF_HOST_PORT: saved.selfHost.port
-  });
-  const state = openState(dir, entry, false);
+  let entry;
+  try {
+    entry = installation({
+      ...saved.selfHost.mail,
+      SELF_HOST_ORIGIN: "https://" + saved.host,
+      SELF_HOST_PORT: saved.selfHost.port
+    });
+  } catch (error) {
+    if (!(error instanceof SetupError)) throw error;
+    throw new SetupError(
+      "Review instance.private.json. " + error.message + " Run npm run setup after correcting saved settings."
+    );
+  }
+  let state;
+  try {
+    state = openState(dir, entry, false);
+  } catch {
+    throw new SetupError(
+      "Restore the matching instance.private.json and database volume. Do not generate replacement credentials."
+    );
+  }
   // Only the validated mail fields may reach Compose, even after a manual edit.
   state.selfHost = entry.selfHost;
   return state;
@@ -173,7 +195,7 @@ async function guidedEntry(env) {
   }
 }
 
-function prerequisites() {
+function prerequisites(log) {
   requireSetting(
     Number(process.versions.node.split(".")[0]) >= 22 && process.getuid,
     "Use Node.js 22 or newer on a Unix host with a local Docker socket."
@@ -187,11 +209,13 @@ function prerequisites() {
     }).trim();
   try {
     run(["info", "--format", "{{.ServerVersion}}"]);
+    log("[PASS] Local Docker engine");
   } catch {
     throw new SetupError("Start local Docker and check access to its Unix socket.");
   }
   try {
     run(["compose", "version", "--short"]);
+    log("[PASS] Docker Compose command");
   } catch {
     throw new SetupError("Install Docker Compose with support for --wait and !reset.");
   }
@@ -215,62 +239,15 @@ export function checkRelayCA(dir) {
     if (!stat.isFile() || stat.size > 65536) throw new Error();
     const pem = readFileSync(path, "utf8").trim();
     if (!pem.startsWith("-----BEGIN CERTIFICATE-----") || pem.includes("PRIVATE KEY")) throw new Error();
-    new X509Certificate(pem);
-  } catch {
+    const cert = new X509Certificate(pem);
+    if (Date.parse(cert.validFrom) > Date.now() || Date.parse(cert.validTo) <= Date.now())
+      throw new SetupError(
+        "Check the server clock and replace the expired or not-yet-valid relay-ca.pem certificate."
+      );
+  } catch (error) {
+    if (error instanceof SetupError) throw error;
     throw new SetupError("Use only a public PEM certificate in relay-ca.pem. Keep private keys separate.");
   }
-}
-
-function proxyReady(state) {
-  return new Promise((resolve) => {
-    const request = get(
-      loopbackOrigin(state.selfHost.port) + "/api-proxy/ready",
-      { headers: { host: state.host }, signal: AbortSignal.timeout(5000) },
-      (response) => {
-        response.resume();
-        resolve(response.statusCode === 200);
-      }
-    );
-    request.on("error", () => resolve(false));
-  });
-}
-
-function report(state, compose, log) {
-  compose(["exec", "-T", "api", "node", "scripts/check-readiness.mjs"]);
-  const active = compose(
-    [
-      "exec",
-      "-T",
-      "postgres",
-      "psql",
-      "-XqAt",
-      "-v",
-      "ON_ERROR_STOP=1",
-      "-U",
-      "postgres",
-      "-d",
-      state.current
-    ],
-    {
-      input: `SELECT EXISTS(SELECT 1 FROM auth_sessions s JOIN identities i ON i.id=s.identity_id
-      WHERE i.role='ORGANIZER_ADMIN' AND NOT i.is_banned AND s.revoked_at IS NULL
-      AND s.access_revision=i.access_revision AND s.expires_at>now());`
-    }
-  );
-  log("Local web proxy, PostgreSQL, Redis and free-event configuration passed.");
-  log(
-    "Forward HTTPS for " +
-      state.host +
-      " to " +
-      loopbackOrigin(state.selfHost.port) +
-      " and preserve the Host header."
-  );
-  log("Organizer sign-in — https://" + state.host + "/organizer");
-  if (active === "t") log("An organizer session is active.");
-  else
-    log(
-      "No active organizer session. Request a code at the organizer page, check your inbox, sign in and run npm run setup -- status."
-    );
 }
 
 export async function setup(args, env = process.env, log = console.log) {
@@ -281,10 +258,11 @@ export async function setup(args, env = process.env, log = console.log) {
     return;
   }
   log("Single-team installation for free events. Demo access is disabled. No payment account is needed.");
-  prerequisites();
+  prerequisites(log);
   if (!env.SELF_HOST_DIR) log("Private data directory — ~/.local/share/fairfirst/self-host");
   const path = env.SELF_HOST_DIR ?? join(homedir(), ".local", "share", "fairfirst", "self-host");
   const dir = privateDirectory(path, command === "start");
+  log("[PASS] Private data directory");
   const lock = join(dir, "setup.lock");
   let fd;
   try {
@@ -294,11 +272,11 @@ export async function setup(args, env = process.env, log = console.log) {
   }
   try {
     const names = readdirSync(dir);
-    if (command === "start") checkRelayCA(dir);
+    if (command !== "stop") checkRelayCA(dir);
     let state;
     if (names.includes(stateName)) {
       state = existing(dir);
-      log("Using saved private settings. Environment changes will not replace this installation.");
+      log("[PASS] Private instance file — Using saved settings.");
     } else {
       requireSetting(command === "start", "No installation here. Check SELF_HOST_DIR or run npm run setup.");
       requireSetting(
@@ -313,41 +291,36 @@ export async function setup(args, env = process.env, log = console.log) {
         "Saved private settings and generated credentials. Retain the instance file and database volume together."
       );
     }
-    const compose = dockerFor(state, dir);
+    let compose;
+    try {
+      compose = dockerFor(state, dir);
+    } catch {
+      throw new SetupError(
+        "Check site.local.json, relay-ca.pem and the local Docker socket. Keep the saved instance file."
+      );
+    }
     if (command === "stop") {
       compose(["stop"]);
       log("Stopped. Storage retained. Run npm run setup to resume.");
       return;
     }
+    const envPlan = configuration(state, compose, log);
+    requireSetting(envPlan, "Correct the settings above before starting this installation.");
     if (command === "start") {
-      let services;
-      try {
-        services = JSON.parse(compose(["config", "--format", "json"])).services;
-      } catch {
-        throw new SetupError(
-          "Check Docker Compose support for !reset and the private installation settings."
-        );
-      }
-      requireSetting(
-        ["postgres", "redis", "api"].every((key) => !services[key].ports?.length) &&
-          services.web.ports?.length === 1 &&
-          services.web.ports[0].host_ip === "127.0.0.1",
-        "Refusing an unexpected port mapping. Only the loopback website can be published."
-      );
       log("Starting private storage, API and website. The first build can take several minutes.");
       try {
         await startStack(state, dir, proxyReady, !state.initialized, compose);
       } catch {
+        await diagnose(state, compose, envPlan, log);
         throw new SetupError(
-          "Startup failed. Check the loopback port, Docker builds, disk space and existing volume. Keep the private directory and rerun npm run setup."
+          "Startup failed. Check the service results, Docker builds, disk space and existing volume. Preserve the private directory."
         );
       }
     }
-    requireSetting(
-      await proxyReady(state),
-      "Site unavailable. Check the saved port and run npm run setup to resume."
-    );
-    report(state, compose, log);
+    const healthy = await diagnose(state, compose, envPlan, log);
+    requireSetting(healthy, "Local checks failed. Resolve the items marked FIX.");
+    log("Local checks passed. Public HTTPS and inbox delivery need separate verification.");
+    log("Recheck with npm run setup -- status.");
   } finally {
     closeSync(fd);
     unlinkSync(lock);
@@ -356,11 +329,14 @@ export async function setup(args, env = process.env, log = console.log) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   setup(process.argv.slice(2)).catch((error) => {
-    console.error(
+    const detail =
       error instanceof SetupError
         ? error.message
-        : "Check the private installation directory, file permissions and local services. See docs/SELF_HOSTING.md."
-    );
+        : "Check the private installation directory, file permissions and local services. See docs/SELF_HOSTING.md.";
+    console.error("[FIX] " + detail);
+    const action = process.argv[2];
+    const retry = action === "status" || action === "stop" ? " -- " + action : "";
+    console.error("After correcting the issue, retry with npm run setup" + retry + ".");
     process.exitCode = 1;
   });
 }

@@ -94,6 +94,10 @@ After `npm run build`, choose the check for your environment. Both readiness com
 | `npm run check:readiness -- --pilot` | Private rehearsal configuration, including explicit opt-in, HTTPS origin, disabled demo features, PostgreSQL, Redis and provider settings. |
 | `npm run check:readiness` | Launch settings for free events or Stripe sales. Requires email delivery and rejects pilot mode and Stripe test keys. |
 
+Look for `[FIX]` lines, correct the named settings in the private API environment and repeat the command printed for your target. Keep `--pilot` on an isolated rehearsal. `[PASS]` indicates a valid configuration check. `[OPTIONAL]` identifies a service you can leave disabled, such as paid checkout for free events or SMS and government ID for email-only events. If you enable an identity relay, supply both its HTTPS URL and token. Remove both settings to disable it.
+
+For a guided single-team installation, use [`npm run setup -- status`](SELF_HOSTING.md#read-the-readiness-report) to check saved settings and running services together. Keep the private instance file outside the checkout.
+
 Inside the API image use `node scripts/check-readiness.mjs` with the same optional `--pilot` flag. These checks validate configuration only. Verify connectivity, account permissions, inbox delivery and webhook signatures separately.
 
 #### Enable the isolated rehearsal

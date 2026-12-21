@@ -39,8 +39,8 @@ The completed checks below use local simulations. See the [customer and payment 
 The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The external P0 checks above remain required before a team opens paid sales.
 
 - [x] **P1.1** · Guide a first-time operator from a private installation to organizer sign-in. Rehearse setup, code delivery, login, restart and logout with disposable Docker services and a local HTTPS relay. Keep credentials outside the checkout.
-- [ ] **Next · P1.2** · Show which readiness checks passed, which need operator action and how to retry. Keep payment and stricter identity checks optional for teams that do not use them.
-- [ ] **P1.3** · Guide a backup, upgrade and restore rehearsal. Verify that published settings, issued tickets and admission history survive the operation.
+- [x] **P1.2** · Show [local readiness results, fixes and retry commands](docs/SELF_HOSTING.md#read-the-readiness-report). Rehearse outdated API settings and recovery from a stopped service. Identify optional payment and identity services in [offline provider checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
+- [ ] **Next · P1.3** · Guide a backup, upgrade and restore rehearsal. Verify that published settings, issued tickets and admission history survive the operation.
 
 ## Available in v0.6.0
 

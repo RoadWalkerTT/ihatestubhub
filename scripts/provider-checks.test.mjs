@@ -344,7 +344,35 @@ test("offline readiness separates pilot, free-event and live checkout configurat
   const run = (env, ...args) =>
     spawnSync(process.execPath, ["scripts/check-readiness.mjs", ...args], { env, encoding: "utf8" });
   assert.equal(run(pilot, "--pilot").status, 0);
-  const rejected = run({ ...pilot, SITE_CONFIG_JSON: address });
+  const local = run(free);
+  assert.equal(local.status, 0);
+  assert.match(local.stdout, /\[PASS\] Email relay settings/);
+  assert.match(local.stdout, /\[OPTIONAL\] Paid checkout/);
+  assert.match(local.stdout, /\[OPTIONAL\] Government ID verification/);
+  assert.doesNotMatch(local.stdout, /\[FIX\]/);
+  const partial = run(
+    {
+      ...pilot,
+      IDENTITY_SMS_URL: origin,
+      IDENTITY_SMS_TOKEN: randomUUID(),
+      IDENTITY_KYC_URL: origin,
+      OTP_DELIVERY_URL: "http://invalid",
+      REDIS_URL: ""
+    },
+    "--pilot"
+  );
+  assert.equal(partial.status, 1);
+  assert.match(partial.stdout, /\[FIX\] Redis settings/);
+  assert.match(partial.stdout, /\[FIX\] Email relay settings/);
+  assert.match(partial.stdout, /\[PASS\] SMS verification/);
+  assert.match(partial.stdout, /\[FIX\] Government ID verification.*IDENTITY_KYC_TOKEN/);
+  assert.match(partial.stderr, /npm run check:readiness -- --pilot/);
+  assert.ok(!(partial.stdout + partial.stderr).includes(origin));
+  const rejected = run({ ...pilot, SITE_CONFIG_JSON: address, COMPANY_ID: address });
+  assert.match(rejected.stdout, /\[FIX\] Company ID.*COMPANY_ID/);
+  assert.match(rejected.stdout, /\[FIX\] Site configuration.*SITE_CONFIG_JSON/);
+  assert.match(rejected.stderr, /retry with npm run check:readiness\./);
+  assert.doesNotMatch(rejected.stderr, /--pilot/);
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /Configuration blocked/);
   for (const privateValue of [

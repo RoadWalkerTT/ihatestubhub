@@ -12,7 +12,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync
+  statSync,
+  writeFileSync
 } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
@@ -26,7 +27,7 @@ const dir = join(tmp, "data");
 const file = join(dir, "instance.private.json");
 const host = "tickets.example.invalid";
 const email = randomUUID() + "@example.invalid";
-const token = randomUUID();
+const token = randomUUID() + "$relay";
 const docker = localDocker();
 const env = { ...docker, SELF_HOST_DIR: dir };
 
@@ -160,11 +161,48 @@ try {
     await once(busy, "close");
   }
   console.log("Starting guided setup in a disposable Docker project.");
-  assert.match(run([], config), /No active organizer session/);
+  const installed = run([], config);
+  assert.match(installed, /No active organizer session/);
+  assert.match(installed, /\[PASS\] API dependencies/);
+  assert.match(installed, /\[OPTIONAL\] Paid checkout/);
+  assert.match(installed, /\[OPTIONAL\] SMS verification/);
+  assert.match(installed, /\[OPTIONAL\] Government ID verification/);
+  assert.doesNotMatch(installed, /\[FIX\]/);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const before = readFileSync(file);
   const state = readPrivate(file);
   const compose = dockerFor(state, dir);
+  // Invalid saved settings must identify the file without echoing its contents.
+  const invalid = structuredClone(state);
+  invalid.selfHost.mail.OTP_DELIVERY_URL = "http://relay:8443/send";
+  writeFileSync(file, JSON.stringify(invalid));
+  try {
+    const failure = run(["status"], {}, 1);
+    assert.match(failure, /Review instance.private.json.*HTTPS mail relay/);
+    assert.doesNotMatch(failure, /http:\/\/relay/);
+  } finally {
+    writeFileSync(file, before);
+  }
+  // A private edit must be distinguished from settings already in use.
+  const edited = structuredClone(state);
+  edited.selfHost.mail.OTP_DELIVERY_TOKEN = token + "-changed";
+  writeFileSync(file, JSON.stringify(edited));
+  try {
+    const mismatch = run(["status"], {}, 1);
+    assert.match(mismatch, /\[FIX\] API settings.*differ.*npm run setup/);
+    assert.match(mismatch, /retry with npm run setup -- status/);
+    assert.ok(readFileSync(file, "utf8") === JSON.stringify(edited));
+  } finally {
+    writeFileSync(file, before);
+  }
+  compose(["stop", "redis"]);
+  const offline = run(["status"], {}, 1);
+  assert.match(offline, /\[FIX\] Redis.*npm run setup/);
+  assert.match(offline, /\[PASS\] PostgreSQL/);
+  assert.doesNotMatch(offline, /Local checks passed/);
+  assert.ok(!compose(["ps", "--services", "--status", "running"]).split(/\s+/).includes("redis"));
+  assert.match(run([]), /\[PASS\] Redis/);
+  console.log("Stale settings, Redis outage, independent checks and recovery passed.");
   const services = JSON.parse(compose(["config", "--format", "json"])).services;
   for (const service of ["postgres", "redis", "api"]) assert.ok(!services[service].ports?.length);
   for (const secret of [token, email, ...Object.values(state.credentials)])
@@ -245,7 +283,11 @@ try {
   assert.match(run(["status"]), /An organizer session is active/);
   console.log("Organizer sign-in confirmed. Rehearsing a stop and restart.");
   assert.match(run(["stop"]), /Storage retained/);
-  assert.match(run(["status"], {}, 1), /Site unavailable/);
+  const stopped = run(["status"], {}, 1);
+  assert.match(stopped, /Local checks failed/);
+  assert.match(stopped, /\[SKIP\] Website and API connection/);
+  assert.match(stopped, /\[FIX\] PostgreSQL/);
+  assert.match(stopped, /\[FIX\] Website/);
   assert.match(
     run([], { ...config, ORGANIZER_EMAIL: randomUUID() + "@example.invalid" }),
     /An organizer session is active/

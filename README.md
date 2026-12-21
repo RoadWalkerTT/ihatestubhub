@@ -115,7 +115,7 @@ flowchart LR
 
 ## Host a site for one team
 
-For a persistent, free-event site, follow the [guided self-hosting installation](docs/SELF_HOSTING.md). Prepare a local Docker host, HTTPS hostname and code delivery relay. From a fresh checkout, run `npm ci` and `npm run setup`. The installer keeps private settings outside the repository, starts the web service, API, PostgreSQL and Redis, and prints the organizer sign-in link. Run `npm run setup -- status` to check the installation after signing in.
+For a persistent, free-event site, follow the [guided self-hosting installation](docs/SELF_HOSTING.md). Prepare a local Docker host, HTTPS hostname and code delivery relay. From a fresh checkout, run `npm ci` and `npm run setup`. The installer keeps private settings outside the repository, starts the web service, API, PostgreSQL and Redis, and prints the organizer sign-in link. Run `npm run setup -- status` for a [readiness report and recovery steps](docs/SELF_HOSTING.md#read-the-readiness-report). Verify public HTTPS and organizer email sign-in separately.
 
 ## Quickstart (Zero-Docker Local Development)
 

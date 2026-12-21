@@ -179,6 +179,7 @@ export function localDocker() {
     dockerEnv.DOCKER_HOST ||
     execFileSync("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], {
       env: dockerEnv,
+      timeout: 12000,
       encoding: "utf8",
       stdio: "pipe"
     }).trim();

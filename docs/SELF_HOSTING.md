@@ -64,6 +64,22 @@ The installer leaves your DNS, reverse proxy and certificate management unchange
 3. While signed in, run `npm run setup -- status`. Look for **An organizer session is active.** This is a local check for an unexpired administrator session. Confirm the site and inbox yourself before inviting staff.
 4. [Customize and publish](ORGANIZER.md#customize-and-publish) your site. [Create a test event](ORGANIZER.md#set-up-a-gate) with a zero-price tier. Choose email-only access if appropriate for the event. Rehearse [venue scanning](VENUE_SCANNING.md) with a separate staff account.
 
+## Read the readiness report
+
+Run `npm run setup -- status` from the checkout as the account that installed the site. Use the same `SELF_HOST_DIR` if you changed it. This checks the saved configuration and running services without starting containers, changing saved settings, sending a code or contacting a provider.
+
+| Result | What to do |
+| --- | --- |
+| `[PASS]` | The named local check succeeded. A passing mail configuration check only validates the settings. |
+| `[FIX]` | Follow the advice on that line. Check storage and the private file first if either is flagged. |
+| `[SKIP]` | Resolve the prerequisite shown on the line and run status again. |
+| `[OPTIONAL]` | Paid checkout, SMS and government ID can stay disabled for free events using email alone. |
+| `[NEXT]` | Check public HTTPS and try organizer sign-in. A missing active session is expected before sign-in and after logout. |
+
+The command exits with code `1` for a blocking failure and `0` when local checks pass. It can report several issues in one run. For example, a stopped Redis service can also cause the API dependency check to fail. If the original storage and private file are intact, run `npm run setup` to resume the services. Then run `npm run setup -- status` again.
+
+**If the database binding fails, stop here.** Recover the original volume and matching private file before restarting. Never discard the volume or regenerate credentials to make a check pass.
+
 ## Operate the installation
 
 Run these commands as the same user with the same data directory.
@@ -84,12 +100,15 @@ If the relay uses an internal certificate authority, you may place its public ce
 | --- | --- |
 | Setup cannot reach Docker | Check the active Docker context and local Unix socket permissions. Remote Docker hosts are unsupported. |
 | Port unavailable | Choose another loopback port during first setup. For a saved installation, free the configured port before restarting. |
-| Private directory rejected | Use an absolute directory outside the checkout, owned by your account. Check permissions and remove symlinks from the installation path. |
+| Private directory rejected | Use an absolute directory outside the checkout, owned by your account. Use mode `0700` for the directory and `0600` for `instance.private.json`. Use the original path without symlinks. |
 | Setup is locked | Check for a running installer first. If it was interrupted, remove only the stale `setup.lock` from the private directory. |
+| API settings differ or cannot be confirmed | Verify the saved mail settings and Docker access. After any intended edits, run `npm run setup` to apply them, then `npm run setup -- status`. Changing shell variables after installation has no effect. |
+| PostgreSQL or Redis fails | Check disk space, memory and whether the original Docker volume is available. Fix the affected service before chasing a second API error. |
+| Organizer account fails | Confirm the original administrator still has access. Ask an existing administrator to review the account. Changing the bootstrap address does not restore access. |
 | Website unavailable or HTTP 421 | Check `npm run setup -- status` and the proxy's destination and Host header. Use the configured HTTPS hostname for sign-in. |
 | No code arrives | Check that the API can reach the relay and verify its certificate, and that the relay accepts the configured credential. To correct the relay, privately edit only `selfHost.mail.OTP_DELIVERY_URL` and `selfHost.mail.OTP_DELIVERY_TOKEN` in the instance file, retain its permissions and rerun setup. |
 | Storage binding fails | Stop and recover the original volume and matching private file. Do not initialize a new site over existing data. |
 
 ## Test the installer locally
 
-After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses a disposable project and a local HTTPS mail receiver. It checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. It does not test public DNS, a public TLS certificate or actual inbox delivery.
+After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses a disposable project and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. It does not test public DNS, a public TLS certificate or actual inbox delivery.
