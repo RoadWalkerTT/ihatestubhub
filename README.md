@@ -171,6 +171,8 @@ Run `npm run trial:billing` after building to [rehearse scheduled billing and re
 
 Run `npm run trial:collection` to [rehearse automatic subscription payments](docs/HOSTING_COLLECTION.md) locally. The [external check](docs/HOSTING_COLLECTION.md#external-verification-result) verified a test payment and signed callback in a dedicated Stripe sandbox. Run `npm run trial:consent` with Chromium to [rehearse organizer consent, card updates, authentication, refunds and disputes](docs/HOSTING_COLLECTION.md#rehearse-organizer-consent-locally) with simulated Stripe pages. The [external recovery check](docs/HOSTING_COLLECTION.md#p46-external-verification-result) confirmed the refund and dispute opening. Verifying closure requires additional sandbox permissions. Real hosting invoices still use manual settlement.
 
+For [batch provisioning and web replicas](docs/REPLICAS.md), review `npm run company -- plan` before applying new stacks. Run `npm run trial:replicas` to test activation, suspension and registry recovery across two web processes locally.
+
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 
 ### Customize the website

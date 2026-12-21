@@ -1,12 +1,27 @@
+import { lookupCompany } from "@ihatestubhub/core/registry-client";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { companyUpstream, managedCompanyRoutes, parseCompanyRoutes } from "@ihatestubhub/core";
 
 let registry: { managed: boolean; raw: string; routes: ReturnType<typeof parseCompanyRoutes> } | undefined;
 
-export function resolveTarget(host: string | null) {
+export async function resolveTarget(host: string | null) {
   const staticRoutes = process.env.COMPANY_ROUTES_JSON?.trim();
   const file = process.env.COMPANY_ROUTES_FILE;
+  const service = process.env.COMPANY_REGISTRY_URL;
+  const token = process.env.COMPANY_REGISTRY_TOKEN_FILE;
+  if (service || token) {
+    if (
+      !service ||
+      !token ||
+      file ||
+      staticRoutes ||
+      process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ||
+      process.env.HOSTING_STUDIO_PORT
+    )
+      throw new Error("Conflicting company registry settings.");
+    return lookupCompany(host, service, token, process.env.MANAGED_WEB_PORT ?? process.env.PORT);
+  }
   if (file || staticRoutes) {
     if (file && (staticRoutes || !isAbsolute(file))) throw new Error("Invalid company registry settings.");
     // Direct browser endpoints would bypass the tenant-aware proxy. Require

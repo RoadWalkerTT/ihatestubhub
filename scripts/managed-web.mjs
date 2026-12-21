@@ -1,23 +1,35 @@
-// Run the shared web process on the same host as the loopback company APIs.
+// Run the shared website from the operator file or the private resolver.
 // Keep operator and tenant configuration out of the child environment.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseManagedRegistry } from "@ihatestubhub/core";
+import { readerToken, registryOrigin } from "@ihatestubhub/core/registry-client";
 import { loopbackOrigin } from "./company-stack.mjs";
 
 export function webOptions(env) {
   const file = env.COMPANY_ROUTES_FILE;
-  if (!file || !isAbsolute(file) || env.COMPANY_ROUTES_JSON?.trim() || env.NEXT_PUBLIC_API_BASE_URL?.trim())
-    throw new Error(
-      "Use only COMPANY_ROUTES_FILE with an absolute registry path and a same-origin web build."
-    );
+  const url = env.COMPANY_REGISTRY_URL;
+  const token = env.COMPANY_REGISTRY_TOKEN_FILE;
+  if (
+    !!file === !!url ||
+    !!url !== !!token ||
+    env.COMPANY_ROUTES_JSON?.trim() ||
+    env.NEXT_PUBLIC_API_BASE_URL?.trim()
+  )
+    throw new Error("Use one registry source with a same-origin web build. See docs/REPLICAS.md.");
   const port = env.MANAGED_WEB_PORT ?? "3000";
   const origin = loopbackOrigin(port);
   try {
-    const registry = parseManagedRegistry(readFileSync(file, "utf8"));
-    if (registry.companies.some((entry) => entry.api === origin)) throw new Error();
+    if (url) {
+      if (registryOrigin(url) === origin) throw new Error();
+      readerToken(token);
+    } else {
+      if (!isAbsolute(file)) throw new Error();
+      const registry = parseManagedRegistry(readFileSync(file, "utf8"));
+      if (registry.companies.some((entry) => entry.api === origin)) throw new Error();
+    }
   } catch {
     throw new Error("Check registry access, format and port conflicts before starting the managed website.");
   }
@@ -27,7 +39,9 @@ export function webOptions(env) {
       PATH: env.PATH,
       NODE_ENV: "production",
       NEXT_TELEMETRY_DISABLED: "1",
-      COMPANY_ROUTES_FILE: file,
+      ...(url
+        ? { COMPANY_REGISTRY_URL: url, COMPANY_REGISTRY_TOKEN_FILE: token, MANAGED_WEB_PORT: port }
+        : { COMPANY_ROUTES_FILE: file }),
       COMPANY_ROUTES_JSON: "",
       NEXT_PUBLIC_API_BASE_URL: "",
       API_INTERNAL_URL: "",

@@ -8,6 +8,8 @@ coverage/
 site.local.json
 companies.local.json
 companies.local.json.*
+*.registry-token
+*.registry-token.*
 *.private.json
 *.private.json.*
 *.dump

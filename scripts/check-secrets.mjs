@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const FORBIDDEN_FILE_PATTERNS = [
   /(^|\/)(?:hosting\/account\.json(?:\..*)?|hosting-\d{4}-\d{2}.*\.json)$/i,
   /(^|\/)(?:site|companies)\.local\.json(?:\..*)?$/i,
-  /(?:\.private\.json(?:\..*)?|\.dump(?:\.json)?|\.move)$/i,
+  /(?:\.registry-token(?:\..*)?|\.private\.json(?:\..*)?|\.dump(?:\.json)?|\.move)$/i,
   /(^|\/)\.env(\.(?!example$)[A-Za-z0-9._-]+)?$/,
   /\.(pem|key|p12|pfx|jks|keystore)$/i,
   /(^|\/)(?:terraform\.rc|credentials\.tfrc\.json|\.netrc|\.npmrc)$/i,

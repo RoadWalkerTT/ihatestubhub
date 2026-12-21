@@ -23,6 +23,8 @@ npm run test:signin
 
 The first drill creates two disposable stacks. It issues a ticket, records admission, restores the first company's database, switches back and confirms the other company remains available. It also rejects damaged and mixed-company backups. The second uses a local HTTPS server, temporary certificates and simulated DNS and email. Neither drill requires live provider credentials. The test stacks and temporary data are removed on completion.
 
+For unattended setup of several companies, follow [batch provisioning](REPLICAS.md#prepare-a-batch) after initializing the registry.
+
 ## Provision a persistent company
 
 Use a dedicated operator account. Export variables in its environment. The CLI does not load a project `.env` file. Keep the registry and the private state in separate directories outside the checkout. Only the registry directory belongs on the web service's read-only mount.

@@ -64,12 +64,19 @@ export function parseCompanyRoutes(raw: string) {
   }
 }
 
-export function companyUpstream(routes: ReadonlyMap<string, Target>, host: string | null, now = Date.now()) {
+export function companyHostname(host: string | null) {
   // Browser cookies are shared across ports, so one hostname always maps to
   // the same company. Only the Host header participates in selection.
   const match = /^([a-z0-9.-]+)(?::([1-9]\d{0,4}))?$/i.exec(host ?? "");
   if (!match || (match[2] && Number(match[2]) > 65535)) return undefined;
-  const target = routes.get(match[1]!.toLowerCase());
+  const name = match[1]!.toLowerCase();
+  return hostname.safeParse(name).success ? name : undefined;
+}
+
+export function companyUpstream(routes: ReadonlyMap<string, Target>, host: string | null, now = Date.now()) {
+  const name = companyHostname(host);
+  if (!name) return undefined;
+  const target = routes.get(name);
   if (target?.expiresAt !== undefined && target.expiresAt <= now) return undefined;
   return target;
 }
@@ -84,6 +91,10 @@ const managed = route.extend({
   challenge: z.string().regex(/^[a-f0-9]{48}$/)
 });
 const timestamp = z.number().int().positive().max(8_640_000_000_000_000);
+// Minimal record returned by the read-only registry service. DNS challenges
+// and other administrative fields never leave the operator.
+export const resolvedCompany = managed.omit({ challenge: true }).extend({ expiresAt: timestamp });
+
 const managedCompany = z.discriminatedUnion("status", [
   managed.extend({ status: z.literal("pending") }),
   managed.extend({ status: z.literal("suspended") }),

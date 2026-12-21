@@ -1,6 +1,6 @@
 # Host multiple ticket companies
 
-The v0.8 preview runs one Next.js web service in front of **one private API and database per company**. Each company manages its own site, events, staff, wallet balances, gate records and payments. Platform operators configure the mapping. Customers and staff sign in at the company's hostname.
+The v0.8 preview runs one or more Next.js web processes in front of **one private API and database per company**. Each company manages its own site, events, staff, wallet balances, gate records and payments. Platform operators configure the mapping. Customers and staff sign in at the company's hostname.
 
 For persistent free-event sites, follow [optional managed hosting](MANAGED_HOSTING.md). It covers the shared web service, private onboarding, resource estimates and moving a guided installation in either direction.
 
@@ -29,7 +29,9 @@ flowchart TB
   O["orchard.example.invalid"] --> W
   W["Shared web service<br/>Exact Host lookup"]
   P1["Platform operator"] -->|"register, verify, suspend"| M[("Managed registry")]
-  M -->|"active and unexpired"| W
+  M -->|"read-only file"| W
+  M --> SVC["Private route lookup"]
+  SVC -->|"one active route per request"| W
   J["Static mapping (alternative)"] --> W
   W -->|"harbor"| A["Harbor API"]
   W -->|"orchard"| B["Orchard API"]
@@ -71,7 +73,7 @@ npm run company -- list
 
 Run `npm run company -- suspend harbor` to block new requests at the shared web service. Suspension rotates the DNS challenge. To restore access, display the new record with `challenge harbor`, publish it, then run `npm run company -- resume harbor`. A routine `verify` cannot undo a suspension.
 
-- Pending, suspended, unknown and expired sites return HTTP 421. A missing or corrupt file or conflicting configuration returns HTTP 503. New requests read the registry without a web restart. Each web replica needs the current file.
+- Pending, suspended, unknown and expired sites return HTTP 421. A missing or corrupt file or conflicting configuration returns HTTP 503. New requests read the registry without a web restart. Each web replica needs the current file or the [private lookup service](REPLICAS.md#start-a-private-registry-reader).
 - Suspension also blocks payment callbacks and scanner synchronization through this hostname. It leaves existing API sessions, private jobs, stored records and offline queues intact. Restrict direct API access, stop on-site entry, coordinate payment retries and reconcile devices before reopening. Revoke affected user access separately when required.
 - The CLI reserves IDs, hostnames and API origins even while suspended. It serializes changes with a sibling `.lock` file and replaces the registry atomically. If interrupted, confirm that no operator process is writing before clearing a stale lock. Keep a private backup. File write access controls routing.
 - To rehearse without public DNS, run `npm test`, `npm run test:signin` and `npm run test:e2e -- e2e/platform.spec.ts` after building. They use simulated TXT records, temporary local certificates and disposable APIs.

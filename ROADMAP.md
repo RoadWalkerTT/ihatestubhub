@@ -11,7 +11,7 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 | **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
 | **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4 · In progress** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
-| **P5** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
+| **P5 · In progress** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
 
 ### P0 launch checks
 
@@ -72,8 +72,16 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.6 · Organizer consent and payment recovery** · [Rehearse in Chromium](docs/HOSTING_COLLECTION.md#rehearse-organizer-consent-locally) with simulated Stripe pages. Verify administrator approval and withdrawal, card changes, bank authentication, operator-reviewed refunds and dispute handling. Keep finance read-only and preserve manual payments and ticket access.
 - [x] **P4.6 · Recovery rehearsal** · `npm run trial:recovery` exercises four disposable scenarios locally. Cover a delayed bank rejection of a previously confirmed refund in regression tests.
 - [x] **P4.6 · External recovery callbacks** · The [temporary Stripe sandbox](docs/HOSTING_COLLECTION.md#p46-external-verification-result) verified incomplete setup rejection, a decline and replacement on the same invoice, a single refund after retry, authentication handoff and a signed dispute opening. Collection paused, conflicting refunds were blocked and test customers were removed.
-- [ ] **Next · P4.6 · External dispute closure** · The temporary key denied dispute reads. Repeat [recovery verification](docs/HOSTING_COLLECTION.md#verify-recovery-callbacks) with permission to read disputes and submit test evidence. Verify signed closure and confirm that payments stay off until fresh consent.
+- [ ] **P4.6 · External dispute closure** · The temporary key denied dispute reads. Repeat [recovery verification](docs/HOSTING_COLLECTION.md#verify-recovery-callbacks) with permission to read disputes and submit test evidence. Verify signed closure and confirm that payments stay off until fresh consent.
 - [ ] **P4.6 · Hosted organizer verification** · Complete the [organizer walkthrough](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) with hosted card entry, consent, replacement and a bank challenge. Verify withdrawal prevents a new debit. Keep live collection disabled.
+
+### P5 scaling and cloud operations
+
+- [x] **P5.1 · Batch provisioning** · [Plan and apply](docs/REPLICAS.md#prepare-a-batch) isolated company stacks on one operator host. Keep new sites pending, retry failed builds independently and preserve emergency suspensions.
+- [x] **P5.1 · Web replicas** · [Rehearse two web processes](docs/REPLICAS.md#run-local-checks) with private route lookups, key rotation, suspension and recovery after a registry outage.
+- [ ] **Next · P5.2 · Sales and gate load tests** · Measure latency and throughput during concurrent purchases and admissions. Verify inventory, duplicate prevention and tenant isolation across replicas. Include registry latency and outages.
+- [ ] **P5.3 · Disaster recovery** · Rebuild an operator host and registry from protected backups. Measure recovery time and verify billing, ticket and scanner state.
+- [ ] **P5.4 · Cloud rollout** · Automate private multi-host provisioning and verify registry availability, DNS and certificate renewal on authorized Google Cloud, AWS and Azure deployments.
 
 ## Available in v0.6.0
 
@@ -119,7 +127,8 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] [Provision isolated company stacks](docs/COMPANY_OPERATIONS.md) on one Docker host. Test certificate issuance hooks, automatic renewal checks and local HTTPS rotation.
 - [x] Rehearse backup, restore and rollback for one company while a second company stays online. Exclude sessions and sign-in codes and verify the restored order and gate entry.
 - [ ] Test isolation of exported reports and offboarding of offline devices.
-- [ ] Automate cloud provisioning and registry distribution across web replicas. Verify DNS and certificate renewal on an authorized live domain.
+- [x] Distribute verified routes to [two local web replicas](docs/REPLICAS.md) without copying the operator registry.
+- [ ] Automate cloud provisioning and verify multi-host routing, DNS and certificate renewal on an authorized live domain.
 - [ ] Verify independent live payment accounts, refunds and email delivery. Rehearse recovery after loss of an entire host.
 
 ## v0.9.0 · Themes and integrations (P2 and later)

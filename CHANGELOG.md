@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
+- Added [batch provisioning and private web replica lookups](docs/REPLICAS.md). Operators can preview new companies, retry incomplete builds and suspend an existing site during a batch. Web replicas reject stale or unavailable registry responses.
 - Fixed Stripe disputes arriving before a hosting payment response. The [external recovery trial](docs/HOSTING_COLLECTION.md#p46-external-verification-result) verified refund recovery and a signed dispute opening with a restricted test key. Unverified dispute outcomes block collection and refunds. External dispute closure remains pending.
 - Added an [opt-in Stripe recovery trial](docs/HOSTING_COLLECTION.md#verify-recovery-callbacks) and local CI coverage. A verified late bank rejection now corrects the displayed hosting refund total without retrying the payment or refund.
 - Added a [private organizer rehearsal](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) for monthly payment consent, card replacement, withdrawal, bank authentication and operator-reviewed refunds. Disputes pause collection. `npm run trial:consent` checks the browser flow locally with simulated Stripe pages.

@@ -25,6 +25,7 @@ import { companyPath, parseManagedRegistry, verificationPrefix } from "@ihatestu
 const usage = [
   "Usage: npm run company -- COMMAND",
   "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
+  "Batch: plan | apply (reads provision.private.json from COMPANY_STATE_DIR)",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
   "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
@@ -201,9 +202,14 @@ function find(registry, id) {
 }
 
 export function lockedCompany(file, company, action) {
+  return lockedRegistry(file, (registry) => action(find(registry, company)));
+}
+
+// Synchronous registry work only. Never hold this lock during a batch build.
+function lockedRegistry(file, action) {
   const release = acquire(file + ".lock");
   try {
-    return action(find(readRegistry(file), company));
+    return action(readRegistry(file));
   } finally {
     release();
   }
@@ -243,6 +249,8 @@ export async function administer(file, args, checks = liveChecks) {
     ...Object.fromEntries(moveCommands.map((name) => [name, name === "move-prepare" ? 2 : 3])),
     "stage-managed": 2,
     "stage-self-host": 2,
+    plan: 1,
+    apply: 1,
     provision: 4,
     start: 2,
     stop: 2,
@@ -269,6 +277,23 @@ export async function administer(file, args, checks = liveChecks) {
 
   const lock = file + ".lock";
   const collection = command.startsWith("collection-") && command !== "collection-off";
+  if (command === "plan" || command === "apply") {
+    const { provisionPlan } = await import("./company-plan.mjs");
+    // Reserve additions while permitting unrelated emergency suspensions,
+    // billing writes and renewals. Publish against the latest registry.
+    const release = command === "apply" ? acquire(file + ".provision.lock") : undefined;
+    try {
+      const registry = lockedRegistry(file, (current) => current);
+      const publish = (entry) =>
+        lockedRegistry(file, (current) => {
+          current.companies.push(entry);
+          saveRegistry(file, current);
+        });
+      return await provisionPlan(file, registry, command, checks.ready, publish, checks.provision);
+    } finally {
+      release?.();
+    }
+  }
   if (command === "billing-run" || command === "deliver" || collection) {
     const { runBilling } = await import("./billing-run.mjs");
     // Release the registry lock during relay and provider calls. Re-open
@@ -335,6 +360,8 @@ export async function administer(file, args, checks = liveChecks) {
     if (Object.hasOwn(billingCommands, command))
       return administerBilling(file, registry.companies, args, checks.now?.() ?? Date.now());
     if (command === "renew") return await renew(file, registry, checks);
+    if (["register", "provision", "onboard"].includes(command) && existsSync(file + ".provision.lock"))
+      throw new Error("A company batch is running. Retry registration after it finishes.");
     if (command === "provision" || command === "onboard") {
       const entry = { id, host, api: loopbackOrigin(api), status: "pending", challenge: nonce() };
       registry.companies.push(entry);

@@ -6,7 +6,12 @@ export const dynamic = "force-dynamic";
 
 async function forward(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  const target = resolveTarget(req.headers.get("host"));
+  let target;
+  try {
+    target = await resolveTarget(req.headers.get("host"));
+  } catch {
+    return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
+  }
   if (!target) return new Response(null, { status: 421 });
   // Each segment is already decoded by Next. Keep it within the configured
   // company's path even when a client supplies encoded separators.

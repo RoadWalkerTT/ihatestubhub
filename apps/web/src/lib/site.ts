@@ -5,7 +5,7 @@ import { parseSiteConfig, SiteConfigSchema } from "@ihatestubhub/core";
 import { resolveTarget } from "./upstream";
 
 export const getTarget = cache(async () => {
-  const target = resolveTarget((await headers()).get("host"));
+  const target = await resolveTarget((await headers()).get("host"));
   if (!target) notFound();
   return target;
 });

@@ -172,7 +172,7 @@ export function openState(dir, entry, create) {
   return state;
 }
 
-function settings(dir, selfHost) {
+export function settings(dir, selfHost) {
   const path = join(dir, "settings.private.json");
   const config = selfHost ? selfHost.mail : existsSync(path) ? readPrivate(path) : {};
   const allowed = [

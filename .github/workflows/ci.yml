@@ -36,6 +36,9 @@ jobs:
       - name: Run unit and PostgreSQL (PGlite) integration tests
         run: npm test
 
+      - name: Check two independent web replicas against a private registry
+        run: npm run trial:replicas
+
       - name: Verify Stripe requests, email delivery and identity checks locally
         run: npm run test:providers
 

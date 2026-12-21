@@ -73,7 +73,7 @@ test("flags personal config and literal credentials without retaining the matche
 });
 
 test("rejects cloud state and local credential paths even if force-added", () => {
-  for (const path of ["site.local.json", "companies.local.json", "north/instance.private.json", "settings.private.json",
+  for (const path of ["site.local.json", "companies.local.json", "web.registry-token", "secrets/web.registry-token.bak", "north/instance.private.json", "settings.private.json",
     "state/north/hosting/account.json", "hosting/account.json.tmp", "hosting-2028-04.json", "hosting-2028-04 (1).json",
     "archive.move", "archive.dump", "archive.dump.json", "prod.tfvars", "local.tfvars.json", "env.tfstate.backup", "out.tfplan",
     "deploy/.terraform/providers/file", ".aws/credentials", ".azure/config", "application_default_credentials.json"]) {

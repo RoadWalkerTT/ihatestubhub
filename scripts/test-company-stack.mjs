@@ -102,6 +102,7 @@ try {
     STRIPE_SECRET_KEY: "sk_test_" + randomBytes(32).toString("hex"),
     STRIPE_WEBHOOK_SECRET: "whsec_" + randomBytes(32).toString("hex")
   };
+  const batch = [];
   for (const id of companies) {
     mkdirSync(join(state, id), { mode: 0o700 });
     writeFileSync(join(state, id, "site.local.json"), JSON.stringify({ site: { title: "Venue " + id } }));
@@ -110,8 +111,22 @@ try {
       JSON.stringify({ ORGANIZER_EMAIL: id + "@example.invalid", ...(id === "south" ? checkout : {}) }),
       { mode: 0o600 }
     );
-    console.log("Provisioning " + id);
-    await run("provision", id, id + ".example.invalid", await newPort());
+    let port;
+    do port = Number(await newPort());
+    while (batch.some((row) => row.port === port));
+    batch.push({ id, host: id + ".example.invalid", port });
+  }
+  writeFileSync(join(state, "provision.private.json"), JSON.stringify({ version: 1, companies: batch }), {
+    mode: 0o600
+  });
+  const batchSteps = async (command) => JSON.parse(await run(command)).companies.map((row) => row.step);
+  assert.deepEqual(await batchSteps("plan"), ["create", "create"]);
+  console.log("Provisioning two independent stacks from the plan.");
+  assert.deepEqual(await batchSteps("apply"), ["created", "created"]);
+  const projects = companies.map((id) => info(id).project);
+  assert.deepEqual(await batchSteps("apply"), ["keep", "keep"]);
+  assert.deepEqual(companies.map((id) => info(id).project), projects);
+  for (const id of companies) {
     assert.equal(statSync(join(state, id, "instance.private.json")).mode & 0o077, 0);
     assert.equal((await readSite(id)).defaults.site.title, "Venue " + id);
     const health = await (await fetch(info(id).api + "/health")).json();

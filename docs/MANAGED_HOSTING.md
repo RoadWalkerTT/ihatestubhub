@@ -62,6 +62,8 @@ The first test provisions two isolated organizations and checks backup, recovery
 
 5. Share the organizer URL privately. Verify delivery to the intended inbox. The organizer can [publish a site, create a free event and invite staff](ORGANIZER.md#publish-your-first-free-event), then [delegate company roles](ORGANIZER.md#delegate-company-access). The operator retains control of routing, storage, backups and certificates.
 
+For several companies, use [batch provisioning and web replicas](REPLICAS.md). An operator can review a private plan, apply missing stacks and share routing decisions without mounting the entire registry on each web process.
+
 ## Manage organizations
 
 | Operator command after `npm run company --` | Use |
