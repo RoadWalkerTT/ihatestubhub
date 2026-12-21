@@ -136,6 +136,35 @@ The automated check did not enter card details on a hosted page or complete a ba
 
 ## Rehearse with an organizer
 
+### Guided check on one computer
+
+Use a private terminal and a private Chromium window on the same computer. The check creates an in-memory company API, a disposable hosting ledger and a temporary organizer account. It uses the built Organizer Studio, the real consent service and a private Stripe CLI listener. It never reads an existing company registry or sends sign-in email. Ticket payments use a mock adapter. The local sign-in code is only valid for this trial.
+
+Run `npm ci` and `npm run build` on a fresh checkout. Keep loopback port 4526 free. The optional simulation exercises the same local API, sign-in, approvals, billing and signed callbacks with a simulated Stripe transport. It ignores provider credentials and is the only variant run in CI.
+
+```sh
+npm run trial:hosted -- --simulate
+```
+
+For the external check, use the [dedicated sandbox and CLI installation](#connect-for-dispute-closure). The sandbox key must also allow Checkout Session creation, retrieval and expiration, SetupIntent and charge reads, and the billing operations above. Keep the key, sign-in code and hosted URLs private. Use synthetic details throughout. Start this command once and keep the terminal open.
+
+```sh
+npm run trial:hosted
+```
+
+1. Enter the expected sandbox account ID and its test key at the hidden prompts. The script verifies the account and test mode. Press Enter at confirmation to stop, or type `TEST` to permit a single USD 19 test payment after both approvals.
+2. Wait for the sign-in instructions. Open [Organizer Studio](http://127.0.0.1:4526/organizer), enter the synthetic administrator address printed by the trial and choose **Request code**. Use the code displayed in the private terminal. Open **Hosting** and choose **Set up with Stripe**.
+3. On Stripe Checkout use the [standard Visa test card](https://docs.stripe.com/testing#cards) ending in **4242**. Use a future expiry and a test security code. On return, review the monthly amount, period and card suffix. Tick the consent checkbox and choose **Approve monthly payments**. This trial waits for replacement before collecting.
+4. Choose **Update card** and use the [Always authenticate test card](https://docs.stripe.com/testing#regulatory-cards) ending in **3184**. Complete any setup challenge. Approve the new card in Hosting. The script checks that the same administrator approved a different payment method under the same terms. It runs billing once and waits for the signed `invoice.payment_action_required` event.
+5. When prompted, choose **Refresh** and **Authenticate with Stripe**. Complete the payment challenge on the [hosted invoice](https://docs.stripe.com/invoicing/hosted-invoice-page) using the saved replacement card. Keep the original payment method selected. The trial requires signed `invoice.paid`, a matching paid invoice and an [authenticated 3D Secure challenge](https://docs.stripe.com/payments/3d-secure/authentication-flow) on the linked charge. A setup challenge alone is insufficient.
+6. Wait for the withdrawal prompt. Return to Organizer Studio in the same browser session and choose **Hosting**, **Check payment status** and **Turn off automatic payments**. The trial advances only its local billing clock to the next UTC month. It checks for a single unchanged paid invoice, no second collection attempt, disabled authorization and deletion of the temporary Stripe customer.
+
+Record a pass only when the terminal prints `Stripe hosted organizer passed`. Keep only the date, revision and redacted result. Each organizer step allows up to 15 minutes. On timeout or interruption, inspect the dedicated sandbox before retrying. The trial attempts to expire pending Checkout, void open invoices and remove its own verified customer. Paid test records can remain. A rerun creates a fresh project.
+
+If sign-in fails, use a new private Chromium window, the printed loopback address and the latest code from this trial. If the challenge is missing, check the card selection, CLI forwarding and charge read permissions. Leave live collection disabled.
+
+### Manual check with a provisioned company
+
 Use an isolated test registry, state directory and Stripe profile. Follow [company provisioning](COMPANY_OPERATIONS.md#provision-a-persistent-company) through `init`. Configure [private sign-in](COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) for `venue` with a test administrator and an approved code relay. Leave invoice delivery and ticket payment credentials unset. Keep the route pending. Use the three private hosting variables and the forwarding session described above.
 
 ```sh

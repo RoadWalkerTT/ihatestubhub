@@ -49,6 +49,7 @@ jobs:
         run: |
           npm run trial:collection
           npm run trial:recovery
+          npm run trial:hosted -- --simulate
 
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium

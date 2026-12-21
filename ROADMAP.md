@@ -73,7 +73,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.6 · Recovery rehearsal** · `npm run trial:recovery` exercises four disposable scenarios locally. Cover a delayed bank rejection of a previously confirmed refund in regression tests.
 - [x] **P4.6 · External recovery callbacks** · The [temporary Stripe sandbox](docs/HOSTING_COLLECTION.md#p46-external-verification-result) verified incomplete setup rejection, a decline and replacement on the same invoice, a single refund after retry, authentication handoff and a signed dispute opening. Collection paused, conflicting refunds were blocked and test customers were removed.
 - [x] **P4.6 · External dispute closure** · The operator reported a [successful Stripe sandbox run](docs/HOSTING_COLLECTION.md#p46-external-verification-result). The receiver verified signed closure and a matching `won` decision. Collection stayed paused through the next simulated renewal. The trial confirmed zero refunds and removed its test customer.
-- [ ] **P4.6 · Hosted organizer verification** · Complete the [organizer walkthrough](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) with hosted card entry, consent, replacement and a bank challenge. Verify withdrawal prevents a new debit. Keep live collection disabled.
+- [x] **P4.6 · Guided organizer rehearsal** · The [local simulation](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) verified sign-in, two approvals, a signed authentication request and payment, withdrawal and the next billing run. CI runs this check without Stripe credentials.
+- [ ] **P4.6 · Hosted organizer verification** · Run [`npm run trial:hosted`](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) with a human organizer in a dedicated Stripe sandbox. Confirm hosted card entry, replacement, an authenticated 3D Secure challenge and no new debit after withdrawal. Keep live collection disabled.
 
 ### P5 scaling and cloud operations
 

@@ -33,7 +33,7 @@ async function prompt(label) {
   }
 }
 
-export async function connectDispute(stage, ask = prompt, providerFor = sandboxProvider) {
+async function connect(stage, ask, providerFor) {
   stage("private terminal and dedicated sandbox credentials");
   const account = await ask("Hosting sandbox account ID (acct_)");
   const key = await ask("Hosting sandbox test key (sk_test_ or rk_test_)");
@@ -44,6 +44,24 @@ export async function connectDispute(stage, ask = prompt, providerFor = sandboxP
   });
   stage("sandbox account and test mode (check account ID and payment method access)");
   await verifyProvider(provider);
+  return { provider, key };
+}
+
+export async function connectHosted(stage, ask = prompt, providerFor = sandboxProvider) {
+  const { provider, key } = await connect(stage, ask, providerFor);
+  stage("hosted trial confirmation");
+  const choice = await ask(
+    "Type TEST to open a disposable organizer studio and allow one USD 19 sandbox payment after card replacement. Enter to stop"
+  );
+  if (choice !== "TEST") return;
+  return {
+    provider,
+    forward: (port) => forwardEvents(port, key, "invoice.payment_action_required,invoice.paid", spawn)
+  };
+}
+
+export async function connectDispute(stage, ask = prompt, providerFor = sandboxProvider) {
+  const { provider, key } = await connect(stage, ask, providerFor);
   stage("dispute read access (check Disputes permissions)");
   // Read-only probe. Never use a dispute from this response for evidence.
   const page = await provider.stripe.disputes.list({ limit: 1 });
@@ -70,7 +88,11 @@ const binary = fileURLToPath(
 
 // Only start forwarding after our receiver has bound its own ephemeral port.
 // Suppress both CLI streams, including the signing secret and payment IDs.
-export async function forwardDispute(port, key, launch = spawn) {
+export function forwardDispute(port, key, launch = spawn) {
+  return forwardEvents(port, key, "invoice.paid,charge.dispute.created,charge.dispute.closed", launch);
+}
+
+async function forwardEvents(port, key, events, launch) {
   if (!/^(?:sk|rk|rkcs)_test_[A-Za-z0-9]{16,}$/.test(key)) throw new Error("Test key required.");
   const dir = mkdtempSync(join(tmpdir(), "hosting-stripe-"));
   let listener;
@@ -89,7 +111,7 @@ export async function forwardDispute(port, key, launch = spawn) {
         "--events-from",
         "@self",
         "--events",
-        "invoice.paid,charge.dispute.created,charge.dispute.closed",
+        events,
         "--forward-to",
         "http://127.0.0.1:" + port + callbackPath
       ],

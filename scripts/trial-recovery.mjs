@@ -8,7 +8,8 @@ import { callbackPath, callbackSecret, callbacks, serve } from "./hosting-callba
 import { loadAccount, saveBook } from "./billing-store.mjs";
 import { collector, sandboxProvider, verifyProvider, scope } from "./hosting-stripe.mjs";
 import { consentService } from "./hosting-consent.mjs";
-import { connectDispute } from "./dispute-sandbox.mjs";
+import { cleanupTrial, trialInvoices } from "./hosted-checks.mjs";
+import { connectDispute } from "./stripe-sandbox.mjs";
 
 const venue = "venue";
 const testMethods = {
@@ -74,17 +75,7 @@ async function rehearse(scenario, connection) {
       stage = scenario;
     }
     const remote = () => stripe.invoices.retrieve(attempt().remote);
-    const invoices = async () => {
-      const list = await stripe.invoices.list({ customer, limit: 2 });
-      assert.ok(
-        !list.has_more &&
-          list.data.every(
-            (row) =>
-              row.customer === customer && row.livemode === false && row.metadata.project === metadata.project
-          )
-      );
-      return list.data;
-    };
+    const invoices = () => trialInvoices(stripe, customer, metadata);
     // Switch only the operator's synthetic test method in this temporary
     // fixture. A studio approval can never be created or edited this way.
     const useFixtureMethod = (method) =>
@@ -261,24 +252,7 @@ async function rehearse(scenario, connection) {
       if (customer) {
         const previous = stage;
         stage = scenario + " cleanup";
-        const owner = await stripe.customers.retrieve(customer);
-        assert.ok(
-          owner.id === customer &&
-            owner.livemode === false &&
-            owner.metadata.project === metadata.project &&
-            owner.metadata.purpose === metadata.purpose
-        );
-        try {
-          const session = book().studio?.pending?.session;
-          if (session && (await stripe.checkout.sessions.retrieve(session)).status === "open")
-            await stripe.checkout.sessions.expire(session);
-          for (const row of await invoices()) {
-            if (row.status === "open")
-              assert.equal((await stripe.invoices.voidInvoice(row.id)).status, "void");
-          }
-        } finally {
-          assert.equal((await stripe.customers.del(customer)).deleted, true);
-        }
+        await cleanupTrial(stripe, customer, metadata, book().studio?.pending);
         stage = previous;
       }
     }

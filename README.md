@@ -173,6 +173,8 @@ Run `npm run trial:collection` to [rehearse automatic subscription payments](doc
 
 The [Stripe sandbox checks](docs/HOSTING_COLLECTION.md#p46-external-verification-result) covered refund recovery and signed dispute opening and closure. Winning the dispute left automatic collection paused. Use `npm run trial:dispute` to [repeat the dispute check](docs/HOSTING_COLLECTION.md#connect-for-dispute-closure). Real hosting invoices still use manual settlement.
 
+Run `npm run trial:hosted -- --simulate` to exercise the [guided organizer walkthrough](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) locally. The interactive `npm run trial:hosted` uses a dedicated Stripe sandbox for hosted card entry, replacement, a 3D Secure challenge and withdrawal before the next renewal.
+
 For [batch provisioning and web replicas](docs/REPLICAS.md), review `npm run company -- plan` before applying new stacks. Run `npm run trial:replicas` to test activation, suspension and registry recovery across two web processes locally.
 
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.

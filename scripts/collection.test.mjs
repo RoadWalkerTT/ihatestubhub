@@ -10,7 +10,8 @@ import { callbackSecret, callbacks } from "./hosting-callbacks.mjs";
 import { consentService } from "./hosting-consent.mjs";
 import { loadAccount } from "./billing-store.mjs";
 import { sandboxProvider } from "./hosting-stripe.mjs";
-import { connectDispute, forwardDispute } from "./dispute-sandbox.mjs";
+import { connectDispute, connectHosted, forwardDispute } from "./stripe-sandbox.mjs";
+import { checkApproval, checkWithdrawal, cleanupTrial, verifyChallenge } from "./hosted-checks.mjs";
 import { fixture, signedEvent, simulator, testSecret } from "./collection-fixture.mjs";
 
 const plan = ["small", "USD", "1900", "4", "0"];
@@ -64,6 +65,111 @@ test("only a separate hosting test configuration is accepted, without ticket cre
     assert.throws(() => sandboxProvider({ ...env, ...change }), /Unverified/);
   assert.throws(() => callbackSecret({ ...env, STRIPE_WEBHOOK_SECRET: secret }), /Separate/);
   assert.throws(() => callbackSecret({ STRIPE_WEBHOOK_SECRET: secret }), /Separate/);
+});
+
+test("hosted organizer trial verifies the account before confirmation and declines by default", async () => {
+  for (const choice of ["", "yes", "TEST", "mismatch", "live"]) {
+    const { provider, state } = simulator();
+    const answers = [provider.accountId, "fixture", choice];
+    if (choice === "mismatch") state.accountId = "acct_other";
+    if (choice === "live") state.livemode = true;
+    const connect = () =>
+      connectHosted(
+        () => {},
+        async () => answers.shift(),
+        () => provider
+      );
+    if (choice === "mismatch" || choice === "live") {
+      await assert.rejects(connect());
+      assert.equal(answers.length, 1);
+    } else {
+      assert.equal((await connect())?.provider, choice === "TEST" ? provider : undefined);
+      assert.equal(answers.length, 0);
+    }
+    assert.ok(state.requests.every(({ path }) => ["account", "payment_methods/pm_card_visa"].includes(path)));
+  }
+});
+
+test("hosted organizer trial binds consent, a new method and withdrawal to the same actor", () => {
+  const first = { actor: "admin", action: "grant", method: "card1", revision: "a" };
+  const second = { actor: "admin", action: "replace", method: "card2", revision: "b" };
+  const studio = { history: [first, second], last4: "3184" };
+  const collection = { enabled: true, method: "card2", attempts: {} };
+  const book = { studio, collection };
+  checkApproval(book, true);
+  for (const change of [{ actor: "other" }, { method: "card1" }, { revision: "a" }, { action: "grant" }]) {
+    studio.history = [first, { ...second, ...change }];
+    assert.throws(() => checkApproval(book, true));
+  }
+  const last = { actor: "admin", action: "withdraw" };
+  studio.history = [first, second, last];
+  collection.attempts.payment = { status: "paid", method: "card2", number: 1 };
+  assert.throws(() => checkWithdrawal(book, "payment"));
+  collection.enabled = false;
+  checkWithdrawal(book, "payment");
+  last.actor = "other";
+  assert.throws(() => checkWithdrawal(book, "payment"));
+  last.actor = "admin";
+  collection.attempts.renewal = { status: "submitted" };
+  assert.throws(() => checkWithdrawal(book, "payment"));
+});
+
+test("a paid invoice only proves hosted 3DS with a linked authenticated challenge on the replacement card", async () => {
+  const {
+    provider: { stripe },
+    state
+  } = simulator();
+  const invoice = {
+    id: "in_trial",
+    customer: "cus_trial",
+    total: 1900,
+    currency: "usd",
+    usedMethod: "pm_trial"
+  };
+  state.finish(invoice, "paid");
+  const attempt = { intent: "pi_in_trial", method: "pm_trial", status: "paid" };
+  const verify = () => verifyChallenge(stripe, invoice.customer, attempt);
+  await assert.rejects(verify());
+  const challenge = { authentication_flow: "challenge", result: "authenticated" };
+  const card = { last4: "3184", three_d_secure: challenge };
+  state.charge = { payment_method_details: { card } };
+  await verify();
+  for (const change of [
+    { payment_intent: "pi_other" },
+    { customer: "cus_other" },
+    { payment_method: "pm_other" },
+    { livemode: true },
+    { amount_captured: 1800 },
+    { currency: "eur" },
+    { captured: false },
+    { payment_method_details: { card: { ...card, last4: "4242" } } },
+    { payment_method_details: { card: { ...card, three_d_secure: { ...challenge, result: "failed" } } } },
+    {
+      payment_method_details: {
+        card: { ...card, three_d_secure: { ...challenge, authentication_flow: "frictionless" } }
+      }
+    }
+  ]) {
+    state.charge = { payment_method_details: { card }, ...change };
+    await assert.rejects(verify());
+  }
+});
+
+test("hosted trial cleanup checks the test customer and expires unfinished Checkout", async () => {
+  const {
+    provider: { stripe },
+    state
+  } = simulator();
+  const metadata = { company: "venue", project: "trial", purpose: "hosting" };
+  const { id } = await stripe.customers.create({ metadata });
+  const session = await stripe.checkout.sessions.create({ mode: "setup", customer: id });
+  const pending = { session: session.id };
+  await assert.rejects(cleanupTrial(stripe, id, { ...metadata, project: "other" }, pending));
+  assert.ok(!state.owner.deleted);
+  assert.equal(state.sessions[0].status, "open");
+  await cleanupTrial(stripe, id, metadata, pending);
+  assert.ok(state.owner.deleted);
+  assert.equal(state.sessions[0].status, "expired");
 });
 
 test("interactive dispute preflight never writes or offers a test payment on failed checks", async () => {

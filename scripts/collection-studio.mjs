@@ -12,7 +12,7 @@ import { sandboxProvider, testScope, verifyProvider } from "./hosting-stripe.mjs
 const webPort = 4526;
 const origin = loopbackOrigin(String(webPort));
 
-export async function studioServer(file, id, locked, provider, clock = Date.now) {
+export async function studioServer(file, id, locked, provider, clock = Date.now, onAuthentication) {
   const entry = locked(id, (entry) => {
     testScope(file, entry);
     if (entry.api !== loopbackOrigin(new URL(entry.api).port) || entry.api === origin) throw new Error();
@@ -97,7 +97,9 @@ export async function studioServer(file, id, locked, provider, clock = Date.now)
       // revision and consent under the registry lock before committing.
       const unlock = input?.action === "withdraw" ? null : acquire(file + ".billing.lock");
       try {
-        return send(200, await service.perform(input, identity.id, recheck));
+        const result = await service.perform(input, identity.id, recheck);
+        if (input.action === "authenticate" && result.redirect) onAuthentication?.(input.invoice);
+        return send(200, result);
       } finally {
         unlock?.();
       }
