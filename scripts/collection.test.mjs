@@ -688,3 +688,132 @@ test("a signed late refund failure clears the confirmed total without replaying 
     assert.equal(state.refunds.length, 1);
   });
 });
+
+test("restricted sandbox can refund only with an exact, captured and undisputed charge", async () => {
+  await organizer(async ({ enroll, run, invoice, send, state, view, payments }) => {
+    await enroll();
+    await run("billing-run");
+    const refund = () => run("collection-refund", "venue", invoice.id);
+    state.disputeError = 500;
+    await assert.rejects(refund());
+    assert.ok(!state.requests.some((r) => r.path.startsWith("charges/")));
+    state.disputeError = 403;
+    for (const charge of [
+      { id: "ch_wrong" },
+      { object: "payment_intent" },
+      { livemode: true },
+      { payment_intent: "pi_other" },
+      { customer: "cus_other" },
+      { payment_method: "pm_other" },
+      { currency: "eur" },
+      { captured: false },
+      { status: "failed" },
+      { amount_captured: 1800 },
+      { disputed: null }
+    ]) {
+      state.charge = charge;
+      await assert.rejects(refund());
+    }
+    assert.equal(state.refunds.length, 0);
+    state.charge = {};
+    await send("request-refund", { invoice: invoice.id });
+    await refund();
+    await refund();
+    assert.equal(state.refunds.length, 1);
+    assert.equal(view().invoices[invoice.id].refundedMinor, 1900);
+    assert.equal(payments().length, 1);
+  });
+});
+
+test("a disputed charge stops collection without dispute permissions and resolution requires a fresh read", async () => {
+  await organizer(async ({ enroll, run, invoice, send, state, view, provider, file, locked, payments }) => {
+    await enroll();
+    await run("billing-run");
+    const row = {
+      id: "dp_trial",
+      object: "dispute",
+      livemode: false,
+      amount: 1900,
+      currency: "usd",
+      payment_intent: "pi_" + state.invoices[0].id,
+      status: "needs_response"
+    };
+    state.disputes.push(row);
+    state.disputeError = 403;
+    const secret = testSecret();
+    const notify = callbacks(file, "venue", locked, provider, secret);
+    const event = signedEvent(provider, secret, { ...row, status: "won" }, "charge.dispute.closed");
+    assert.equal(await notify(Buffer.from(event.body), event.signature), 204);
+    assert.equal(view().enabled, false);
+    assert.equal(view().invoices[invoice.id].dispute, "unverified");
+    await assert.rejects(send("setup"));
+    await assert.rejects(send("request-refund", { invoice: invoice.id }));
+    await assert.rejects(run("collection-refund", "venue", invoice.id));
+    await run("billing-run");
+    assert.equal(state.refunds.length, 0);
+    assert.equal(payments().length, 1);
+    state.disputeError = undefined;
+    await send("sync");
+    assert.equal(view().invoices[invoice.id].dispute, "needs_response");
+    row.status = "won";
+    await send("sync");
+    assert.equal(view().invoices[invoice.id].dispute, "won");
+    assert.equal(view().enabled, false);
+  });
+});
+
+test("early dispute callback binds the paid invoice before the original pay reply and rejects unrelated payments", async () => {
+  await organizer(async ({ enroll, run, invoice, state, provider, file, locked, payments, view }) => {
+    await enroll();
+    state.disconnect = true;
+    await assert.rejects(run("billing-run"));
+    state.unavailable = false;
+    assert.equal(view().invoices[invoice.id].collection, "submitted");
+    const row = {
+      id: "dp_trial",
+      object: "dispute",
+      livemode: false,
+      amount: 1900,
+      currency: "usd",
+      payment_intent: "pi_" + state.invoices[0].id,
+      status: "needs_response"
+    };
+    state.disputes.push(row);
+    const secret = testSecret(),
+      seen = [];
+    const notify = callbacks(file, "venue", locked, provider, secret, (...args) => seen.push(args));
+    const deliver = async (detail) => {
+      const e = signedEvent(provider, secret, detail, "charge.dispute.created");
+      return notify(Buffer.from(e.body), e.signature);
+    };
+    assert.equal(await deliver({ ...row, payment_intent: "pi_other" }), 204);
+    assert.deepEqual(seen, []);
+    assert.equal(view().enabled, true);
+    assert.equal(await deliver(row), 204);
+    assert.deepEqual(seen, [["charge.dispute.created", invoice.id, "paid"]]);
+    assert.equal(view().enabled, false);
+    assert.equal(view().invoices[invoice.id].dispute, "needs_response");
+    await run("billing-run");
+    assert.equal(payments().length, 1);
+  });
+});
+
+test("a signed refund callback can commit the result before the operator receives the same response", async () => {
+  await organizer(async ({ enroll, run, invoice, state, provider, file, locked, view }) => {
+    await enroll();
+    await run("billing-run");
+    const secret = testSecret();
+    const notify = callbacks(file, "venue", locked, provider, secret);
+    let delivered = false;
+    state.onRefund = async (refund) => {
+      const event = signedEvent(provider, secret, refund, "refund.created");
+      assert.equal(await notify(Buffer.from(event.body), event.signature), 204);
+      assert.equal(view().invoices[invoice.id].refund, "refunded");
+      delivered = true;
+    };
+    await run("collection-refund", "venue", invoice.id);
+    assert.equal(delivered, true);
+    await run("collection-refund", "venue", invoice.id);
+    assert.equal(state.refunds.length, 1);
+  });
+});

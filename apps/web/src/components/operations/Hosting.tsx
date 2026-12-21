@@ -8,7 +8,7 @@ type Payment = {
   canAuthenticate?: boolean;
   refund?: "requested" | "submitting" | "pending" | "partial" | "refunded" | "failed";
   refundedMinor?: number;
-  dispute?: "needs_response" | "under_review" | "won" | "lost" | "closed";
+  dispute?: "unverified" | "needs_response" | "under_review" | "won" | "lost" | "closed";
 };
 type Collection = {
   revision: string;
@@ -320,6 +320,7 @@ function InvoicePayment({
     failed: t.hostingRefundFailed
   };
   const disputes = {
+    unverified: t.hostingDisputeCheck,
     needs_response: t.hostingDispute,
     under_review: t.hostingReview,
     won: t.hostingWon,

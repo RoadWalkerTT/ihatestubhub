@@ -77,7 +77,7 @@ const collection = z.strictObject({
       refund: z.enum(["requested", "submitting", "pending", "partial", "refunded", "failed"]).optional(),
       refundedMinor: z.number().int().positive().optional(),
       requestedBy: digest.optional(),
-      dispute: z.enum(["needs_response", "under_review", "won", "lost", "closed"]).optional()
+      dispute: z.enum(["unverified", "needs_response", "under_review", "won", "lost", "closed"]).optional()
     })
   )
 });

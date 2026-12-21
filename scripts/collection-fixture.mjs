@@ -120,6 +120,29 @@ export function simulator() {
       state.disputes[0].status = "won";
       return reply(state.disputes[0]);
     }
+    if (path.startsWith("charges/")) {
+      const id = path.split("/")[1];
+      const intent = [...state.intents.values()].find((row) => row.latest_charge === id);
+      return reply({
+        id,
+        object: "charge",
+        customer: intent.customer,
+        payment_method: intent.payment_method,
+        payment_intent: intent.id,
+        livemode: false,
+        status: "succeeded",
+        captured: true,
+        amount_captured: intent.amount_received,
+        currency: intent.currency,
+        disputed: state.disputes.some((row) => row.payment_intent === intent.id),
+        ...state.charge
+      });
+    }
+    if (path === "disputes" && state.disputeError)
+      return Response.json(
+        { error: { type: "invalid_request_error", message: "Unavailable" } },
+        { status: state.disputeError }
+      );
     if (path === "disputes" || path === "refunds") {
       if (path === "refunds" && options.method === "POST") {
         const intent = state.intents.get(data.get("payment_intent"));
@@ -133,6 +156,7 @@ export function simulator() {
           metadata
         };
         state.refunds.push(refund);
+        await state.onRefund?.(refund);
         if (state.lostRefund) throw new Error("Reply lost");
         return reply(refund);
       }
@@ -181,7 +205,11 @@ export function simulator() {
       return reply({ amount });
     }
     if (path === "invoice_payments") {
-      const row = state.invoices.find((item) => item.id === searchParams.get("invoice"));
+      const intent = searchParams.get("payment[payment_intent]");
+      const row = state.invoices.find((item) =>
+        intent ? "pi_" + item.id === intent : item.id === searchParams.get("invoice")
+      );
+      if (!row) return reply({ data: [], has_more: false });
       const status = row.status === "paid" ? "paid" : "open";
       return reply({
         has_more: false,
@@ -266,6 +294,7 @@ export function simulator() {
       currency: row.currency,
       payment_method: row.usedMethod ?? row.default_payment_method,
       amount: row.total,
+      latest_charge: paid ? "ch_" + row.id : null,
       amount_received: row.amount_paid
     });
   };

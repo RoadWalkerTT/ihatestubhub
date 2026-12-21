@@ -389,6 +389,13 @@ const translations = {
     "Erstattung fehlgeschlagen · Support kontaktieren",
     "返金失敗 · サポートにご連絡ください"
   ],
+  hostingDisputeCheck: [
+    "Dispute detected · Contact your operator to verify the outcome",
+    "偵測到爭議 · 請聯絡營運商確認結果",
+    "Litige détecté · Contactez votre hébergeur pour vérifier le résultat",
+    "Streitfall erkannt · Kontaktieren Sie den Betreiber, um das Ergebnis zu prüfen",
+    "異議申し立てを検出しました。結果について運営者にお問い合わせください"
+  ],
   hostingDispute: [
     "Dispute open · Contact your operator",
     "爭議待處理 · 請聯絡營運商",

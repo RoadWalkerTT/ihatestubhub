@@ -8,15 +8,43 @@ function check(ok) {
 }
 
 export function contested(row) {
-  return ["needs_response", "under_review"].includes(row?.dispute);
+  return ["needs_response", "under_review", "unverified"].includes(row?.dispute);
 }
 export function needsReview(row) {
   return contested(row) || ["submitting", "pending"].includes(row?.refund);
 }
 
+// Temporary sandbox keys can read the payment's charge but may lack
+// dispute detail access. A 403 alone is never proof of an undisputed payment.
+async function readDisputes(stripe, intent, query) {
+  try {
+    return await stripe.disputes.list(query);
+  } catch (error) {
+    if (error.statusCode !== 403 || !intent.latest_charge) throw error;
+    const charge = await stripe.charges.retrieve(intent.latest_charge);
+    check(
+      charge.object === "charge" &&
+        charge.id === intent.latest_charge &&
+        charge.payment_intent === intent.id &&
+        charge.customer === intent.customer &&
+        charge.payment_method === intent.payment_method &&
+        charge.status === "succeeded" &&
+        charge.captured === true &&
+        charge.livemode === false &&
+        charge.currency === intent.currency &&
+        charge.amount_captured === intent.amount_received &&
+        typeof charge.disputed === "boolean"
+    );
+    return { data: [], has_more: false, unverified: charge.disputed };
+  }
+}
+
 async function adjustments(stripe, intent, plan, previous) {
   const query = { payment_intent: intent.id, limit: 100 };
-  const [refunds, disputes] = await Promise.all([stripe.refunds.list(query), stripe.disputes.list(query)]);
+  const [refunds, disputes] = await Promise.all([
+    stripe.refunds.list(query),
+    readDisputes(stripe, intent, query)
+  ]);
   const result = { ...previous, intent: intent.id };
   check(!refunds.has_more && !disputes.has_more && disputes.data.length <= 1);
   const matches = (row) =>
@@ -56,6 +84,7 @@ async function adjustments(stripe, intent, plan, previous) {
           ? "partial"
           : "failed";
   }
+  if (disputes.unverified) result.dispute = "unverified";
   const [dispute] = disputes.data;
   if (dispute) {
     check(matches(dispute) && dispute.object === "dispute" && dispute.livemode === false);
@@ -85,6 +114,17 @@ export async function reviewPaid({
     access((loaded) => {
       const book = loaded.book;
       const active = book.collection;
+      // A signed callback may have persisted this exact provider result
+      // while the operator was awaiting the refund response.
+      if (
+        active?.accountId === auth.accountId &&
+        active.customer === auth.customer &&
+        loaded.account.project === metadata.project &&
+        same(active.attempts[invoice.id], next)
+      ) {
+        current = next;
+        return;
+      }
       check(
         active?.accountId === auth.accountId &&
           active.customer === auth.customer &&

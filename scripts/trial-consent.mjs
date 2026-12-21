@@ -162,6 +162,13 @@ async function exercise({ file, locked, ledger, run, read }) {
       payment_intent: "pi_" + state.invoices[0].id,
       status: "needs_response"
     });
+    state.disputeError = 403;
+    await button("Check payment status").click();
+    await expect(text("Dispute detected")).toBeVisible();
+    await expect(text("Manual payments")).toBeVisible();
+    await expect(button("Request refund")).toHaveCount(0);
+    await expect(button("Set up with Stripe")).toHaveCount(0);
+    state.disputeError = undefined;
     await button("Check payment status").click();
     await expect(text("Dispute open")).toBeVisible();
     await expect(text("Manual payments")).toBeVisible();

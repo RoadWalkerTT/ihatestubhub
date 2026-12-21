@@ -186,9 +186,16 @@ async function rehearse(scenario) {
             status: "needs_response"
           });
         await expectEvent("charge.dispute.created", sim?.state.disputes[0]);
-        assert.equal(attempt().dispute, "needs_response");
+        stage = "verified dispute and collection pause";
         assert.equal(book().collection.enabled, false);
         await assert.rejects(run("collection-refund", venue, invoice.id));
+        assert.equal((await stripe.refunds.list({ payment_intent })).data.length, 0);
+        if (attempt().dispute === "unverified") {
+          console.log("Verified the signed dispute opening, collection pause and blocked refund.");
+          stage = "dispute details and closure (requires Stripe sandbox dispute read and write access)";
+          throw new Error();
+        }
+        assert.equal(attempt().dispute, "needs_response");
         const disputes = await stripe.disputes.list({ payment_intent });
         const [dispute] = disputes.data;
         assert.ok(
@@ -244,7 +251,7 @@ async function rehearse(scenario) {
 }
 try {
   if (args.length && !external) throw new Error();
-  for (const scenario of ["checkout", "replacement", "dispute", "authentication"]) {
+  for (const scenario of ["checkout", "replacement", "authentication", "dispute"]) {
     await rehearse(scenario);
     console.log(
       (external ? "Stripe sandbox" : "Local simulation") + " passed " + scenario + " and customer cleanup."

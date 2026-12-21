@@ -1,7 +1,38 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { collector, sandboxProvider, testScope, verifyProvider } from "./hosting-stripe.mjs";
-import { loadAccount } from "./billing-store.mjs";
+
+// A dispute can arrive while the invoice payment is still being recorded.
+// Resolve the signed payment reference through Stripe and only consider
+// known invoices in this company's ledger. Settlement still runs all checks.
+async function findAdjustment(stripe, attempts, intent) {
+  if (typeof intent !== "string" || !/^pi_[a-zA-Z0-9_]+$/.test(intent)) return;
+  const entries = Object.entries(attempts);
+  const local = entries.find(([, row]) => row.intent === intent);
+  if (local) return local[0];
+  const candidates = entries.filter(
+    ([, row]) =>
+      !row.intent && row.remote && ["submitted", "action_required", "failed", "paid"].includes(row.status)
+  );
+  if (!candidates.length) return;
+  const result = await stripe.invoicePayments.list({
+    payment: { type: "payment_intent", payment_intent: intent },
+    status: "paid",
+    limit: 2
+  });
+  const [payment] = result.data;
+  if (!payment) return;
+  if (
+    result.has_more ||
+    result.data.length !== 1 ||
+    payment.livemode !== false ||
+    payment.status !== "paid" ||
+    payment.payment?.type !== "payment_intent" ||
+    payment.payment.payment_intent !== intent
+  )
+    throw new Error("Unverified hosting invoice payment.");
+  return candidates.find(([, row]) => row.remote === payment.invoice)?.[0];
+}
 
 export const callbackPath = "/webhooks/hosting-stripe";
 const changes = new Set([
@@ -56,20 +87,21 @@ export function callbacks(file, id, locked, provider, secret, observed = () => {
     )
       return 400;
     try {
-      const local = locked(id, (entry) => {
-        const auth = loadAccount(file, entry).book.collection;
-        if (!auth || auth.accountId !== provider.accountId) return;
-        if (adjustment) {
-          if (typeof invoice.payment_intent !== "string") return;
-          return Object.keys(auth.attempts).find(
-            (key) => auth.attempts[key].intent === invoice.payment_intent
-          );
-        }
-        if (invoice.customer !== auth.customer) return;
-        return Object.keys(auth.attempts).find((key) => auth.attempts[key].remote === invoice.id);
-      });
+      const auth = locked(id, (entry) => testScope(file, entry).book.collection);
+      if (!auth || auth.accountId !== provider.accountId) return 204;
+      const local = adjustment
+        ? await findAdjustment(provider.stripe, auth.attempts, invoice.payment_intent)
+        : invoice.customer === auth.customer &&
+          Object.keys(auth.attempts).find((key) => auth.attempts[key].remote === invoice.id);
       if (!local) return 204;
       const [status] = await collector(file, id, locked, provider).sync("sync", local);
+      if (adjustment) {
+        const verified = locked(
+          id,
+          (entry) => testScope(file, entry).book.collection?.attempts[local]?.intent
+        );
+        if (status !== "paid" || verified !== invoice.payment_intent) return 503;
+      }
       observed(event.type, local, status);
       return 204;
     } catch {
