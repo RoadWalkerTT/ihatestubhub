@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Organizer payment dashboard
+- Administrators and finance staff can search company payment activity, inspect failed ticket issuance and track refunds in [Finance](docs/ORGANIZER.md#review-payment-activity). Only administrators can recheck existing provider records. Each attempt records its operator and outcome.
+- The API persists failed issuance and interrupted checks. Local tests cover provider outages, process restarts, simultaneous callbacks and recovery without a duplicate charge.
+
 ### Stripe exchange
 - Customers can accept a manual offer through hosted Checkout or opt in to a single purchase with a displayed maximum. They can withdraw Auto-Buy in Tickets before a match.
 - A verified charge creates the replacement ticket and the seller refund obligation in one transaction. Customers can review pending payments and refunds in Tickets. The worker reconciles lost responses and holds unresolved refunds for review. Duplicate disputes no longer trigger repeated risk penalties.

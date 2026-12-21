@@ -3,11 +3,12 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import type { DeliverCode } from "./adapters/code-delivery.js";
+import { PaymentReviewService, paymentQuery, paymentTarget } from "./services/payment-review.service.js";
 import { organizerRoutes, publishedConfig } from "./organizer.js";
 import { assignedGates } from "./services/staff.service.js";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { permissions, companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
+import { can, permissions, companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
 import { databaseCompany, isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
@@ -147,6 +148,18 @@ export function createApp(deps: AppDependencies) {
   }
 
   organizerRoutes(app, deps.db, requireRole, company ? deps.siteDefaults : undefined);
+
+  const payments = new PaymentReviewService(deps.db, checkout, exchange);
+  app.get("/api/organizer/payments", async (c) => {
+    const actor = await requireRole(c, permissions.finance);
+    return c.json(await payments.list(paymentQuery.parse(c.req.query()), can(actor.role, "recheck")));
+  });
+  app.post("/api/organizer/payments/:kind/:id/recheck", async (c) => {
+    const operator = await requireRole(c, permissions.recheck);
+    const result = await payments.recheck(paymentTarget.parse(c.req.param()), operator.id);
+    if (result.code) throw new HttpError(result.code, result.error);
+    return c.json(result);
+  });
 
   async function checkScope(staff: { id: string; role: string; email: string }, eventId: string, gates: string[]) {
     if (staff.role === "ORGANIZER_ADMIN" || (demoSandboxMode && staff.email === "gate@grayson.example")) return false;

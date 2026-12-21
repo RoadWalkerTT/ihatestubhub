@@ -29,7 +29,7 @@ export interface HostedCheckout {
   createSetup(price: Price): Promise<string>;
   readSetup(price: Price, sessionId: string): Promise<SetupResult>;
   createAuto(price: AutoPrice): Promise<string>;
-  readAuto(price: AutoPrice, intentId: string, expired: boolean): Promise<CheckoutResult>;
+  readAuto(price: AutoPrice, intentId: string, mode: "inspect" | "confirm" | "expire"): Promise<CheckoutResult>;
   create(price: Price): Promise<string>;
   read(price: Price, sessionId: string, failed: boolean): Promise<CheckoutResult>;
 }
@@ -141,7 +141,7 @@ export class StripeCheckout implements HostedCheckout {
     return intent.id;
   }
 
-  async readAuto(price: AutoPrice, intentId: string, expired: boolean): Promise<CheckoutResult> {
+  async readAuto(price: AutoPrice, intentId: string, mode: "inspect" | "confirm" | "expire"): Promise<CheckoutResult> {
     const payments = this.stripe.paymentIntents;
     const read = async () => {
       const intent = await payments.retrieve(intentId);
@@ -157,16 +157,17 @@ export class StripeCheckout implements HostedCheckout {
       return intent;
     };
     let pi = await read();
-    if (pi.status === "requires_confirmation" && !expired) {
+    if (pi.status === "requires_confirmation" && mode === "confirm") {
       await payments
         .confirm(intentId, { off_session: true }, { idempotencyKey: "waitlist-confirm:" + price.id })
         .catch(() => undefined);
       pi = await read();
     }
     if (
-      (expired && pi.status === "requires_confirmation") ||
-      pi.status === "requires_payment_method" ||
-      pi.status === "requires_action"
+      mode !== "inspect" &&
+      ((mode === "expire" && pi.status === "requires_confirmation") ||
+        pi.status === "requires_payment_method" ||
+        pi.status === "requires_action")
     ) {
       await payments.cancel(intentId).catch(() => undefined);
       pi = await read();

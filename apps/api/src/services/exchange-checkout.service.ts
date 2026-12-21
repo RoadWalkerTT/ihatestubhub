@@ -313,7 +313,7 @@ export class ExchangeCheckout {
     return true;
   }
 
-  private async auto(attempt: Attempt, now: Date) {
+  private async auto(attempt: Attempt, now: Date, inspect: boolean) {
     const [consent] = await this.db
       .select()
       .from(payments)
@@ -340,6 +340,7 @@ export class ExchangeCheckout {
     };
     let intentId = attempt.paymentIntentId;
     if (!intentId) {
+      if (inspect) throw new Error("Missing payment reference.");
       const created = await this.provider.createAuto(price);
       const [bound] = await this.db
         .update(payments)
@@ -358,7 +359,7 @@ export class ExchangeCheckout {
     if (!reservation?.lockExpiresAt) throw new Error("Missing Auto-Buy deadline.");
     // A restart after the hold must never initiate a late purchase. A charge
     // that was already processing still needs to be reconciled.
-    return this.provider.readAuto(price, intentId, reservation.lockExpiresAt <= now);
+    return this.provider.readAuto(price, intentId, inspect ? "inspect" : reservation.lockExpiresAt <= now ? "expire" : "confirm");
   }
 
   private async observe(attempt: Attempt, now: Date, failed: boolean): Promise<CheckoutResult | SetupResult> {
@@ -372,7 +373,7 @@ export class ExchangeCheckout {
       const deadline = listing?.lockExpiresAt?.getTime() ?? attempt.createdAt.getTime() + 900000;
       if (now.getTime() >= deadline) return { status: "EXPIRED" };
     }
-    if (attempt.kind === "AUTO") return this.auto(attempt, now);
+    if (attempt.kind === "AUTO") return this.auto(attempt, now, false);
     let session = attempt.sessionId;
     if (!session) {
       const created =
@@ -396,12 +397,28 @@ export class ExchangeCheckout {
     return observed;
   }
 
+  // Organizer checks can complete a paid sale, but cannot create or expire
+  // sessions, activate Auto-Buy consent, or initiate a provider operation.
+  async recheck(attempt: Attempt) {
+    if (attempt.status !== "PENDING" || attempt.kind === "SETUP")
+      throw new Error("Payment is not open for review.");
+    const now = new Date();
+    if (attempt.kind === "AUTO") return this.apply(attempt, now, await this.auto(attempt, now, true));
+    if (!attempt.sessionId) throw new Error("Missing checkout reference.");
+    return this.apply(attempt, now, await this.provider.read(attempt, attempt.sessionId, false));
+  }
+
   async reconcile(attempt: Attempt, now: Date, failed = false): Promise<Outcome> {
     const info = { checkoutId: attempt.id, kind: attempt.kind };
     if (attempt.status !== "PENDING") return { ...info, status: attempt.status };
     const result = await this.observe(attempt, now, failed).catch(() => {
       throw new Error("Payment verification unavailable. Retry from Tickets.");
     });
+    return this.apply(attempt, now, result);
+  }
+
+  private async apply(attempt: Attempt, now: Date, result: CheckoutResult | SetupResult): Promise<Outcome> {
+    const info = { checkoutId: attempt.id, kind: attempt.kind };
     if (result.status === "PENDING") return { ...info, ...result };
     const updated = await this.db.transaction(async (tx) => {
       const [entry] = await tx.select().from(queue).where(eq(queue.id, attempt.waitlistId)).for("update");
@@ -409,6 +426,8 @@ export class ExchangeCheckout {
       if (!entry || !current || current.identityId !== entry.identityId)
         throw new Error("Exchange entry missing.");
       if (current.status !== "PENDING") return { status: current.status };
+      if (current.fulfillmentFailed && result.status !== "PAID")
+        throw new Error("Previously verified payment requires review.");
       if (
         result.status === "EXPIRED" &&
         !attempt.sessionId &&
@@ -468,11 +487,19 @@ export class ExchangeCheckout {
         .update(payments)
         .set({
           status: result.status,
+          fulfillmentFailed: false,
           setupIntentId: result.status === "READY" ? result.setupIntentId : current.setupIntentId,
           paymentIntentId: result.status === "PAID" ? result.charge.paymentIntentId : current.paymentIntentId
         })
         .where(eq(payments.id, current.id));
       return { status: result.status, entry };
+    }).catch(async (error) => {
+      if (result.status === "PAID") {
+        await this.db.update(payments)
+          .set({ fulfillmentFailed: true })
+          .where(and(eq(payments.id, attempt.id), eq(payments.status, "PENDING")));
+      }
+      throw error;
     });
     if (updated.entry && result.status === "READY") {
       await this.exchange.tryMatchPool(updated.entry.eventId, updated.entry.tierId, now);

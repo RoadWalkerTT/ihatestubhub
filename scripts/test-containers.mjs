@@ -96,7 +96,7 @@ try {
   assert.equal(health.paymentProvider, "mock-psp");
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
   assert.equal(health.version, "0.6.0");
-  for (const path of ["organizer/site", "organizer/staff", "organizer/members", "organizer/finance", "staff/assignments"]) {
+  for (const path of ["organizer/site", "organizer/staff", "organizer/members", "organizer/finance", "organizer/payments", "staff/assignments"]) {
     const response = await get(`/api-proxy/api/${path}`);
     assert.equal(response.status, 401);
     await response.body.cancel();
@@ -169,6 +169,76 @@ try {
     }
   `);
   console.log("Company database binding, concurrent role changes and Redis isolation passed.");
+
+  // The first isolated process exits inside a simulated provider read. The
+  // second must recover the same checkout from PostgreSQL with no new payment.
+  for (const phase of ["interrupt", "resume"]) {
+    compose("exec", "-T", "api", "node", "--input-type=module", "-e", `
+      import assert from "node:assert/strict";
+      import { POLICY_PRESETS } from "@ihatestubhub/core";
+      import { createApp } from "./apps/api/dist/app.js";
+      import { MockPaymentAdapter } from "./apps/api/dist/adapters/payment.js";
+      import { DefaultIdentityAdapter } from "./apps/api/dist/adapters/identity.js";
+      import { createDatabase } from "./apps/api/dist/db/client.js";
+      import { tickets, orders } from "./apps/api/dist/db/schema.js";
+      import { provisionOperator } from "./apps/api/dist/services/staff.service.js";
+      import { CheckoutService } from "./apps/api/dist/services/checkout.service.js";
+      const database = new URL(process.env.DATABASE_URL);
+      database.pathname = "/company_test";
+      const {db,close} = await createDatabase({ databaseUrl:database.href, companyId:"north" });
+      const interrupt = process.argv[1] === "interrupt";
+      const identityAdapter = new DefaultIdentityAdapter();
+      let created = 0;
+      let started = false;
+      const hostedCheckout = {
+        async create() { created++; return "local-session"; },
+        async read(price, session) {
+          assert.equal(session, "local-session");
+          if (interrupt && !started) return {status:"PENDING"};
+          if (interrupt) process.exit(0);
+          return {status:"PAID",charge:{ paymentIntentId:"local-receipt", paidAt:new Date(), gatewayFeeCents:0 }};
+        }
+      };
+      const paymentAdapter = Object.assign(new MockPaymentAdapter(), {hostedCheckout});
+      const {app, services:{ticketing,auth}} = createApp({db, identityAdapter, paymentAdapter});
+      const admin = await provisionOperator(db,"admin@example.invalid","ORGANIZER_ADMIN");
+      const headers = {authorization:"Bearer " + (await auth.mintSession(admin.id)).sessionToken};
+      const path = "/companies/north/api/organizer/payments";
+      const list = async () => (await app.request(path+"?view=all",{headers})).json();
+      if (interrupt) {
+        assert.deepEqual((await list()).items, []);
+        const fan = await ticketing.registerIdentity({
+          email:"fan@example.invalid",displayName:"Fan",phoneNumber:"+12025550100"
+        });
+        const {event, tiers} = await ticketing.createEvent({
+          slug:"concert", name:"Concert", city:"Atlanta", venueName:"Hall", currency:"USD",
+          startsAt:new Date(Date.now()+86400000), policyConfig:POLICY_PRESETS.STRICT_FACE_VALUE,
+          tiers:[{name:"Seats", totalCapacity:1, faceValueCents:2500}]
+        });
+        const entry = await ticketing.enterLottery({
+          identityId:fan.id, eventId:event.id, tierId:tiers[0].id, requestedQuantity:1
+        });
+        await ticketing.runLotteryDraw({eventId:event.id,publicBeacon:"draw"});
+        await new CheckoutService(db,hostedCheckout,paymentAdapter,identityAdapter).start(entry.id,fan.id);
+        assert.equal(created,1);
+        started = true;
+      }
+      const [item] = (await list()).items;
+      assert.equal(item.status,"PENDING");
+      if (!interrupt) assert.equal(item.checks[0].outcome,"STARTED");
+      const check = () => app.request(path+"/PRIMARY/"+item.id+"/recheck",{method:"POST",headers});
+      const response = await check();
+      assert.equal(interrupt,false,"Expected an interrupted provider read");
+      assert.deepEqual(await response.json(),{outcome:"CHECKED",after:"PAID"});
+      assert.equal((await check()).status,409);
+      assert.equal(created,0);
+      assert.equal((await db.select().from(tickets)).length,1);
+      assert.equal((await db.select().from(orders)).length,1);
+      assert.deepEqual((await list()).items[0].checks.map(c=>c.outcome),["CHECKED","STARTED"]);
+      await close();
+    `, phase);
+  }
+  console.log("Payment review recovered across a process restart on PostgreSQL.");
 
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);

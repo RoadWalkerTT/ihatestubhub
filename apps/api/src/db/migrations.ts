@@ -168,6 +168,22 @@ CREATE TABLE IF NOT EXISTS exchange_payments (
 );
 CREATE INDEX IF NOT EXISTS exchange_payment_pending ON exchange_payments(status,check_after);
 
+ALTER TABLE hosted_checkouts ADD COLUMN IF NOT EXISTS fulfillment_failed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE exchange_payments ADD COLUMN IF NOT EXISTS fulfillment_failed BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Kept separate from event telemetry, which can be read outside Finance.
+CREATE TABLE IF NOT EXISTS payment_rechecks (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  before_status TEXT NOT NULL,
+  after_status TEXT,
+  outcome TEXT NOT NULL DEFAULT 'STARTED',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS payment_recheck_history ON payment_rechecks(kind, reference, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS ticket_transfers (
   id TEXT PRIMARY KEY,
   ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,

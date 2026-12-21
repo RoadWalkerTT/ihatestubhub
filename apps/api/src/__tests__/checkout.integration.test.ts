@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { changeMember } from "../services/members.service.js";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +13,7 @@ import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { TapPayPaymentAdapter } from "../adapters/tappay.js";
 import { StripeCheckout } from "../adapters/stripe-checkout.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
-import { authChallenges, identities, orders, tickets } from "../db/schema.js";
+import { authChallenges, identities, lotteryEntries, orders, tickets } from "../db/schema.js";
 import { provisionOperator } from "../services/staff.service.js";
 import { signStripeWebhookPayload } from "../services/webhook.service.js";
 
@@ -19,8 +23,8 @@ afterEach(async () => {
   while (handles.length) await handles.pop()!.close();
 });
 
-async function venue(company = "venue") {
-  const handle = await createDatabase({ companyId: company });
+async function venue(company = "venue", pgliteDataDir?: string) {
+  const handle = await createDatabase({ companyId: company, pgliteDataDir });
   handles.push(handle);
   vi.stubEnv("NODE_ENV", "production");
   const { db } = handle;
@@ -96,11 +100,11 @@ async function venue(company = "venue") {
       headers: { "stripe-signature": signStripeWebhookPayload(body, key) }
     });
   };
-  async function draw(price = 8800) {
+  async function draw(price = 8800, slug = "event") {
     const { identity, sessionToken } = await login(randomUUID() + "@example.invalid");
     const { event, tiers } = await services.ticketing.createEvent({
       name: "Test",
-      slug: "event",
+      slug,
       city: "Tokyo",
       venueName: "Hall",
       startsAt: new Date(Date.now() + 86400000),
@@ -133,6 +137,7 @@ async function venue(company = "venue") {
     return intent;
   }
   return {
+    app,
     post,
     db,
     request,
@@ -147,6 +152,155 @@ async function venue(company = "venue") {
     paymentAdapter
   };
 }
+
+describe("Company payment dashboard", () => {
+  it("limits reads to finance and admin, checks revocation and isolates company references", async () => {
+    const a = await venue("alpha");
+    const b = await venue("beta");
+    const fan = await a.draw();
+    const { checkoutId } = await (await fan.claim()).json();
+    const admin = await provisionOperator(a.db, "admin@example.invalid", "ORGANIZER_ADMIN");
+    const member = await changeMember(a.db, admin.id, { email: "finance@example.invalid", role: "FINANCE" });
+    const finance = (await a.services.auth.mintSession(member!.id)).sessionToken;
+    const list = (token: string, query = "") =>
+      a.app.request("/companies/alpha/api/organizer/payments" + query, {
+        headers: { authorization: "Bearer " + token }
+      });
+    const action = "organizer/payments/PRIMARY/" + checkoutId + "/recheck";
+    expect((await list(fan.sessionToken)).status).toBe(403);
+    expect((await a.post(action, {}, fan.sessionToken)).status).toBe(403);
+    expect((await a.post(action, {}, finance)).status).toBe(403);
+    expect((await list(finance, "?page=0")).status).toBe(400);
+    const dashboard = await (await list(finance, "?q=teST")).json();
+    expect(dashboard).toMatchObject({
+      counts: { open: 1, fulfillment: 0, refunds: 0, all: 1 },
+      items: [
+        {
+          id: checkoutId,
+          kind: "PRIMARY",
+          status: "PENDING",
+          eventName: "Test",
+          amountCents: 17600,
+          currency: "JPY",
+          canRecheck: false,
+          checks: []
+        }
+      ]
+    });
+    expect(JSON.stringify(dashboard)).not.toMatch(/example|checkoutUrl|cs_|identityId/);
+    expect((await (await list(finance, "?q=%25")).json()).items).toEqual([]);
+    const other = await provisionOperator(b.db, "admin@example.invalid", "ORGANIZER_ADMIN");
+    const token = (await b.services.auth.mintSession(other.id)).sessionToken;
+    expect((await b.post(action, {}, token)).status).toBe(404);
+    expect((await b.post(action, {}, finance)).status).toBe(401);
+    await changeMember(a.db, admin.id, { id: member!.id, revision: member!.revision, role: "INACTIVE" });
+    expect((await list(finance)).status).toBe(401);
+    expect(a.retrieve).toHaveBeenCalledTimes(1);
+    expect(b.retrieve).not.toHaveBeenCalled();
+  });
+
+  it("pages matching references without repeating or skipping an attempt", async () => {
+    const { app, db, services, draw } = await venue();
+    const admin = await provisionOperator(db, "admin@example.invalid", "ORGANIZER_ADMIN");
+    const token = (await services.auth.mintSession(admin.id)).sessionToken;
+    const ids = [];
+    for (let n = 0; n < 11; n++) {
+      const { claim } = await draw(8800, "concert-" + n);
+      ids.push((await (await claim()).json()).checkoutId);
+    }
+    const list = async (page: number) =>
+      (
+        await app.request("/companies/venue/api/organizer/payments?q=test&page=" + page, {
+          headers: { authorization: "Bearer " + token }
+        })
+      ).json();
+    const first = await list(1);
+    const last = await list(2);
+    expect(first).toMatchObject({ page: 1, pages: 2, counts: { open: 11, all: 11 } });
+    expect(first.items).toHaveLength(10);
+    expect(last.items).toHaveLength(1);
+    expect([...first.items, ...last.items].map((row) => row.id).sort()).toEqual(ids.sort());
+  });
+
+  it("persists an outage and failed issuance across restart and rechecks without another charge", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "payment-restart-"));
+    try {
+      const a = await venue("venue", dir);
+      const admin = await provisionOperator(a.db, "admin@example.invalid", "ORGANIZER_ADMIN");
+      const token = (await a.services.auth.mintSession(admin.id)).sessionToken;
+      const fan = await a.draw();
+      const { checkoutId } = await (await fan.claim()).json();
+      const action = "organizer/payments/PRIMARY/" + checkoutId + "/recheck";
+      a.retrieve.mockRejectedValueOnce(new Error("private diagnostic"));
+      expect(await (await a.post(action, {}, token)).json()).toEqual({ outcome: "ERROR", after: "PENDING" });
+      a.paid(checkoutId);
+      await a.db.update(lotteryEntries).set({ allocatedQuantity: 0 });
+      expect((await fan.status(checkoutId)).ok).toBe(false);
+      // A contradictory result must never reopen the paid reservation for a new charge.
+      Object.assign(a.changes, { status: "expired", payment_status: "unpaid" });
+      expect((await fan.status(checkoutId)).ok).toBe(false);
+      expect(await a.db.select().from(orders)).toHaveLength(0);
+      await handles.pop()!.close();
+
+      const b = await venue("venue", dir);
+      b.paid(checkoutId);
+      const list = async (query = "") =>
+        (
+          await b.app.request("/companies/venue/api/organizer/payments" + query, {
+            headers: { authorization: "Bearer " + token }
+          })
+        ).json();
+      const failed = await list("?view=fulfillment");
+      expect(failed).toMatchObject({
+        counts: { open: 1, fulfillment: 1 },
+        items: [
+          {
+            id: checkoutId,
+            status: "FULFILLMENT_FAILED",
+            canRecheck: true,
+            checks: [{ operatorId: admin.id, outcome: "ERROR", before: "PENDING", after: "PENDING" }]
+          }
+        ]
+      });
+      expect(JSON.stringify(failed)).not.toContain("private diagnostic");
+      await b.db.update(lotteryEntries).set({ allocatedQuantity: 2 });
+      // Interleave a webhook while the operator's provider read is in flight.
+      const retrieve = b.retrieve.getMockImplementation()!;
+      b.retrieve.mockImplementationOnce(async (session) => {
+        const callback = await b.webhook(checkoutId);
+        expect(callback.ok).toBe(true);
+        return retrieve(session);
+      });
+      const recheck = await b.post(action, {}, token);
+      expect(b.retrieve).toHaveBeenCalledTimes(2);
+      expect(await recheck.json()).toMatchObject({ outcome: "CHECKED", after: "PAID" });
+      expect((await b.post(action, {}, token)).status).toBe(409);
+      expect((await list()).items).toEqual([]);
+      const all = await list("?view=all&page=10&q=" + checkoutId);
+      expect(all).toMatchObject({
+        page: 1,
+        pages: 1,
+        items: [
+          {
+            status: "PAID",
+            canRecheck: false,
+            checks: [
+              { operatorId: admin.id, outcome: "CHECKED", before: "FULFILLMENT_FAILED", after: "PAID" },
+              { outcome: "ERROR" }
+            ]
+          }
+        ]
+      });
+      expect(a.create).toHaveBeenCalledTimes(1);
+      expect(b.create).not.toHaveBeenCalled();
+      expect(await b.db.select().from(orders)).toHaveLength(1);
+      expect(await b.db.select().from(tickets)).toHaveLength(2);
+    } finally {
+      while (handles.length) await handles.pop()!.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("Private customer enrollment", () => {
   it("creates only verified email accounts, limits guesses and rejects replay and self-asserted identity checks", async () => {
@@ -302,11 +456,16 @@ describe("Hosted primary checkout", () => {
     await services.exchange.withdrawListing({ listingId: listed.listing.id, sellerIdentityId: identity.id });
     const now = new Date(Date.now() + 86400000);
     const pass = await services.gate.issueLiveFairPass({
-      ticketId: ticket.id, ownerIdentityId: identity.id, now
+      ticketId: ticket.id,
+      ownerIdentityId: identity.id,
+      now
     });
     const scan = { token: pass.token, eventId: ticket.eventId, gateId: "Main", now };
     expect((await services.gate.checkInAtGate(scan)).admitted).toBe(true);
-    expect(await services.gate.checkInAtGate(scan)).toMatchObject({ admitted: false, reasonCode: "DUPLICATE_SCAN" });
+    expect(await services.gate.checkInAtGate(scan)).toMatchObject({
+      admitted: false,
+      reasonCode: "DUPLICATE_SCAN"
+    });
   });
 
   it("reuses an interrupted creation, releases expired and failed sessions, and ignores stale or foreign callbacks", async () => {

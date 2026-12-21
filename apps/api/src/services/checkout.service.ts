@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import type { IdentityVerificationAdapter } from "../adapters/identity.js";
 import type { PaymentAdapter } from "../adapters/payment.js";
 import type { HostedCheckout } from "../adapters/stripe-checkout.js";
@@ -101,6 +101,8 @@ export class CheckoutService {
       if (!current || (current.sessionId && current.sessionId !== sessionId))
         throw new Error("Checkout changed.");
       if (current.status !== "PENDING") return { checkoutId, status: current.status };
+      if (current.fulfillmentFailed && result.status !== "PAID")
+        throw new Error("Previously verified payment requires review.");
       if (result.status === "PAID") {
         await new TicketingService(tx, this.payments, this.identity).issueLotteryWin(
           {
@@ -115,10 +117,24 @@ export class CheckoutService {
         .set({
           sessionId,
           status: result.status,
+          fulfillmentFailed: false,
           paymentIntentId: result.status === "PAID" ? result.charge.paymentIntentId : null
         })
         .where(eq(hostedCheckouts.id, checkoutId));
       return { checkoutId, status: result.status };
+    }).catch(async (error) => {
+      // Persist verified-but-unfulfilled payments outside the rolled-back transaction.
+      // A racing successful callback must always take precedence.
+      if (result.status === "PAID") {
+        await this.db.update(hostedCheckouts)
+          .set({ fulfillmentFailed: true, sessionId })
+          .where(and(
+            eq(hostedCheckouts.id, checkoutId),
+            eq(hostedCheckouts.status, "PENDING"),
+            or(isNull(hostedCheckouts.sessionId), eq(hostedCheckouts.sessionId, sessionId))
+          ));
+      }
+      throw error;
     });
   }
 }

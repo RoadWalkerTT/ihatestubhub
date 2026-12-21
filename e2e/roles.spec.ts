@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { MemberRole, TeamRole } from "@ihatestubhub/core";
+import type { MemberRole, TeamRole, PaymentReview } from "@ihatestubhub/core";
 import { messagesFor } from "../apps/web/src/lib/operations-messages";
 
 const baseURL = "http://127.0.0.1:3424";
@@ -73,9 +73,13 @@ test("a designer saves a private draft, then signs in again for read-only financ
     await colleague.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(colleague.locator(".work-login")).toBeVisible();
     await colleague.setViewportSize({ width: 390, height: 844 });
+    await simulatePayments(colleague);
     await login(colleague, email);
     await expect(colleague.getByRole("heading", { name: t.FINANCE })).toBeVisible();
     await expect(colleague.locator(".work-totals").first()).toContainText(t.charged);
+    await colleague.getByText(t.FULFILLMENT_FAILED, { exact: true }).click();
+    await expect(colleague.locator("details[open]").getByText(t.reference, { exact: true })).toBeVisible();
+    await expect(button(colleague, t.recheck)).toHaveCount(0);
     await expect(colleague.locator(".work-editor")).toHaveCount(0);
     await expect(button(colleague, t.teamAccess)).toHaveCount(0);
     await fits(colleague);
@@ -132,4 +136,126 @@ test("an event manager publishes a show and a gate supervisor can assign it with
   } finally {
     await colleague.close();
   }
+});
+
+async function simulatePayments(page: Page) {
+  const sale: PaymentReview = {
+    id: "e20bacfe-a8cc-40e8-98cc-4ee8e933ad0c",
+    eventName: "Summer Jazz at the Pavilion",
+    kind: "PRIMARY",
+    status: "FULFILLMENT_FAILED",
+    currency: "USD",
+    amountCents: 12800,
+    createdAt: "2026-06-12T14:00:00Z",
+    canRecheck: true,
+    checks: [
+      {
+        operatorId: "77ced408-eb89-472f-9ab7-5b31fb19ec24",
+        createdAt: "2026-06-12T14:05:00Z",
+        before: "PENDING",
+        after: "FULFILLMENT_FAILED",
+        outcome: "ERROR"
+      }
+    ]
+  };
+  const refund: PaymentReview = {
+    ...sale,
+    id: "pset_f642c06cd176",
+    kind: "REFUND",
+    amountCents: 4900,
+    eventName: "The Lighthouse Sessions",
+    status: "REFUND_REVIEW",
+    canRecheck: false,
+    checks: []
+  };
+  const pending: PaymentReview = {
+    ...sale,
+    id: "542da756-3a65-41ca-a641-859d9e17cfa5",
+    kind: "MANUAL",
+    eventName: "Eastside Open Air",
+    status: "PENDING",
+    currency: "JPY",
+    amountCents: 6500,
+    checks: []
+  };
+  let attempts = 0;
+  await page.route("**/api-proxy/api/organizer/payments**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "POST") {
+      expect(url.pathname).toBe("/api-proxy/api/organizer/payments/PRIMARY/" + sale.id + "/recheck");
+      attempts++;
+      if (attempts === 1) return route.fulfill({ json: { outcome: "ERROR", after: sale.status } });
+      sale.checks.unshift({ ...sale.checks[0]!, before: sale.status, after: "PAID", outcome: "CHECKED" });
+      sale.status = "PAID";
+      sale.canRecheck = false;
+      return route.fulfill({ json: { outcome: "CHECKED", after: sale.status } });
+    }
+    const q = url.searchParams.get("q") || "";
+    const all = [sale, refund, pending].filter((item) => (item.eventName + item.id).includes(q));
+    const open = all.filter((item) => item.status !== "PAID");
+    const views = {
+      open,
+      all,
+      fulfillment: open.filter((item) => item === sale),
+      refunds: open.filter((item) => item === refund)
+    };
+    const items = views[url.searchParams.get("view") as keyof typeof views];
+    return route.fulfill({
+      json: {
+        items,
+        page: 1,
+        pages: 1,
+        counts: Object.fromEntries(Object.entries(views).map(([k, rows]) => [k, rows.length]))
+      }
+    });
+  });
+}
+
+test("finance filters payment issues, retries an outage and shows the resolved audit history", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (["error", "warning"].includes(message.type())) errors.push(message.text());
+  });
+  await button(page, t.FINANCE).click();
+  await expect(page).toHaveURL(baseURL + "/organizer");
+  await expect(page).toHaveTitle(/Organizer studio/);
+  await expect(page.getByText(t.noOpen)).toBeVisible();
+  await simulatePayments(page);
+  await button(page, t.refresh).click();
+  const panel = page.locator(".payment-activity");
+  const sale = panel.locator("summary").filter({ hasText: "Summer Jazz" });
+  await sale.click();
+  await expect(panel.locator("details[open]").getByText(t.checkHelp)).toBeVisible();
+  await expect(panel.getByText(t.checkHistory)).toBeVisible();
+  await expect(page.locator("nextjs-portal")).toHaveCount(0);
+  await fits(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  await panel.getByRole("button", { name: /Open refunds/ }).click();
+  await expect(sale).toHaveCount(0);
+  await panel.locator("summary").click();
+  await expect(panel.getByText(t.refundHelp)).toBeVisible();
+  await expect(button(page, t.recheck)).toHaveCount(0);
+  await panel.getByRole("button", { name: /Issuance failed/ }).click();
+  await sale.click();
+  await button(page, t.recheck).click();
+  await expect(panel.getByRole("alert")).toContainText(t.ERROR);
+  await button(page, t.recheck).click();
+  await expect(panel.getByText(t.noPayments)).toBeVisible();
+  await expect(panel.locator(".work-success")).toContainText(t.PAID);
+  await panel.getByRole("button", { name: /All activity/ }).click();
+  await panel.getByRole("searchbox").fill("e20bacfe");
+  await button(page, t.search).click();
+  await expect(panel.locator("summary")).toHaveCount(1);
+  await sale.click();
+  await expect(panel.locator(".payment-history")).toContainText(t.CHECKED);
+  await expect(button(page, t.recheck)).toHaveCount(0);
+  await button(page, t.clear).click();
+  await expect(panel.locator("summary")).toHaveCount(3);
+  await fits(page);
+  expect(errors).toEqual([]);
 });

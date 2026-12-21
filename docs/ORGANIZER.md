@@ -19,12 +19,24 @@ Sign in as the company administrator at `/organizer`. Select **Team access**, en
 | Website designer | **Site editor** to upload artwork, preview changes and save the shared private draft. An administrator reviews and publishes it. |
 | Event manager | **Company events** to list shows and create a live event with its ticket tier and policy. A new event appears immediately. The administrator retains lottery draws and issuer webhook configuration. |
 | Gate supervisor | **Gate team** to invite staff, revoke assignments, view device reports and review conflicts across this company. A separate gate assignment and work address are required to scan. |
-| Finance | **Finance** to view paid order counts, gross charges before refunds, pending settlements and disputed settlements for each event in its own currency. This screen excludes buyer and payment identifiers and has no payout controls. |
+| Finance | **Finance** to view paid order counts, gross charges before refunds, pending settlements and disputed settlements for each event in its own currency. View [payment activity](#review-payment-activity) and check history with read-only access. Buyer details and provider identifiers stay private. |
 | Gate staff | `/staff` to accept invitations and scan at assigned entrances. Use **Gate team** to manage these assignments. |
 
 Each delegated address holds one role per company. An existing customer, administrator or scanner address cannot be converted into a delegate. The same address can have a different role on another company’s site. Use a separate browser profile to try another role on the same site. In the sandbox, use fictional addresses only.
 
 To change a role, open **Team access → Edit access**, select the new role or **Remove access**, then **Confirm change**. Changes invalidate sessions, pending codes and registered passkeys for that member. Removed members stay listed for reactivation. Select **Refresh** if another administrator edited the same record. The company audit log records the administrator and member IDs, previous and new roles, and revision. Removing a supervisor leaves existing gate assignments in place. Revoke those separately if needed.
+
+## Review payment activity
+
+Open **Organizer studio → Finance**. The activity list covers this company's hosted lottery purchases, resale checkouts, Auto-Buy and native Stripe seller refunds. Event totals remain below the list. A setup amount is the customer's Auto-Buy limit. Only paid orders count toward gross charges.
+
+1. Start with **Unresolved**. **Issuance failed** isolates verified payments that could not produce a ticket. **Open refunds** includes pending, disputed and flagged refunds. These two filters are subsets of the unresolved count. **All activity** also includes completed attempts and future scheduled refunds.
+2. Search by event name or part of the local reference. Expand a row for its full reference and up to five recent administrator checks. Use **Refresh** to reload activity and totals. Amounts use each event's currency.
+3. For **Paid · issuance failed**, investigate the allocation or exchange reservation before retrying. An administrator can choose **Recheck status** to read the existing provider record and finish issuance. A recheck cannot start, confirm or cancel a charge, create a refund, or activate Auto-Buy. Finance staff can review results and send an administrator the local reference.
+4. For a refund marked **Needs review**, recheck the existing refund if available. If the provider reference is missing, follow [refund recovery](DEPLOYMENT.md#stripe-exchange-and-refund-recovery). A dispute hold blocks rechecks. Leave a missing checkout binding or pending Auto-Buy setup to the customer, signed callbacks or the recovery worker.
+5. After a successful recovery, find the record under **All activity**. Check history shows the time, operator ID, outcome and change in status. **Started** without a result can indicate an interrupted check. Refresh the record before retrying. **Recheck failed** leaves the item available for investigation.
+
+The list shows the current checkout attempt for each lottery entry. If a buyer starts again after expiry or failure, the new attempt replaces the old one in the list. The database retains prior operator checks in `payment_rechecks` independently of the attempt. Avoid sharing financial activity outside the company.
 
 ## Choose your workspace language
 

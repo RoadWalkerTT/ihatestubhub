@@ -129,6 +129,7 @@ export const hostedCheckouts = pgTable("hosted_checkouts", {
   currency: text("currency").notNull(),
   sessionId: text("session_id").unique(),
   paymentIntentId: text("payment_intent_id").unique(),
+  fulfillmentFailed: boolean("fulfillment_failed").notNull().default(false),
   status: text("status").notNull().default("PENDING"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
@@ -216,12 +217,24 @@ export const exchangePayments = pgTable(
     sessionId: text("session_id").unique(),
     paymentIntentId: text("payment_intent_id").unique(),
     setupIntentId: text("setup_intent_id"),
+    fulfillmentFailed: boolean("fulfillment_failed").notNull().default(false),
     checkAfter: timestamp("check_after", { withTimezone: true }).notNull().defaultNow(),
     status: text("status").notNull().default("PENDING"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [uniqueIndex("exchange_payments_waitlist_id_kind_key").on(t.waitlistId, t.kind)]
 );
+
+export const paymentRechecks = pgTable("payment_rechecks", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  reference: text("reference").notNull(),
+  operatorId: text("operator_id").notNull(),
+  beforeStatus: text("before_status").notNull(),
+  afterStatus: text("after_status"),
+  outcome: text("outcome").notNull().default("STARTED"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
 
 export const ticketTransfers = pgTable("ticket_transfers", {
   id: text("id").primaryKey(),

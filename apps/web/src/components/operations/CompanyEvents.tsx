@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EventFinance } from "@ihatestubhub/core";
 import { api, request, formatCents } from "@/lib/api";
+import { PaymentActivity } from "./PaymentActivity";
 import { CreateEvent } from "./CreateEvent";
 import { displayError, useOperations } from "./language";
 
@@ -28,17 +29,26 @@ function useEvents<T>(fetchEvents: () => Promise<{ events: T[] }>) {
 
 const getFinance = () => request<{ events: EventFinance[] }>("/api/organizer/finance");
 
-export function Finance() {
+export function Finance({ canRecheck }: { canRecheck: boolean }) {
+  const [revision, setRevision] = useState(0);
   const { locale, t } = useOperations();
   const { events, busy, error, refresh } = useEvents(getFinance);
   return (
     <main className="work-team">
       <div className="work-row">
         <h1>{t.FINANCE}</h1>
-        <button disabled={busy} onClick={refresh}>
+        <button
+          disabled={busy}
+          onClick={() => {
+            setRevision((value) => value + 1);
+            void refresh();
+          }}
+        >
           {t.refresh}
         </button>
       </div>
+      <PaymentActivity revision={revision} canRecheck={canRecheck} refreshTotals={refresh} />
+      <h2>{t.eventTotals}</h2>
       <p>{t.financeHelp}</p>
       {!!error && (
         <div role="alert" className="work-error">

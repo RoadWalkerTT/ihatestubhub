@@ -30,7 +30,7 @@ async function bindCompany(db: AppDb, company: string | undefined) {
     WHERE ${expected} = '' OR NOT (
       EXISTS (SELECT FROM identities) OR EXISTS (SELECT FROM events) OR
       EXISTS (SELECT FROM site_state) OR EXISTS (SELECT FROM site_images) OR
-      EXISTS (SELECT FROM ticket_audit_events)
+      EXISTS (SELECT FROM ticket_audit_events) OR EXISTS (SELECT FROM payment_rechecks)
     )
     ON CONFLICT (id) DO NOTHING
   `);

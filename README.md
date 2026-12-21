@@ -145,7 +145,7 @@ npm run dev:web
 
 ### Organizer studio · v0.7 preview
 
-Open [Organizer studio](http://localhost:3000/organizer) after starting the sandbox. Choose **Use demo organizer**, request a test code and sign in. Customize the website, preview it on desktop or mobile, save a private draft, publish and roll back. Open **Gate team** to create an event and invite scanners. In [Team access](./docs/ORGANIZER.md#delegate-company-access), assign a website designer, event manager, gate supervisor or finance colleague to your company. The organizer and staff language selector works independently of the customer site and supports English, Traditional Chinese, French, German and Japanese. See the [organizer guide](./docs/ORGANIZER.md) for production sign-in and upgrade instructions.
+Open [Organizer studio](http://localhost:3000/organizer) after starting the sandbox. Choose **Use demo organizer**, request a test code and sign in. Customize the website, preview it on desktop or mobile, save a private draft, publish and roll back. Open **Gate team** to create an event and invite scanners. In [Team access](./docs/ORGANIZER.md#delegate-company-access), assign a website designer, event manager, gate supervisor or finance colleague to your company. Use [Finance](./docs/ORGANIZER.md#review-payment-activity) to review unresolved payments, failed ticket issuance and seller refunds. The organizer and staff language selector works independently of the customer site and supports English, Traditional Chinese, French, German and Japanese. See the [organizer guide](./docs/ORGANIZER.md) for production sign-in and upgrade instructions.
 
 ### Multiple companies · v0.8 preview
 

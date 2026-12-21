@@ -279,7 +279,7 @@ export function Portal({
               <Team admin={organizer} identity={identity} config={config} />
             )}
             {organizer && active === "access" && <CompanyAccess />}
-            {organizer && active === "finance" && <Finance />}
+            {organizer && active === "finance" && <Finance canRecheck={can(role, "recheck")} />}
             {organizer && active === "events" && <EventWorkspace initialCurrency={config.site.currency} />}
           </>
         )}

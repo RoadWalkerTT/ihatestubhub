@@ -46,6 +46,12 @@ export const OPENAPI_SPEC = {
     "/api/organizer/members/{id}": {
       post: { summary: "Change, remove or restore a role at the current revision and end previous sessions (admin)", security: [{ bearerAuth: [] }] }
     },
+    "/api/organizer/payments": {
+      get: { summary: "List company payment attempts and recent checks by view, q and page (finance or admin)", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/payments/{kind}/{id}/recheck": {
+      post: { summary: "Verify an existing payment or refund and audit the result (admin)", security: [{ bearerAuth: [] }] }
+    },
     "/api/organizer/finance": {
       get: { summary: "Read gross paid orders and settlement balances per event in minor units (finance or admin)", security: [{ bearerAuth: [] }] }
     },
