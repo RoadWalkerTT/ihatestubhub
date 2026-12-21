@@ -16,6 +16,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build --chown=node:node /app/apps/web/public/tickets.js /app/apps/web/public/tickets.d.ts ./apps/web/public/
+COPY --from=build --chown=node:node /app/apps/web/public/templates ./apps/web/public/templates
 ENV PORT=3000 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 USER node
 RUN mkdir -p /app/apps/web/public/branding

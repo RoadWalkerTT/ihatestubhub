@@ -6,8 +6,27 @@ The organizer studio works on standalone deployments and [shared web installatio
 
 1. Complete the [quickstart](../README.md#quickstart-zero-docker-local-development) using the isolated, seeded sandbox.
 2. Open [Organizer studio](http://localhost:3000/organizer), select **Use demo organizer**, request a code and enter the test code shown on screen. The local demo never sends mail. Use fictional addresses only.
-3. Select **Site editor** to customize the website or **Gate team** to manage entrances.
+3. Select **Get started** to [publish a free event](#publish-your-first-free-event), **Site editor** to customize the website or **Gate team** to manage entrances.
 4. Try the staff flow in a separate browser profile at [Staff sign-in](http://localhost:3000/staff). Each profile has its own session. The sandbox shares its database across profiles. Resetting the sandbox removes edits, images, assignments and reports.
+
+## Publish your first free event
+
+Sign in as a company administrator at `/organizer` and choose **Get started**. On a new site without a website name or events, the guide opens automatically. You can also open **Site editor → Templates** to try a different design.
+
+| Template | Artwork and type | First section below the banner |
+| --- | --- | --- |
+| Live music | Indigo and coral waveform with system type | Events |
+| Performing arts | Burgundy and gold arches with serif type | Trust information |
+| Community | Yellow and teal hills with rounded type | Events |
+
+1. Select a template, enter the website name and choose **Open in site editor**. Review the banner, text and colors in both previews. **Undo** reverses the change before saving. To reuse your site, select **Keep current design**. Entering a new name with that option changes only the name.
+2. Select **Save draft** to share a private preview with the design team. Review the changes, then choose **Publish** and **Confirm publish** to update the public site. Select **Continue to event**. If you kept the live design unchanged, the guide skips the publishing step.
+3. Enter the event details, local start time and capacity. The guide sets the ticket price to zero. Choose the policy for your event. Email-only access requires an explicit choice where available. Check any required [identity services](IDENTITY.md) before opening entry. **Publish event** immediately opens the lottery. Rolling back the website leaves the event in place.
+4. Check the selected event, enter the staff member’s dedicated work address and gate ID, then choose **Create invitation**. Share the **Staff sign-in link** privately. The system sends no invitation email. The staff member signs in at `/staff` and accepts within 48 hours. [Rehearse a scan](VENUE_SCANNING.md) before opening the gate.
+
+To resume, open **Get started**. A saved design draft reopens in the editor. After event publication, reloading the same tab can return you to the invitation step. The guide stores only the public event ID in tab storage. If the event is already live, choose **Use an existing event** or open **Gate team** to avoid creating a duplicate.
+
+For paid events, complete the [payment rehearsal](DEPLOYMENT.md#purchase-through-admission) first. Administrators can then use **Gate team → Create an event**. Event managers can use **Company events**.
 
 ## Delegate company access
 

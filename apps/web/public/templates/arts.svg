@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 216">
+  <defs>
+    <linearGradient id="curtain" x2="0" y2="1">
+      <stop stop-color="#ffb832"/>
+      <stop offset="1" stop-color="#d86e27"/>
+    </linearGradient>
+    <radialGradient id="stage" cy="100%" r="90%">
+      <stop stop-color="#450019"/>
+      <stop offset="1" stop-color="#820717"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#stage)" d="M0 0h450v216H0z"/>
+  <g fill="none" stroke="url(#curtain)">
+    <path d="M41 217V152a184 153 0 0 1 368 0v65" stroke-width="31"/>
+    <path d="M85 217v-60a140 116 0 0 1 280 0v60" stroke-width="26"/>
+    <path d="M122 217v-48a103 88 0 0 1 206 0v48" stroke-width="20"/>
+    <path d="M159 217v-32a66 67 0 0 1 132 0v32" stroke-width="17"/>
+  </g>
+</svg>

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Website templates and organizer onboarding
+- Added Live music, Performing arts and Community templates with locally served artwork, editable text in five languages, private drafts and undo.
+- Added an [administrator guide](docs/ORGANIZER.md#publish-your-first-free-event) in the studio for publishing a free event and inviting gate staff. The guide can resume the invitation after a reload in the same tab.
+
 ### Guided self-hosting
 - Added `npm run setup` for a [single-team free-event installation](docs/SELF_HOSTING.md) with persistent PostgreSQL, Redis and a loopback web service. The installer generates private credentials outside the checkout. Operators supply HTTPS and a code delivery relay.
 - Added status and stop commands and a disposable Docker test for organizer sign-in and restart.

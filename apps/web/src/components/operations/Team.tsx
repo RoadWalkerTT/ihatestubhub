@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { can, type SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord, type IdentityRecord } from "@/lib/api";
 import { DeviceCheck } from "./DeviceCheck";
+import { GateInvite } from "./GateInvite";
 import { CreateEvent } from "./CreateEvent";
 import { FairTicketingConsole } from "../FairTicketingConsole";
 
@@ -46,7 +47,6 @@ export function Team({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [link, setLink] = useState("");
   const route = admin ? "/api/organizer/staff" : "/api/staff/assignments";
   const reload = useCallback(async () => {
     const [grants, catalog] = await Promise.all([
@@ -58,7 +58,6 @@ export function Team({
     setEvents(catalog.events);
   }, [route]);
   useEffect(() => {
-    setLink(window.location.origin + "/staff");
     void reload()
       .catch((e) => setError(displayError(t, e)))
       .finally(() => setLoading(false));
@@ -136,46 +135,7 @@ export function Team({
         <CreateEvent initialCurrency={config.site.currency} onCreated={reload} />
       )}
       {admin && (
-        <form
-          className="work-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const body = Object.fromEntries(new FormData(form));
-            void change(route, body, t.invited);
-          }}
-        >
-          <h2>{t.inviteStaff}</h2>
-          <p>{t.assignmentHint}</p>
-          <div className="work-invite">
-            <label>
-              {t.staffEmail}
-              <input name="email" type="email" autoComplete="off" required />
-            </label>
-            <label>
-              {t.event}
-              <select name="eventId" required>
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t.gate}
-              <input name="gateId" placeholder="NORTH-03" maxLength={64} required />
-            </label>
-            <button className="work-primary" disabled={!events.length || busy}>
-              {t.invite}
-            </button>
-          </div>
-          <label>
-            {t.link}
-            <input readOnly value={link} onFocus={(e) => e.target.select()} />
-          </label>
-          <small>{t.linkHelp}</small>
-        </form>
+        <GateInvite events={events} busy={busy} invite={(body) => void change(route, body, t.invited)} />
       )}
       {admin && reports.length > 0 && (
         <div className="work-card">

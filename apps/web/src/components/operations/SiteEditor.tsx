@@ -3,6 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord } from "@/lib/api";
 import { SitePreview } from "./SitePreview";
+import {
+  rememberEvent,
+  resumeEvent,
+  TemplatePicker,
+  GuideTools,
+  FirstEvent,
+  FirstGate,
+  type GuideStep
+} from "./Onboarding";
 import { WebsiteFields } from "./WebsiteFields";
 
 interface State {
@@ -17,11 +26,17 @@ const endpoint = "/api/organizer/site";
 export function SiteEditor({
   defaults,
   visible,
+  guided,
+  beginSetup,
+  onTeam,
   canPublish,
   onPublished
 }: {
   defaults: SiteConfig;
   visible: boolean;
+  guided: boolean;
+  beginSetup: (automatic: boolean) => void;
+  onTeam: () => void;
   canPublish: boolean;
   onPublished: (config: SiteConfig) => void;
 }) {
@@ -30,6 +45,8 @@ export function SiteEditor({
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [history, setHistory] = useState<SiteConfig[]>([defaults]);
   const [index, setIndex] = useState(0);
+  const [step, setStep] = useState<GuideStep>("templates");
+  const [newEvent, setNewEvent] = useState<string>();
   const [mobile, setMobile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -58,6 +75,10 @@ export function SiteEditor({
       .then(([result, items]) => {
         if (!active) return;
         setEvents(items.events);
+        const pending = canPublish ? resumeEvent(items.events) : undefined;
+        setNewEvent(pending);
+        setStep(result.draft ? "edit" : pending ? "gate" : result.published ? "event" : "templates");
+        if (canPublish && (pending || (!items.events.length && !defaults.site.title))) beginSetup(true);
         setState(result);
         onPublished(result.published ?? defaults);
         setHistory([result.draft ?? result.published ?? defaults]);
@@ -68,7 +89,7 @@ export function SiteEditor({
     return () => {
       active = false;
     };
-  }, [defaults, onPublished]);
+  }, [defaults, onPublished, canPublish, beginSetup]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -165,6 +186,53 @@ export function SiteEditor({
       </p>
     );
   const live = state.published ?? defaults;
+  function goTo(next: GuideStep) {
+    setStep(next);
+    window.scrollTo(0, 0);
+  }
+  if (guided && step === "templates")
+    return (
+      <TemplatePicker
+        config={config}
+        confirmChange={
+          !!(
+            dirty ||
+            state.draft ||
+            state.published ||
+            config.site.title ||
+            config.home.banner ||
+            config.home.heading ||
+            config.theme.primary
+          )
+        }
+        onApply={(next) => {
+          change(next);
+          goTo("edit");
+        }}
+        onKeep={(title) => {
+          if (title && title !== config.site.title) {
+            change({ ...config, site: { ...config.site, title } });
+            goTo("edit");
+          } else goTo(dirty || state.draft ? "edit" : "event");
+        }}
+      />
+    );
+  if (guided && step === "event")
+    return (
+      <FirstEvent
+        currency={live.site.currency}
+        events={events}
+        onStep={goTo}
+        onCreated={(event) => {
+          setEvents((items) => [event, ...items]);
+          rememberEvent(event.id);
+          setNewEvent(event.id);
+          goTo("gate");
+        }}
+      />
+    );
+  if (guided && step === "gate")
+    return <FirstGate events={events} eventId={newEvent} onTeam={onTeam} onBack={() => goTo("event")} />;
   const candidate = confirmation === "rollback" ? (state.previous ?? defaults) : state.draft;
   const changed = candidate
     ? (Object.keys(candidate) as (keyof SiteConfig)[]).filter(
@@ -180,6 +248,7 @@ export function SiteEditor({
   return (
     <div className="work-editor">
       <div className="work-tools">
+        {guided && <GuideTools dirty={dirty} draft={!!state.draft} disabled={busy} onStep={goTo} />}
         <div className="work-group">
           <button
             disabled={busy || index === 0}
@@ -201,6 +270,17 @@ export function SiteEditor({
           >
             {t.redo}
           </button>
+          {canPublish && !guided && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                goTo("templates");
+                beginSetup(false);
+              }}
+            >
+              {t.templates}
+            </button>
+          )}
           <input
             ref={picker}
             type="file"

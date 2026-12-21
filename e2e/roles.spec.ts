@@ -60,7 +60,7 @@ test("a designer saves a private draft, then signs in again for read-only financ
   try {
     await login(colleague, email);
     await expect(colleague.getByText(t.SITE_DESIGNER, { exact: true })).toBeVisible();
-    for (const name of [t.publish, t.rollback, t.team, t.teamAccess, t.FINANCE])
+    for (const name of [t.getStarted, t.publish, t.rollback, t.team, t.teamAccess, t.FINANCE])
       await expect(button(colleague, name)).toHaveCount(0);
     await colleague.getByLabel("Site name").fill("A private proposal");
     await button(colleague, t.save).click();

@@ -8,7 +8,7 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 | --- | --- | --- |
 | **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
 | **P1 · In progress** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
-| **P2** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
+| **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
 | **P3** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
 | **P5** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
@@ -42,7 +42,11 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P1.2** · Show [local readiness results, fixes and retry commands](docs/SELF_HOSTING.md#read-the-readiness-report). Rehearse outdated API settings and recovery from a stopped service. Identify optional payment and identity services in [offline provider checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
 - [x] **P1.3 · Local rehearsal** · [Back up, restore and upgrade a copy](docs/SELF_HOSTING.md#back-up-and-rehearse-a-restore). Verify that published settings, issued tickets and signed admissions survive. Exercise failed activation and rollback with the previous images.
 
-**Next · P2** · Guide the first organizer through choosing a template, publishing a free event and inviting gate staff. Paid sales still depend on the P0 deployment checks.
+### P2 · Website templates and organizer onboarding
+
+- [x] **P2.1** · Offer three [editable website templates](docs/CUSTOMIZATION.md#visual-editor) with local artwork and starter text in five languages. Preview changes, undo, save a shared private draft and confirm publication.
+- [x] **P2.2 · Local rehearsal** · [Guide an administrator](docs/ORGANIZER.md#publish-your-first-free-event) through publishing a free event and inviting staff to its gate. Test resuming after a reload, mobile layouts and role restrictions.
+- [ ] **Next · P2.3** · Time first-time organizers from sign-in to their first public event with a prepared payment account. Check the under-15-minute target, record where they needed help and verify they can invite gate staff. Paid sales still depend on the P0 deployment checks.
 
 ## Available in v0.6.0
 

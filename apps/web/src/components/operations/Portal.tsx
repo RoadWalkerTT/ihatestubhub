@@ -2,7 +2,7 @@
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { messagesFor } from "@/lib/operations-messages";
 import { WorkspaceLocale, displayError } from "./language";
-import { useMemo, useEffect, useState } from "react";
+import { useCallback, useMemo, useEffect, useState } from "react";
 import { can, teamRoles, type SiteConfig } from "@ihatestubhub/core";
 import { api, setSessionToken, type IdentityRecord } from "@/lib/api";
 import { SiteEditor } from "./SiteEditor";
@@ -11,7 +11,7 @@ import { CompanyAccess } from "./CompanyAccess";
 import { Finance, EventWorkspace } from "./CompanyEvents";
 import "./operations.css";
 
-type Tab = "site" | "team" | "access" | "finance" | "events";
+type Tab = "setup" | "site" | "team" | "access" | "finance" | "events";
 type Mode = "organizer" | "staff";
 
 export function Portal({
@@ -28,7 +28,10 @@ export function Portal({
   const t = useMemo(() => messagesFor(locale), [locale]);
   const organizer = mode === "organizer";
   const [identity, setIdentity] = useState<IdentityRecord | null>();
-  const [tab, setTab] = useState<Tab>("site");
+  const [tab, setTab] = useState<Tab>();
+  const beginSetup = useCallback((automatic: boolean) => {
+    setTab((current) => (automatic ? (current ?? "setup") : "setup"));
+  }, []);
   const [sample, setSample] = useState("");
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<Awaited<ReturnType<typeof api.requestOtp>>>();
@@ -37,12 +40,13 @@ export function Portal({
   const [error, setError] = useState("");
   const role = identity?.role;
   const tabs: { key: Tab; label: string }[] = [];
+  if (can(role, "publish")) tabs.push({ key: "setup", label: t.getStarted });
   if (can(role, "draft")) tabs.push({ key: "site", label: t.editor });
   if (can(role, "gates")) tabs.push({ key: "team", label: t.team });
   if (role === "EVENT_MANAGER") tabs.push({ key: "events", label: t.eventList });
   if (can(role, "finance")) tabs.push({ key: "finance", label: t.FINANCE });
   if (can(role, "access")) tabs.push({ key: "access", label: t.teamAccess });
-  const active = tabs.find((item) => item.key === tab)?.key ?? tabs[0]?.key;
+  const active = tabs.find((item) => item.key === (tab ?? "site"))?.key ?? tabs[0]?.key;
   const access = organizer ? !!active : role === "GATE_STAFF";
   const delegated = teamRoles.find((value) => value === role);
 
@@ -55,7 +59,7 @@ export function Portal({
         const session = await api.session();
         if (live && (session.identity?.id !== identity?.id || session.identity?.role !== identity?.role)) {
           setIdentity(null);
-          setTab("site");
+          setTab(undefined);
           setError(t.sessionExpired);
         }
       } catch {
@@ -169,7 +173,7 @@ export function Portal({
                     await api.logout();
                     setSessionToken(null);
                     setIdentity(null);
-                    setTab("site");
+                    setTab(undefined);
                     setEmail("");
                     setCode("");
                     setChallenge(undefined);
@@ -266,10 +270,13 @@ export function Portal({
         ) : (
           <>
             {organizer && can(role, "draft") && (
-              <div hidden={active !== "site"}>
+              <div hidden={active !== "site" && active !== "setup"}>
                 <SiteEditor
                   defaults={defaults}
-                  visible={active === "site"}
+                  guided={active === "setup"}
+                  beginSetup={beginSetup}
+                  onTeam={() => setTab("team")}
+                  visible={active === "site" || active === "setup"}
                   canPublish={can(role, "publish")}
                   onPublished={setConfig}
                 />

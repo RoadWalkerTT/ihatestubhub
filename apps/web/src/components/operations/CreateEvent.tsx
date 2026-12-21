@@ -1,15 +1,17 @@
 import { useOperations, displayError } from "./language";
 import { useState } from "react";
 import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
-import { request } from "@/lib/api";
+import { request, type EventRecord } from "@/lib/api";
 
 export function CreateEvent({
   expanded = false,
+  free = false,
   onCreated,
   initialCurrency
 }: {
   expanded?: boolean;
-  onCreated: () => Promise<void>;
+  free?: boolean;
+  onCreated: (event: EventRecord) => Promise<void>;
   initialCurrency: string;
 }) {
   const { locale, t } = useOperations();
@@ -29,7 +31,7 @@ export function CreateEvent({
       const text = (name: string) => String(data.get(name) ?? "").trim();
       const startsAt = new Date(text("start"));
       if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now()) throw new Error(t.future);
-      const price = text("price");
+      const price = free ? "0" : text("price");
       if (!(decimals === 0 ? /^\d+$/ : /^\d+(\.\d{1,2})?$/).test(price)) throw new Error(t.decimals);
       const amount = Math.round(Number(price) * 10 ** decimals);
       if (!Number.isSafeInteger(amount) || amount > 2147483647) throw new Error(t.priceError);
@@ -41,16 +43,20 @@ export function CreateEvent({
         slug: text("slug"),
         startsAt: startsAt.toISOString(),
         currency,
-        policyConfig: policyConfig.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && data.has("emailOnly")
-          ? { ...policyConfig, identityVerificationLevel: "EMAIL_ONLY" }
-          : policyConfig,
+        policyConfig:
+          policyConfig.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && data.has("emailOnly")
+            ? { ...policyConfig, identityVerificationLevel: "EMAIL_ONLY" }
+            : policyConfig,
         tiers: [{ name: text("tier"), totalCapacity: Number(text("capacity")), faceValueCents: amount }]
       };
-      await request("/api/events", { method: "POST", body: JSON.stringify(body) });
+      const { event, tiers } = await request<{
+        event: Omit<EventRecord, "tiers" | "lotteryEntryCount">;
+        tiers: EventRecord["tiers"];
+      }>("/api/events", { method: "POST", body: JSON.stringify(body) });
       form.reset();
       setPolicy("");
       setResult(t.created);
-      await onCreated();
+      await onCreated({ ...event, tiers, lotteryEntryCount: 0 });
     } catch (e) {
       setError(displayError(t, e, t.siteUpdateError));
     } finally {
@@ -67,7 +73,7 @@ export function CreateEvent({
         }}
         className="work-fields"
       >
-        <p>{t.createHint}</p>
+        <p>{free ? t.freeGuide : t.createHint}</p>
         <div className="work-pair">
           <label>
             {t.eventName}
@@ -91,7 +97,7 @@ export function CreateEvent({
           </label>
           <label>
             {t.policy}
-            <select name="policy" required value={policy} onChange={event => setPolicy(event.target.value)}>
+            <select name="policy" required value={policy} onChange={(event) => setPolicy(event.target.value)}>
               <option value="" disabled>
                 {t.choosePolicy}
               </option>
@@ -109,7 +115,8 @@ export function CreateEvent({
               ))}
             </select>
           </label>
-          {POLICY_PRESETS[policy as keyof typeof POLICY_PRESETS]?.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && (
+          {POLICY_PRESETS[policy as keyof typeof POLICY_PRESETS]?.identityVerificationLevel ===
+            "SMS_CARRIER_VERIFIED" && (
             <label key={policy}>
               <input type="checkbox" name="emailOnly" /> {t.emailOnly}
             </label>
@@ -132,7 +139,15 @@ export function CreateEvent({
           </label>
           <label>
             {t.faceValue} ({currency})
-            <input name="price" type="number" min="0" step={decimals === 0 ? 1 : 0.01} required />
+            <input
+              name="price"
+              type="number"
+              readOnly={free}
+              defaultValue={free ? "0" : undefined}
+              min="0"
+              step={decimals === 0 ? 1 : 0.01}
+              required
+            />
           </label>
         </div>
         {error && <p role="alert">{error}</p>}

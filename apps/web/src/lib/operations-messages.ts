@@ -3,6 +3,171 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  eventLive: ["Event published", "活動已發布", "Événement publié", "Veranstaltung veröffentlicht", "イベントを公開しました"],
+  getStarted: ["Get started", "開始設定", "Premiers pas", "Erste Schritte", "初期設定"],
+  websiteStep: ["Website", "網站", "Site web", "Website", "サイト"],
+  eventStep: ["First event", "首場活動", "Premier événement", "Erste Veranstaltung", "初めてのイベント"],
+  chooseTemplate: [
+    "Choose a website template",
+    "選擇網站範本",
+    "Choisissez un modèle de site",
+    "Website-Vorlage auswählen",
+    "サイトのテンプレートを選択"
+  ],
+  templateHint: [
+    "You can change colors, artwork and copy in the site editor.",
+    "您可以在網站編輯器中變更顏色、圖像與文案。",
+    "Personnalisez les couleurs, les visuels et le texte dans l’éditeur.",
+    "Farben, Bilder und Texte lassen sich im Website-Editor ändern.",
+    "サイト編集で色、画像、文章を変更できます。"
+  ],
+  musicTemplate: ["Live music", "現場音樂", "Concerts", "Livemusik", "ライブ音楽"],
+  musicAudience: [
+    "Clubs and festivals",
+    "音樂展演空間與音樂祭",
+    "Clubs et festivals",
+    "Clubs und Festivals",
+    "ライブハウスとフェス"
+  ],
+  musicHeading: [
+    "See you in the crowd",
+    "現場見",
+    "On se retrouve dans la foule",
+    "Wir sehen uns vor der Bühne",
+    "ライブ会場で会いましょう"
+  ],
+  musicIntro: [
+    "Discover the next show and find tickets for a night of live music.",
+    "探索下一場演出，為現場音樂之夜尋找門票。",
+    "Découvrez les prochains concerts et trouvez vos billets pour une soirée musicale.",
+    "Entdecke die nächsten Konzerte und finde Tickets für einen Abend voller Livemusik.",
+    "次の公演を探して、ライブの夜を楽しむチケットを見つけましょう。"
+  ],
+  artsTemplate: ["Performing arts", "表演藝術", "Spectacle vivant", "Bühnenkunst", "舞台芸術"],
+  artsAudience: [
+    "Theaters and recitals",
+    "劇院與獨奏會",
+    "Théâtres et récitals",
+    "Theater und Rezitale",
+    "演劇とリサイタル"
+  ],
+  artsHeading: [
+    "An evening on stage",
+    "舞台之夜",
+    "Une soirée en scène",
+    "Ein Abend im Theater",
+    "舞台を楽しむひととき"
+  ],
+  artsIntro: [
+    "Explore the program, compare performance dates and plan your visit.",
+    "瀏覽節目、比較演出日期並規劃行程。",
+    "Consultez le programme, comparez les dates et préparez votre visite.",
+    "Entdecke das Programm, vergleiche Termine und plane deinen Besuch.",
+    "プログラムや公演日を確認して、ご来場の予定を立てましょう。"
+  ],
+  communityTemplate: ["Community", "社群活動", "Vie locale", "Gemeinschaft", "地域イベント"],
+  communityAudience: [
+    "Meetups and local events",
+    "聚會與在地活動",
+    "Rencontres et événements locaux",
+    "Treffen und lokale Veranstaltungen",
+    "交流会や地域の催し"
+  ],
+  communityHeading: [
+    "Meet your neighbors",
+    "與鄰里相聚",
+    "Rencontrez vos voisins",
+    "Triff deine Nachbarschaft",
+    "地域の仲間と出会おう"
+  ],
+  communityIntro: [
+    "Find local gatherings, workshops and activities to enjoy together.",
+    "探索在地聚會、工作坊和各種同樂活動。",
+    "Trouvez des rencontres, des ateliers et des activités près de chez vous.",
+    "Finde Treffen, Workshops und Aktionen in deiner Nähe.",
+    "地元の集まりやワークショップ、みんなで楽しめる催しを探しましょう。"
+  ],
+  websiteName: ["Website name", "網站名稱", "Nom du site", "Name der Website", "サイト名"],
+  organization: ["Your organization", "您的組織", "Votre organisation", "Deine Organisation", "団体名"],
+  keepDesign: [
+    "Keep current design",
+    "保留目前設計",
+    "Garder le design actuel",
+    "Aktuelles Design behalten",
+    "現在のデザインを維持"
+  ],
+  openEditor: [
+    "Open in site editor",
+    "在編輯器中開啟",
+    "Ouvrir dans l’éditeur",
+    "Im Website-Editor öffnen",
+    "サイト編集で開く"
+  ],
+  replaceDesign: [
+    "Replace the theme, homepage text, banner and section order in the editor? You can undo this before saving.",
+    "要取代編輯器中的主題、首頁文字、橫幅及區段順序嗎？儲存前可以復原。",
+    "Remplacer le thème, le texte d’accueil, la bannière et l’ordre des sections ? Vous pouvez annuler avant d’enregistrer.",
+    "Design, Startseitentext, Banner und Reihenfolge der Abschnitte ersetzen? Bis zum Speichern kannst du dies rückgängig machen.",
+    "テーマ、トップページの文章、バナー、セクションの順番を置き換えますか？保存前なら元に戻せます。"
+  ],
+  templates: ["Templates", "範本", "Modèles", "Vorlagen", "テンプレート"],
+  saveGuide: [
+    "Review the preview and save your draft privately.",
+    "確認預覽後儲存私人草稿。",
+    "Vérifiez l’aperçu et enregistrez le brouillon privé.",
+    "Prüfe die Vorschau und speichere den Entwurf privat.",
+    "プレビューを確認し、非公開の下書きを保存してください。"
+  ],
+  publishGuide: [
+    "Your draft is private. Publish it to update the public website.",
+    "草稿尚未公開。發布後才會更新公開網站。",
+    "Le brouillon est privé. Publiez-le pour mettre le site à jour.",
+    "Der Entwurf ist privat. Veröffentliche ihn, um die Website zu aktualisieren.",
+    "下書きは非公開です。公開するとサイトに反映されます。"
+  ],
+  nextEvent: [
+    "Continue to event",
+    "繼續設定活動",
+    "Passer à l’événement",
+    "Weiter zur Veranstaltung",
+    "イベント設定へ"
+  ],
+  freeGuide: [
+    "This event will be public and free. Choose a policy and check the start time before publishing.",
+    "此活動將公開並免費入場。請選擇規則並確認開始時間。",
+    "Cet événement sera public et gratuit. Vérifiez les règles et l’heure avant publication.",
+    "Diese Veranstaltung ist öffentlich und kostenlos. Prüfe vor der Veröffentlichung die Regeln und die Uhrzeit.",
+    "公開される無料イベントです。ポリシーを選択し、開始時刻を確認してください。"
+  ],
+  useEvent: [
+    "Use an existing event",
+    "選擇現有活動",
+    "Choisir un événement existant",
+    "Bestehende Veranstaltung wählen",
+    "既存のイベントを使う"
+  ],
+  openTeam: [
+    "Manage gate team",
+    "管理驗票團隊",
+    "Gérer l’équipe d’entrée",
+    "Einlassteam verwalten",
+    "入場スタッフを管理"
+  ],
+  inviteReady: [
+    "Gate invitation ready",
+    "驗票邀請已建立",
+    "Invitation prête",
+    "Einladung erstellt",
+    "入場スタッフの招待を作成しました"
+  ],
+  shareStaff: [
+    "Share the staff sign-in link privately. No email was sent.",
+    "請私下分享員工登入連結。系統沒有寄送郵件。",
+    "Partagez le lien de connexion en privé. Aucun e-mail n’a été envoyé.",
+    "Teile den Anmeldelink vertraulich. Es wurde keine E-Mail gesendet.",
+    "スタッフ用リンクを個別に共有してください。メールは送信されていません。"
+  ],
+
   autoConsent: [
     "Save my payment method and charge me once, up to {total}, when one ticket in this tier becomes available. I can cancel in Tickets before a match.",
     "儲存付款方式。此票種有票時，自動扣款一次購買一張，最多 {total}。配對前可在票券頁取消。",

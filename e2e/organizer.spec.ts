@@ -65,6 +65,111 @@ async function signIn(page: Page, mode: "organizer" | "staff", email: string, lo
   await page.getByRole("button", { name: t.signIn, exact: true }).click();
 }
 
+test("guided setup previews privately, publishes a free event and invites its gate team", async ({
+  page
+}) => {
+  const t = messagesFor("en");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await signIn(page, "organizer", admin);
+  await button(t.getStarted).click();
+  await expect(page).toHaveTitle(t.studio);
+  await expect(page).toHaveURL(/\/organizer$/);
+  await expect(page.getByRole("heading", { name: t.chooseTemplate })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(3);
+  await button(t.openEditor).click();
+  await expect(page.getByLabel(t.websiteName)).toBeFocused();
+  for (const image of await page.locator(".guide-design img").all()) {
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  }
+  await page.getByRole("radio", { name: /Performing arts/ }).check();
+  await page.getByLabel(t.websiteName).fill("River Hall");
+  await button(t.openEditor).click();
+  const preview = page.frameLocator("iframe");
+  await expect(preview.locator(".site-banner")).toHaveAttribute("src", "/templates/arts.svg");
+  await expect(preview.locator("h1")).toContainText(t.artsHeading);
+  await button(t.undo).click();
+  await expect(preview.locator(".site-banner")).toHaveCount(0);
+  await button(t.redo).click();
+  await button(t.save).click();
+  await expect(page.getByRole("status")).toHaveText(t.saved);
+  expect((await (await page.request.get(api + "/site")).json()).published).toBeNull();
+  await page.reload();
+  await button(t.getStarted).click();
+  await expect(page.getByLabel(t.siteName)).toHaveValue("River Hall");
+  await button(t.publish).click();
+  await button(t.confirmPublish).click();
+  await page.getByRole("button", { name: /Continue to event/ }).click();
+  const published = (await (await page.request.get(api + "/site")).json()).published;
+  expect(published).toMatchObject({
+    site: { title: "River Hall" },
+    home: { banner: "/templates/arts.svg" },
+    theme: { font: "serif" }
+  });
+  const form = page.locator(".work-create");
+  await expect(form.locator("[name=price]")).toHaveValue("0");
+  await expect(form.locator("[name=price]")).not.toBeEditable();
+  await form.getByLabel(t.eventName).fill("Community performance");
+  await form.getByLabel(t.slug).fill("community-performance");
+  await form.getByLabel(t.city, { exact: true }).fill("London");
+  await form.getByLabel(t.venue).fill("River Hall");
+  await form.getByLabel(t.start).fill("2090-09-05T12:00");
+  await form.getByLabel(t.capacity).fill("40");
+  await form.getByLabel(t.policy).selectOption("UK_FACE_VALUE_CAP");
+  await expect(form.getByLabel(t.emailOnly)).not.toBeChecked();
+  await form.getByLabel(t.emailOnly).check();
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith(api + "/events") && r.request().method() === "POST"
+  );
+  await button(t.publishEvent).click();
+  const { event, tiers } = await (await response).json();
+  expect(tiers[0].faceValueCents).toBe(0);
+  expect(event.policyConfig.identityVerificationLevel).toBe("EMAIL_ONLY");
+  await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
+  await page.getByLabel(t.staffEmail).fill(employee);
+  await page.getByLabel(t.gate, { exact: true }).fill("WEST-01");
+  await button(t.invite).click();
+  await expect(page.getByRole("heading", { name: t.inviteReady })).toBeVisible();
+  await expect(page.getByLabel(t.link, { exact: true })).toHaveValue("http://127.0.0.1:3422/staff");
+  await page.getByRole("button", { name: /Manage gate team/ }).click();
+  await expect(page.locator(".work-grant").filter({ hasText: "WEST-01" })).toContainText(event.name);
+  expect(errors).toEqual([]);
+});
+
+test("guided setup opens on an empty site and respects website language and local edits on mobile", async ({
+  page
+}) => {
+  // Keep authentication, private drafts and publication real, with an empty event catalog.
+  await page.route("**/api-proxy/api/events", (route) => route.fulfill({ json: { events: [] } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "organizer", admin, "fr");
+  const t = messagesFor("fr");
+  await expect(page.getByRole("heading", { name: t.chooseTemplate })).toBeVisible();
+  for (const locale of Object.keys(LOCALES) as LocaleKey[]) {
+    await page.locator(".work-session select").selectOption(locale);
+    await expect(page.getByRole("heading", { name: messagesFor(locale).chooseTemplate })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.locator(".work-session select").selectOption("fr");
+  await page.getByRole("radio", { name: new RegExp(t.communityTemplate) }).check();
+  await page.getByLabel(t.websiteName).fill("Local Hall");
+  await page.getByRole("button", { name: t.openEditor }).click();
+  await expect(page.frameLocator("iframe").locator("h1")).toContainText(messagesFor("en").communityHeading);
+  await page.getByRole("button", { name: t.templates, exact: false }).first().click();
+  await page.getByRole("radio", { name: new RegExp(t.musicTemplate) }).check();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: t.openEditor }).click();
+  await page.getByRole("button", { name: t.keepDesign }).click();
+  await expect(page.frameLocator("iframe").locator(".site-banner")).toHaveAttribute(
+    "src",
+    "/templates/community.svg"
+  );
+  await expect(page.getByLabel(t.siteName)).toHaveValue("Local Hall");
+});
+
 test("a private draft can be previewed, published and rolled back", async ({ page, request }) => {
   await signIn(page, "organizer", admin);
   const frame = page.frameLocator("iframe");

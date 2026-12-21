@@ -62,7 +62,7 @@ The installer leaves your DNS, reverse proxy and certificate management unchange
 1. Open the `/organizer` link printed by setup. Request a code for the organizer inbox you supplied.
 2. Enter the six-digit code from that inbox. The code expires after ten minutes. Confirm the organizer studio opens.
 3. While signed in, run `npm run setup -- status`. Look for **An organizer session is active.** This is a local check for an unexpired administrator session. Confirm the site and inbox yourself before inviting staff.
-4. [Customize and publish](ORGANIZER.md#customize-and-publish) your site. [Create a test event](ORGANIZER.md#set-up-a-gate) with a zero-price tier. Choose email-only access if appropriate for the event. Rehearse [venue scanning](VENUE_SCANNING.md) with a separate staff account.
+4. Select **Get started** to [choose a template, publish a free event and invite gate staff](ORGANIZER.md#publish-your-first-free-event). Choose email-only access if appropriate for the event. Rehearse [venue scanning](VENUE_SCANNING.md) with a separate staff account.
 
 ## Read the readiness report
 

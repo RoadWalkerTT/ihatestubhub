@@ -101,6 +101,13 @@ try {
   assert.equal(logo.status, 200);
   assert.match(logo.headers.get("content-type"), /^image\/png/);
   await logo.body.cancel();
+  for (const name of ["music", "arts", "community"]) {
+    const banner = await get("/templates/" + name + ".svg");
+    assert.equal(banner.status, 200);
+    assert.match(banner.headers.get("content-type"), /^image\/svg\+xml/);
+    assert.match(await banner.text(), /^<svg /);
+  }
+  console.log("All three self-hosted template banners passed.");
   const sdk = await get("/tickets.js");
   assert.equal(sdk.status, 200);
   assert.ok((await sdk.text()).includes("window.FairTickets"));

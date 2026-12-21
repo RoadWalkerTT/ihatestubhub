@@ -10,6 +10,10 @@ If you already have a website, [embed an event list or ticket button](EMBEDDING.
 
 The [organizer studio](ORGANIZER.md) can import this configuration and publish a database-backed override. The override takes precedence over environment settings. Publishing and rollback update subsequent page loads. `home.sections` accepts the three values `hero`, `trust` and `events` exactly once in the desired order. Older configurations keep the original order.
 
+Administrators can use [Get started](ORGANIZER.md#publish-your-first-free-event) or **Site editor → Templates**. A template sets the website name, theme, homepage text, section order and a locally served banner from `/templates/`. It preserves the logo, navigation, footer, event artwork, feature settings, language and currency. Use a theme preset in the editor to change just the appearance.
+
+The starter text uses the public site language when you apply the template. Changing the studio language leaves it alone. If you later change the public language, edit the text or reapply the template and review the replacement before saving.
+
 ## Try the example
 
 Run the [quickstart](../README.md#quickstart-zero-docker-local-development) through `npm run build`. From the repository root, copy the sample once and edit the ignored file.
