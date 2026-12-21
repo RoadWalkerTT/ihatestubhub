@@ -5,6 +5,8 @@
 
 語言版本：[English](./README.md) | **繁體中文 (Traditional Chinese)**
 
+v1.0.0 之前的所有版本均為 **Beta 測試版**。[跨版本升級測試](./ROADMAP.md#release-policy)從 v1.0.0 升至下一個正式版時開始。
+
 ---
 
 ## 專案立意（Why This Project Exists）

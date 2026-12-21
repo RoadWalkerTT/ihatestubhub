@@ -2,12 +2,16 @@
 
 Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 self-hosted edition independent of the hosted service, including sign-in, ticket issuance, scanning, branding and data export. Offer managed hosting for teams that prefer to delegate operations. Both editions use the same ticketing code. The priorities below set the order of new work. The release sections track existing work and outstanding checks.
 
+## Release policy
+
+All versions before v1.0.0 are **Beta**. During Beta, verify fresh installations, sign-in, restart, backup and restore. Neither Beta releases nor v1.0.0 require an upgrade from an earlier version. Use v1.0.0 as the baseline for [subsequent releases](#after-v100).
+
 ## Small-team priorities
 
 | Priority | Outcome | Acceptance criteria |
 | --- | --- | --- |
 | **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
-| **P1 · In progress** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
+| **P1 · In progress** | Guided self-hosting | A small team can install on its own server, configure email and payments, check readiness and restore a backup without a hosted account. |
 | **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
 | **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4 · In progress** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
@@ -47,7 +51,6 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P1.4 · Assisted public rehearsal** · Verify [public HTTPS and SMTP delivery](docs/FRESH_INSTALL.md#public-https-and-email-rehearsal) on a temporary subdomain. Check routing from the Hong Kong host and a separate machine. Automate login using an isolated mailbox, publish a free event, sign out, restart and restore a backup.
 - [x] **P1.4 · Assisted mobile sign-in** · A participant [received a real email and signed in over mobile data](docs/FRESH_INSTALL.md#assisted-mobile-sign-in). The server verified public HTTPS, a fresh organizer code and an active session. Public readiness passed again after restart.
 - [ ] **P1.4 · First-time operator verification** · Have a new operator [install on a separate machine](docs/FRESH_INSTALL.md#try-a-separate-host), configure mail and run `npm run setup -- verify-public`. In the same trial, publish a free event, check it after restart from a second network and rehearse backup restoration. [Record time, assistance and blockers](docs/FRESH_INSTALL.md#record-the-operator-result).
-- [ ] **P1.4 · Release upgrade** · Repeat the upgrade with two tagged releases that include compatible guided installers.
 
 ### P2 · Website templates and organizer onboarding
 
@@ -141,11 +144,15 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 
 ## v0.9.0 · Themes and integrations (P2 and later)
 
-Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers. Test upgrades against older themes and widgets.
+Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers.
 
 ## v1.0.0 · Production readiness for self-hosting and optional hosting
 
 Validate production staff and customer sign-in, payment and refund flows, webhook recovery, DNS and HTTPS. Run authorized live smoke tests on all three clouds, security review, peak-sale and gate load tests, backup restoration and disaster recovery exercises. Publish measured results and operator runbooks before claiming production readiness.
+
+## After v1.0.0
+
+- [ ] **Release upgrades** · Starting with the first release after v1.0.0, [test upgrade and rollback](docs/FRESH_INSTALL.md#release-upgrades-after-v100) from the previous stable release. Check that published events, themes and embedded widgets still work.
 
 ## v1.1.0 and beyond
 

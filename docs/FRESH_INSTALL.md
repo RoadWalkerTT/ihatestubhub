@@ -2,6 +2,8 @@
 
 Use the local trial to check a committed build before handing the [installation guide](SELF_HOSTING.md) to a new operator. The separate host trial checks the parts that depend on a real network, inbox and operator.
 
+All versions before v1.0.0 are **Beta**. For Beta and v1.0.0, run the fresh installation trial without `--from`. [Release upgrade testing](#release-upgrades-after-v100) starts with the next release after v1.0.0.
+
 ## Run locally
 
 Use a trusted Git checkout on Linux or macOS with Node.js 22 or newer, npm, Git, tar, OpenSSL with `-addext`, and a local Docker Unix socket with Engine 28 or newer, Compose and Buildx. Allow network access for package and image downloads. Run from the repository root. No prior build, `npm ci`, domain or mail account is needed.
@@ -18,14 +20,6 @@ The trial exports Git `HEAD`. Commit changes you want to test first. Each run ge
 4. Check the HTTPS pages and API. Verify that an earlier login cannot satisfy the check, then sign in with a new code. No email leaves the trial.
 5. Back up the database, restore an inactive copy and check the same event ID in both databases. Remove the temporary project, volumes, trial images and working files.
 
-To include an upgrade and rollback, supply a trusted earlier commit that contains the guided installer. For example, to start with the P1.3 installer, run
-
-```sh
-npm run trial:install -- --from cb67ace
-```
-
-Keep the first `--` so npm passes `--from` to the trial. The argument must be an unambiguous ancestor of `HEAD` in the local history, using 7 to 40 lowercase hexadecimal characters. Both revisions run code with access to Docker. The trial installs the old version, installs dependencies for the target from another empty cache, upgrades a copy and checks the event. After the restore test it switches back to the original database and images and signs in again.
-
 Success ends with `Clean local installation passed` and the elapsed time. If the trial fails, use the reported stage to check the tools, network access, revision history or available Docker storage. Retry from the checkout. If interrupted during cleanup, identify the disposable project before removing anything. Avoid global Docker cleanup on a shared machine.
 
 ## Local results
@@ -37,7 +31,7 @@ On 2026-12-21, both scripted runs passed on the same Mac with Docker Desktop (En
 | `fb48854` | Fresh install, HTTPS, sign-in, publication, restart and restore | 60 s |
 | `cb67ace` to `fb48854` | Same checks plus upgrade and rollback | 105 s |
 
-These timings measure automation on an existing Docker host. They exclude public DNS, public certificate trust, real inbox delivery and first-time operator effort. Repeat the upgrade between two tagged releases once both include compatible guided installers.
+These timings measure automation on an existing Docker host. They exclude public DNS, public certificate trust, real inbox delivery and first-time operator effort. Earlier cross-commit runs are historical results.
 
 ## Hong Kong VM results
 
@@ -111,7 +105,18 @@ One Linux Compute Engine VM can run the proxy and all four Compose services. The
 
 Check [VM rates](https://cloud.google.com/compute/vm-instance-pricing), [disk charges](https://cloud.google.com/compute/disks-image-pricing) and [IPv4 and traffic charges](https://cloud.google.com/vpc/network-pricing) for the selected region. Use a dedicated test project. Set a [runtime limit](https://docs.cloud.google.com/compute/docs/instances/limit-vm-runtime) at creation. For a two-hour trial with a disposable boot disk, the relevant Compute Engine CLI flags are `--max-run-duration=2h --instance-termination-action=DELETE --boot-disk-auto-delete`.
 
-- For **automated installation**, use an isolated network with outbound internet access and no inbound rules. A startup script can install the prerequisites and run both trial commands under a dedicated Unix account with local Docker access. Pin the checkout to the reviewed commit and include its history for the upgrade. The instance needs no cloud service account, SSH keys, real mail credentials or public website. Only report test stages, durations and outcomes.
+- For **automated installation**, use an isolated network with outbound internet access and no inbound rules. A startup script can install the prerequisites and run `npm run trial:install` under a dedicated Unix account with local Docker access. Pin the checkout to the reviewed commit. The instance needs no cloud service account, SSH keys, real mail credentials or public website. Only report test stages, durations and outcomes.
 - For **operator verification**, prepare DNS and the real mail relay before starting the clock. Follow the separate host checklist above. Keep credentials out of instance metadata and startup scripts.
 
 Delete the trial VM as soon as the checks finish. Confirm the boot disk is gone and check for retained disks, snapshots and reserved addresses. Stopping a VM alone can leave billable resources. For a project created solely for this trial, [unlink billing](https://docs.cloud.google.com/billing/docs/how-to/modify-project) and [shut down the project](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects) after cleanup.
+
+## Release upgrades after v1.0.0
+
+For the first release after v1.0.0, check out the target revision and use the v1.0.0 tag as the starting point. For later releases, substitute the previous stable tag. Both revisions must be trusted because the trial runs their code with Docker access.
+
+```sh
+baseline=$(git rev-parse --verify 'refs/tags/v1.0.0^{commit}') &&
+  npm run trial:install -- --from "$baseline"
+```
+
+Keep the first `--` so npm passes `--from` to the trial. The starting commit must be an ancestor of `HEAD` in the local history. The trial installs the previous version, publishes a free event, upgrades a copy and checks the event. After restoring a backup it switches back to the original database and images and signs in again. Check themes and embedded widgets separately.

@@ -7,11 +7,13 @@
 
 Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
+All versions before v1.0.0 are **Beta**. [Release upgrade testing](ROADMAP.md#release-policy) starts with the first release after v1.0.0.
+
 ---
 
 ## Small-team hosting
 
-Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of [optional managed hosting](docs/MANAGED_HOSTING.md). The current preview adds customer email sign-in, [optional hosted mobile and ID verification](docs/IDENTITY.md), hosted Stripe Checkout for lottery wins and resale offers, and optional single-ticket Auto-Buy. [Stripe exchange and refund recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) have local simulation coverage. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
+Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of [optional managed hosting](docs/MANAGED_HOSTING.md). The current Beta adds customer email sign-in, [optional hosted mobile and ID verification](docs/IDENTITY.md), hosted Stripe Checkout for lottery wins and resale offers, and optional single-ticket Auto-Buy. [Stripe exchange and refund recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) have local simulation coverage. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
 
 ## Why This Project Exists
 
@@ -159,11 +161,11 @@ In a second terminal, start the Web portal on `http://localhost:3000`:
 npm run dev:web
 ```
 
-### Organizer studio · v0.7 preview
+### Organizer studio · v0.7 Beta
 
 Open [Organizer studio](http://localhost:3000/organizer) after starting the sandbox. Choose **Use demo organizer**, request a test code and sign in. Customize the website, preview it on desktop or mobile, save a private draft, publish and roll back. Open **Gate team** to create an event and invite scanners. In [Team access](./docs/ORGANIZER.md#delegate-company-access), assign a website designer, event manager, gate supervisor or finance colleague to your company. Use [Finance](./docs/ORGANIZER.md#review-payment-activity) to review unresolved payments, failed ticket issuance and seller refunds. The organizer and staff language selector works independently of the customer site and supports English, Traditional Chinese, French, German and Japanese. See the [organizer guide](./docs/ORGANIZER.md) for production sign-in and upgrade instructions.
 
-### Multiple companies · v0.8 preview
+### Multiple companies · v0.8 Beta
 
 Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md). Operators can [register, verify and suspend domains](./docs/COMPANIES.md#manage-company-domains) using `npm run company` and a private registry file.
 
