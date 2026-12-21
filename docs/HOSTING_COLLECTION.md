@@ -18,10 +18,12 @@ The trial uses temporary operator files, the Stripe SDK with a simulated transpo
 
 This optional check writes test records to an external [Stripe sandbox](https://docs.stripe.com/sandboxes). Use a dedicated hosting sandbox and a Stripe CLI session authenticated to that sandbox. Confirm its account ID independently. Keep it separate from every organizer account and the ticket checkout pilot. The command can detect mismatched credentials and exact key reuse in its own environment. It cannot discover other accounts or keys held elsewhere.
 
+A [temporary claimable sandbox](https://stripe.dev/blog/claimable-sandboxes-frictionless-stripe-accounts-for-agents) also works. Use a fresh private CLI profile outside the repository. Review `stripe sandbox create --help` first. Use only an approved email for creation and avoid importing personal Git settings. Protect the profile and the claim link like credentials. Use the same profile when forwarding events. The hosting preflight checks the account ID and [retrieves the Stripe test payment method](https://docs.stripe.com/api/payment_methods/retrieve) to verify test mode without reading the balance.
+
 1. In a private terminal, start [webhook forwarding](https://docs.stripe.com/webhooks) for the hosting sandbox. Keep the terminal open. Never forward these events to the ticket API.
 
    ```sh
-   stripe listen --events invoice.paid,invoice.payment_failed,invoice.payment_action_required,invoice.voided --forward-to http://127.0.0.1:4525/webhooks/hosting-stripe
+   stripe listen --events-from @self --events invoice.paid,invoice.payment_failed,invoice.payment_action_required,invoice.voided --forward-to http://127.0.0.1:4525/webhooks/hosting-stripe
    ```
 
 2. In a second private terminal, inject these variables through your secret manager. Keep the values out of command arguments, company settings, logs, chat and source control.
@@ -29,7 +31,7 @@ This optional check writes test records to an external [Stripe sandbox](https://
    | Operator variable | Source |
    | --- | --- |
    | `HOSTING_STRIPE_ACCOUNT_ID` | Expected account ID of the separate sandbox |
-   | `HOSTING_STRIPE_TEST_KEY` | Secret test key for that sandbox |
+   | `HOSTING_STRIPE_TEST_KEY` | Dedicated sandbox secret (`sk_test_`) or temporary claimable sandbox key (`rkcs_test_`) |
    | `HOSTING_STRIPE_WEBHOOK_SECRET` | Signing secret printed by this forwarding session |
 
 3. Leave loopback port 4525 free for the trial's own receiver. Run the check once.
@@ -41,6 +43,20 @@ This optional check writes test records to an external [Stripe sandbox](https://
 4. Look for `Hosting Stripe sandbox passed`. Verify one USD 19 test payment in the intended sandbox. The trial requires the corresponding signed `invoice.paid` within 60 seconds, runs billing again, then cancels and checks the next month locally. It attempts to delete its synthetic customer on exit. Payment history can remain in the sandbox. Stop forwarding and clear the private environment.
 
 A failure is inconclusive. Inspect sandbox activity for the test customer, invoice and callback before starting a new trial. A new run creates a new temporary project. A connection loss can leave test objects behind. Keep only the date, revision, result and redacted error category as evidence. The local fault simulations remain separate from this external success check.
+
+### External verification result
+
+**Passed on 2026-12-21 UTC** with revision `a6d1f0a`, Stripe CLI 1.57.0 and Stripe SDK 23.4.0. The dedicated temporary sandbox started with no invoices. The first checks exposed a balance permission error and an unsupported SetupIntent parameter. Neither produced a payment. After fixing both issues, the external command passed.
+
+| Check | Result |
+| --- | --- |
+| Provider records | One paid USD 19 invoice, one matching invoice payment and one successful payment intent. All were in test mode. |
+| Signed delivery | The loopback receiver verified `invoice.paid` and returned HTTP 204. |
+| Duplicate prevention | Running billing again left one invoice and one payment. |
+| Cancellation | The local subscription stopped renewal. Advancing the local clock to the next UTC month produced no new invoice in either ledger. |
+| Cleanup | A separate Stripe read confirmed customer deletion and zero remaining customers. The listener stopped and the temporary CLI profile was removed. The unclaimed sandbox retained test history. |
+
+The decline, retry, lost response and out-of-order callback cases ran locally. The external trial covered successful collection on a synthetic hosting account. Organizer ticket payments and live hosting collection were outside this check.
 
 ## Practice the operator commands
 

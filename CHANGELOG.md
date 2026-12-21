@@ -7,7 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
-- Added [optional automatic hosting collection](docs/HOSTING_COLLECTION.md) for synthetic companies in a dedicated Stripe sandbox. `npm run trial:collection` checks signed callbacks, duplicate delivery, payment recovery and cancellation locally. Manual billing remains the default.
+- Added [optional automatic hosting collection](docs/HOSTING_COLLECTION.md) for synthetic companies in a dedicated Stripe sandbox. `npm run trial:collection` checks signed callbacks, duplicate delivery, payment recovery and cancellation locally. A [separate external check](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one test payment and no duplicate. Manual billing remains the default.
+- Updated the Stripe sandbox scripts for current card setup requests. The hosting trial accepts temporary sandbox keys without balance access. Privacy checks now flag these keys, claim links and CLI profiles.
 - Added [scheduled hosting invoices](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), opt-in HTTPS mail delivery, receipt matching and private billing snapshots. `npm run trial:billing` rehearses missed months, a lost relay acknowledgement, cancellation and recovery during admission.
 - Added [monthly hosting subscriptions](docs/SUBSCRIPTIONS.md), a private company overview, manual invoice settlement and a read-only **Hosting** tab with JSON export. Overdue invoices, cancellation and monthly limits pause only new event creation. Self-hosted sites remain independent.
 - Added a [timed migration rehearsal](docs/FIELD_REHEARSAL.md) with separate local and operator-led results. It measures total interruption and rollback time, then checks gate re-entry on a committed reverse transfer.

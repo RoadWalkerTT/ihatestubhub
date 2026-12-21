@@ -68,7 +68,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.4 · Billing operations rehearsal** · Add [opt-in scheduling and delivery](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), independent receipt matching and private snapshots. The [local rehearsal](docs/SUBSCRIPTIONS.md#local-checks) verifies two missed renewals, a lost relay reply, cancellation and a missing billing file during admission, including duplicate rejection after recovery.
 - [ ] **P4.4 · Deployment check** · Before enabling a real company, confirm a timer run on the operator host, receipt in an approved test inbox, relay deduplication and restoration of a separate protected backup.
 - [x] **P4.5 · Local collection rehearsal** · Rehearse [optional automatic hosting payments](docs/HOSTING_COLLECTION.md) for a disposable company. Check duplicate and delayed callbacks, ambiguous responses, declines, explicit retry, cancellation and return to manual billing. Keep ticket payments separate.
-- [ ] **Next · P4.5 · External sandbox verification** · Run the [dedicated Stripe sandbox check](docs/HOSTING_COLLECTION.md#verify-a-separate-stripe-sandbox). Verify one matching test payment, a signed callback, repeat billing without a duplicate, cancellation and cleanup. Keep live collection disabled pending organizer consent, authentication recovery and handling of refunds and disputes.
+- [x] **P4.5 · External sandbox verification** · The [dedicated Stripe sandbox trial](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one USD 19 test payment, a signed callback, repeat billing without a duplicate, cancellation and customer cleanup.
+- [ ] **Next · P4.6 · Organizer consent and payment recovery** · Keep live collection disabled. Rehearse explicit opt-in and withdrawal, payment method updates, additional authentication, refunds and disputes for hosting in a sandbox. Preserve manual payment and ticket access.
 
 ## Available in v0.6.0
 
