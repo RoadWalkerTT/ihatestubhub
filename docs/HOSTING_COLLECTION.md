@@ -41,7 +41,7 @@ A [temporary claimable sandbox](https://stripe.dev/blog/claimable-sandboxes-fric
    | Operator variable | Source |
    | --- | --- |
    | `HOSTING_STRIPE_ACCOUNT_ID` | Expected account ID of the separate sandbox |
-   | `HOSTING_STRIPE_TEST_KEY` | Dedicated sandbox secret (`sk_test_`) or temporary claimable sandbox key (`rkcs_test_`) |
+   | `HOSTING_STRIPE_TEST_KEY` | Dedicated sandbox key (`sk_test_` or `rk_test_`) or temporary claimable sandbox key (`rkcs_test_`) |
    | `HOSTING_STRIPE_WEBHOOK_SECRET` | Signing secret printed by this forwarding session |
 
 3. Leave loopback port 4525 free for the trial's own receiver. Run the check once.
@@ -67,6 +67,30 @@ A failure is inconclusive. Inspect sandbox activity for the test customer, invoi
 | Cleanup | A separate Stripe read confirmed customer deletion and zero remaining customers. The listener stopped and the temporary CLI profile was removed. The unclaimed sandbox retained test history. |
 
 The decline, retry, lost response and out-of-order callback cases ran locally. The external trial covered successful collection on a synthetic hosting account. Organizer ticket payments and live hosting collection were outside this check.
+
+## Connect for dispute closure
+
+Use this interactive check to test only the outstanding dispute scenario on macOS or Linux. Select **Sandboxes** in the [Stripe Dashboard](https://dashboard.stripe.com/) account picker and open a dedicated [general sandbox](https://docs.stripe.com/sandboxes). Confirm the sandbox account ID in its settings. From that sandbox's [API keys](https://docs.stripe.com/keys) page, choose a test key scoped to the trial. Keep all ticket accounts and live credentials separate.
+
+Allow account and payment method lookup, customer creation and deletion, setup and attachment of test methods, invoice creation and payment, invoice payment and PaymentIntent lookup, refund reads, **Disputes write** and [CLI event forwarding](https://docs.stripe.com/cli/listen). The previous temporary key lacked dispute access.
+
+After the usual install and build, use an installed Stripe CLI or install it privately under the ignored dependencies directory. Repeat this optional install after `npm ci` if needed.
+
+```sh
+npm install --prefix ./node_modules/.stripe-cli --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @stripe/cli@1.57.0
+```
+
+Run this in a private terminal at the repository root.
+
+```sh
+npm run trial:dispute
+```
+
+1. Enter the sandbox account ID and test key at the hidden prompts. Keep credentials out of command lines, files and chat. The script checks the account, test mode and dispute reads before offering a payment. Press Enter at the confirmation to stop after these reads.
+2. Type `TEST` to allow one USD 19 **test** payment and submission of [winning test evidence](https://docs.stripe.com/testing#disputes) for the resulting dispute. The script supplies the same test key to a temporary CLI listener and captures its signing secret privately. No separate login, public endpoint or second terminal is needed.
+3. Look for `Stripe sandbox passed signed dispute closure`. This requires signed payment, opening and closing events, a matching provider decision of `won`, no refund, no automatic renewal in the next simulated month and successful customer cleanup. The trial stops its listener on exit. Stripe can retain test history.
+
+A read check alone cannot confirm permission to submit evidence. If a payment was attempted, inspect the sandbox before retrying. Each run uses a new customer and never acts on a previous dispute. Expire a single-use key after the trial. Share only the redacted success or failure line.
 
 ## Verify recovery callbacks
 

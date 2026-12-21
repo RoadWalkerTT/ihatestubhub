@@ -24,6 +24,7 @@
     "test:e2e": "playwright test",
     "trial:replicas": "node scripts/trial-replicas.mjs",
     "trial:recovery": "node scripts/trial-recovery.mjs",
+    "trial:dispute": "node scripts/trial-recovery.mjs --connect-dispute",
     "trial:consent": "node scripts/trial-consent.mjs",
     "trial:collection": "node scripts/trial-collection.mjs",
     "trial:billing": "node scripts/trial-billing.mjs",

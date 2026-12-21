@@ -16,7 +16,7 @@ export function sandboxProvider(env = process.env) {
   const key = env.HOSTING_STRIPE_TEST_KEY;
   const accountId = env.HOSTING_STRIPE_ACCOUNT_ID;
   check(
-    /^(?:sk|rkcs)_test_[A-Za-z0-9]{16,}$/.test(key ?? "") &&
+    /^(?:sk|rk|rkcs)_test_[A-Za-z0-9]{16,}$/.test(key ?? "") &&
       /^acct_[A-Za-z0-9]+$/.test(accountId ?? "") &&
       ![env.STRIPE_SECRET_KEY, env.PILOT_STRIPE_TEST_KEY].includes(key)
   );

@@ -116,7 +116,11 @@ export function simulator() {
     }
     if (path.startsWith("checkout/sessions/"))
       return reply(state.sessions.find((row) => path.endsWith("/" + row.id)));
-    if (path === "disputes/dp_trial" && data.get("evidence[uncategorized_text]") === "winning_evidence") {
+    if (
+      path === "disputes/dp_trial" &&
+      data.get("evidence[uncategorized_text]") === "winning_evidence" &&
+      data.get("submit") === "true"
+    ) {
       state.disputes[0].status = "won";
       return reply(state.disputes[0]);
     }
@@ -162,7 +166,10 @@ export function simulator() {
       }
       return reply({
         has_more: false,
-        data: state[path].filter((row) => row.payment_intent === searchParams.get("payment_intent"))
+        data: state[path].filter(
+          (row) =>
+            !searchParams.has("payment_intent") || row.payment_intent === searchParams.get("payment_intent")
+        )
       });
     }
     if (path === "setup_intents")

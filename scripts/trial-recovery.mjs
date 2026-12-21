@@ -8,6 +8,7 @@ import { callbackPath, callbackSecret, callbacks, serve } from "./hosting-callba
 import { loadAccount, saveBook } from "./billing-store.mjs";
 import { collector, sandboxProvider, verifyProvider, scope } from "./hosting-stripe.mjs";
 import { consentService } from "./hosting-consent.mjs";
+import { connectDispute } from "./dispute-sandbox.mjs";
 
 const venue = "venue";
 const testMethods = {
@@ -16,17 +17,19 @@ const testMethods = {
   dispute: "pm_card_createDispute"
 };
 const args = process.argv.slice(2);
-const external = args.length === 1 && args[0] === "--stripe-sandbox";
+const interactive = args.length === 1 && args[0] === "--connect-dispute";
+const external = interactive || (args.length === 1 && args[0] === "--stripe-sandbox");
 let stage = "preflight";
+let readOnly = interactive;
 
-async function rehearse(scenario) {
+async function rehearse(scenario, connection) {
   const sim = external ? null : simulator();
   stage = "sandbox credentials";
-  const provider = external ? sandboxProvider() : sim.provider;
-  const secret = external ? callbackSecret() : testSecret();
+  const provider = connection?.provider ?? (external ? sandboxProvider() : sim.provider);
+  let secret = connection ? undefined : external ? callbackSecret() : testSecret();
   const { stripe } = provider;
   stage = "sandbox account verification";
-  await verifyProvider(provider);
+  if (!connection) await verifyProvider(provider);
   stage = scenario;
   await fixture(provider, async ({ file, locked, run, read, clock, set }) => {
     const {
@@ -47,11 +50,10 @@ async function rehearse(scenario) {
       customer = id;
     };
     const seen = new Set();
+    let handler, forwarding;
     const server = await serve(
-      callbacks(file, venue, locked, provider, secret, (type, id) => {
-        if (id === invoice.id) seen.add(type);
-      }),
-      external ? 4525 : 0
+      (...args) => (handler ? handler(...args) : 503),
+      external && !connection ? 4525 : 0
     );
     async function expectEvent(type, object) {
       stage = scenario + " / " + type;
@@ -92,6 +94,16 @@ async function rehearse(scenario) {
         saveBook(loaded, false);
       });
     try {
+      if (connection) {
+        stage = "Stripe CLI forwarding (check CLI installation and sandbox permissions)";
+        forwarding = await connection.forward(server.address().port);
+        secret = forwarding.secret;
+        readOnly = false;
+        stage = scenario;
+      }
+      handler = callbacks(file, venue, locked, provider, secret, (type, id) => {
+        if (id === invoice.id) seen.add(type);
+      });
       if (scenario === "checkout") {
         service.initialize();
         const { redirect } = await act("setup");
@@ -201,17 +213,34 @@ async function rehearse(scenario) {
         assert.ok(
           !disputes.has_more &&
             disputes.data.length === 1 &&
+            dispute.object === "dispute" &&
+            dispute.status === "needs_response" &&
+            dispute.id &&
             dispute.livemode === false &&
             dispute.payment_intent === payment_intent &&
             dispute.amount === 1900 &&
             dispute.currency === "usd"
         );
-        stage = "test dispute resolution";
-        await stripe.disputes.update(dispute.id, {
-          evidence: { uncategorized_text: "winning_evidence" },
-          submit: true
-        });
+        stage = "test dispute submission (requires Disputes write access)";
+        await stripe.disputes.update(
+          dispute.id,
+          {
+            evidence: { uncategorized_text: "winning_evidence" },
+            submit: true
+          },
+          { idempotencyKey: "hosting-trial:" + dispute.id }
+        );
         await expectEvent("charge.dispute.closed", sim?.state.disputes[0]);
+        stage = "signed dispute closure and collection pause";
+        const closed = await stripe.disputes.list({ payment_intent });
+        assert.ok(
+          !closed.has_more &&
+            closed.data.length === 1 &&
+            closed.data[0].id === dispute.id &&
+            closed.data[0].livemode === false &&
+            closed.data[0].payment_intent === payment_intent &&
+            closed.data[0].status === "won"
+        );
         assert.equal(attempt().dispute, "won");
         assert.equal(book().collection.enabled, false);
       }
@@ -221,7 +250,13 @@ async function rehearse(scenario) {
       const rows = await invoices();
       assert.equal(rows.length, 1);
       assert.equal(rows[0].status, "paid");
+      if (scenario === "dispute") {
+        assert.equal(rows[0].id, attempt().remote);
+        assert.equal(book().collection.enabled, false);
+        assert.equal((await stripe.refunds.list({ payment_intent })).data.length, 0);
+      }
     } finally {
+      forwarding?.stop();
       await new Promise((resolve) => server.close(resolve));
       if (customer) {
         const previous = stage;
@@ -251,15 +286,26 @@ async function rehearse(scenario) {
 }
 try {
   if (args.length && !external) throw new Error();
-  for (const scenario of ["checkout", "replacement", "authentication", "dispute"]) {
-    await rehearse(scenario);
-    console.log(
-      (external ? "Stripe sandbox" : "Local simulation") + " passed " + scenario + " and customer cleanup."
-    );
+  if (interactive) {
+    const connection = await connectDispute((next) => {
+      stage = next;
+    });
+    if (connection) {
+      await rehearse("dispute", connection);
+      console.log("Stripe sandbox passed signed dispute closure (won), paused renewal and customer cleanup.");
+    } else console.log("Read-only check complete. No payment created or evidence submitted.");
+  } else {
+    for (const scenario of ["checkout", "replacement", "authentication", "dispute"]) {
+      await rehearse(scenario);
+      console.log(
+        (external ? "Stripe sandbox" : "Local simulation") + " passed " + scenario + " and customer cleanup."
+      );
+    }
+    console.log("Hosted form submission and bank challenge completion require a separate interactive trial.");
   }
-  console.log("Hosted form submission and bank challenge completion require a separate interactive trial.");
 } catch {
   if (stage === "preflight") console.error("Usage: npm run trial:recovery [-- --stripe-sandbox]");
+  else if (readOnly) console.error("Connection stopped at " + stage + ". No test payment created.");
   else if (stage === "sandbox credentials")
     console.error(
       "Check the dedicated hosting test key, account ID and webhook secret. No provider was contacted."

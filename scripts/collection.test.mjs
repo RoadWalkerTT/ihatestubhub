@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync, unlinkSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import test from "node:test";
 import { writePrivate } from "./company-stack.mjs";
@@ -8,6 +10,7 @@ import { callbackSecret, callbacks } from "./hosting-callbacks.mjs";
 import { consentService } from "./hosting-consent.mjs";
 import { loadAccount } from "./billing-store.mjs";
 import { sandboxProvider } from "./hosting-stripe.mjs";
+import { connectDispute, forwardDispute } from "./dispute-sandbox.mjs";
 import { fixture, signedEvent, simulator, testSecret } from "./collection-fixture.mjs";
 
 const plan = ["small", "USD", "1900", "4", "0"];
@@ -36,6 +39,11 @@ test("only a separate hosting test configuration is accepted, without ticket cre
   };
   assert.equal(sandboxProvider(env).accountId, env.HOSTING_STRIPE_ACCOUNT_ID);
   const temporary = key.replace("sk_test_", "rkcs_test_");
+  const restricted = key.replace("sk_test_", "rk_test_");
+  assert.equal(
+    sandboxProvider({ ...env, HOSTING_STRIPE_TEST_KEY: restricted }).accountId,
+    env.HOSTING_STRIPE_ACCOUNT_ID
+  );
   assert.equal(
     sandboxProvider({ ...env, HOSTING_STRIPE_TEST_KEY: temporary }).accountId,
     env.HOSTING_STRIPE_ACCOUNT_ID
@@ -44,6 +52,8 @@ test("only a separate hosting test configuration is accepted, without ticket cre
   for (const change of [
     { HOSTING_STRIPE_TEST_KEY: key.replace("_test_", "_live_") },
     { HOSTING_STRIPE_TEST_KEY: temporary.replace("_test_", "_live_") },
+    { HOSTING_STRIPE_TEST_KEY: restricted.replace("_test_", "_live_") },
+    { HOSTING_STRIPE_TEST_KEY: restricted, PILOT_STRIPE_TEST_KEY: restricted },
     { HOSTING_STRIPE_TEST_KEY: temporary, STRIPE_SECRET_KEY: temporary },
     { HOSTING_STRIPE_TEST_KEY: key.replace("sk_test_", "pk_test_") },
     { STRIPE_SECRET_KEY: key },
@@ -54,6 +64,79 @@ test("only a separate hosting test configuration is accepted, without ticket cre
     assert.throws(() => sandboxProvider({ ...env, ...change }), /Unverified/);
   assert.throws(() => callbackSecret({ ...env, STRIPE_WEBHOOK_SECRET: secret }), /Separate/);
   assert.throws(() => callbackSecret({ STRIPE_WEBHOOK_SECRET: secret }), /Separate/);
+});
+
+test("interactive dispute preflight never writes or offers a test payment on failed checks", async () => {
+  for (const scenario of ["wrong account", "live", "denied", "live dispute", "decline", "approve"]) {
+    const { provider, state } = simulator();
+    if (scenario === "wrong account") state.accountId = "acct_other";
+    if (scenario === "live") state.livemode = true;
+    if (scenario === "denied") state.disputeError = 403;
+    if (scenario === "live dispute") state.disputes.push({ livemode: true });
+    const answers = [provider.accountId, "fixture", scenario === "approve" ? "TEST" : ""];
+    const run = () =>
+      connectDispute(
+        () => {},
+        async () => answers.shift(),
+        () => provider
+      );
+    if (scenario === "approve" || scenario === "decline") {
+      assert.equal((await run())?.provider, scenario === "approve" ? provider : undefined);
+      assert.equal(answers.length, 0);
+    } else {
+      await assert.rejects(run());
+      assert.equal(answers.length, 1);
+    }
+    assert.ok(
+      state.requests.every(({ path }) =>
+        ["account", "payment_methods/pm_card_visa", "disputes"].includes(path)
+      )
+    );
+    assert.equal(
+      state.requests.some(({ path }) => path === "disputes"),
+      !["wrong account", "live"].includes(scenario)
+    );
+  }
+});
+
+test("dispute forwarding isolates CLI credentials and cleans up on startup failure and success", async () => {
+  await assert.rejects(forwardDispute(4500, "sk_live_" + randomUUID().replaceAll("-", "")), /Test key/);
+  for (const start of [false, true]) {
+    const secret = testSecret();
+    const key = "rk_test_" + randomUUID().replaceAll("-", "");
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.exitCode = null;
+    let stopped = false,
+      dir;
+    child.kill = () => {
+      stopped = true;
+    };
+    const launch = (_file, args, options) => {
+      dir = options.cwd;
+      assert.equal(options.env.HOME, dir);
+      assert.equal(options.env.STRIPE_API_KEY, key);
+      assert.ok(!args.join(" ").includes(key) && !args.includes("--live"));
+      assert.ok(args.includes("http://127.0.0.1:4500/webhooks/hosting-stripe"));
+      assert.ok(args.includes("@self"));
+      setImmediate(() => {
+        if (start) {
+          child.stderr.write("Ready! Your webhook signing secret is " + secret.slice(0, 24));
+          child.stderr.end(secret.slice(24) + " (^C to quit)\n");
+        } else child.emit("error", new Error("CLI unavailable"));
+      });
+      return child;
+    };
+    if (start) {
+      const forwarding = await forwardDispute(4500, key, launch);
+      assert.equal(forwarding.secret, secret);
+      assert.ok(existsSync(dir));
+      forwarding.stop();
+    } else await assert.rejects(forwardDispute(4500, key, launch));
+    assert.equal(stopped, true);
+    assert.ok(!existsSync(dir));
+  }
 });
 
 test("normal companies, suspended routes, live mode and mismatched accounts cannot enroll", async () => {
