@@ -51,6 +51,20 @@ The VM had no inbound firewall rules. HTTPS used a temporary certificate and the
 
 The trial used one VM with a two-hour deletion deadline. About 18 minutes 34 seconds elapsed from the creation request to confirmed deletion, including provisioning, a stop and restart, and cleanup. The project had no remaining instances, disks, snapshots or reserved addresses. The trial subnet and network were removed, billing was unlinked and Google Cloud confirmed the temporary project was pending deletion.
 
+## Public HTTPS and email rehearsal
+
+On 2026-12-21, an assisted installation of `43b0cf4` ran on a separate 8 GB Ubuntu 24.04 VM in Hong Kong. Host prerequisites and checkout took 55 seconds from startup script execution. The installer took another 164 seconds after `npm ci`. These timings exclude provisioning, DNS, certificate issuance and operator time.
+
+- One temporary Vercel A record pointed to the VM. Caddy obtained a public Let's Encrypt certificate after retrying a certificate download. The server and an external Mac both resolved the hostname, validated TLS and reached the organizer page and the ready API. Chromium displayed the sign-in form in English and Traditional Chinese at a 390-pixel viewport.
+- Only HTTP and HTTPS were public. Management used Google IAP. The API, PostgreSQL and Redis had no public ports. The application sent an authenticated HTTPS request through a private tunnel to a relay restricted to one synthetic organizer. An unauthorized recipient was refused and rapid repeats were rate-limited.
+- The relay submitted a real email over SMTP to an isolated Postfix mailbox on the trial VM. The test matched the recipient, subject and message ID of exactly one delivered message. The public API response contained no code. The mailbox accepted only local delivery. No existing MX record, personal email account or external mail provider was used.
+- The ten-minute interactive check ended without operator confirmation. No active session or consumed challenge was present. A separate automated run requested a fresh message for the synthetic account. Delivery took about one second. The code opened a secure organizer session, the account published one free event and logout revoked the session.
+- The external Mac saw the same event before and after restart. Restart, backup and restoration took 122 seconds. The inactive copy contained the same event ID and no sessions. The original database stayed selected.
+
+The temporary DNS record was removed and the original records were checked for changes. Public and local DNS stopped returning the VM address before it was released. The VM and temporary mailbox were deleted within 28 minutes of creation. No instances, disks, snapshots or reserved addresses remained. The test network and temporary local files were removed, billing was unlinked and the project entered Google's deletion period. The temporary sign-in links are no longer usable.
+
+This run cannot establish delivery through an independent mailbox provider or the time a new operator needs to install the site. Use a dedicated external inbox for the operator trial below. The browser also reported a missing default `/favicon.ico` on the unbranded sign-in page. The form and language selector were usable.
+
 ## Try a separate host
 
 Use a disposable server with no previous installation, a test subdomain you control, a dedicated inbox and an [authenticated HTTPS mail relay](ORGANIZER.md#configure-a-real-deployment). A regular mailbox can receive the code. The API also needs a service that accepts its authenticated JSON request and sends that email. Use synthetic event data and keep paid checkout disabled.
