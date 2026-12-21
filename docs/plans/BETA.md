@@ -29,7 +29,7 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Proceed with [P5.2 load testing](#load-and-recovery) while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Proceed with [P5.3 disaster recovery](#load-and-recovery) while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
@@ -69,16 +69,9 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 ## Load and recovery
 
-**P5.2.** Build a repeatable local test with two companies, two web replicas, the private registry, PostgreSQL, Redis and simulated providers. Start with a small control run. Repeat the [company isolation checks](#company-isolation) across replicas before and after each workload. Increase each workload separately, then mix sales and gate activity. The numbers below are proposed experiments. Capacity and latency remain unmeasured.
+**P5.2.** [Reproduce the load and recovery checks](../LOAD_TESTING.md) with two isolated companies, two web replicas, PostgreSQL, Redis and simulated payments. Six local stress runs reconciled direct purchases, lottery claims, late refunds and scanner admissions. All 150 writes attempted during each registry outage failed closed. Replaying the interrupted operations preserved the correct counts.
 
-| Proposed workload | What to compare |
-| --- | --- |
-| 1,000 concurrent visitors | Homepage and catalog response times, errors and company routing |
-| 500 concurrent lottery entrants | Accepted entries, quotas and repeated requests |
-| 100 concurrent buyers | Direct sales and lottery claims, including the last ticket, expired holds and payment retries. Reconcile inventory, orders and issued tickets. |
-| 50 simulated scanners | Accepted admissions, rejected repeats, pending scans and final attendance |
-
-Record hardware, revision, concurrency, duration, throughput, errors and p95 latency per operation. Evaluate the proposed **500 ms p95** for successful API calls separately from provider waits, intentional rejections and outages. Require zero oversales, duplicate tickets, duplicate admissions and cross-company disclosures. Repeat with a slow or unavailable [registry reader](../REPLICAS.md#check-operation-and-recovery). Check suspension and recovery before replaying queued operations.
+**Performance follow-up.** Five of six runs exceeded the proposed 500 ms p95 for at least one successful API operation. Profile lottery entry and payment processing, repeat with a separate load driver on intended deployment hardware and include sustained traffic. Continue checking [company isolation](#company-isolation), inventory, admissions, errors, throughput and timing by operation. Keep HTML, provider delays, intentional rejections and injected failures separate. Use the [local results](../LOAD_TESTING.md#local-measurements) as a comparison point.
 
 **P5.3.** Rebuild on a clean replacement host using protected copies of the registry, private company settings, databases and [billing records](../SUBSCRIPTIONS.md#storage-and-recovery). Compare the last known writes with recovered data. Report downtime and any lost writes. Verify routes, suspended companies, ticket ownership, billing and scanner reconciliation before reopening.
 

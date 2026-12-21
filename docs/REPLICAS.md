@@ -103,3 +103,5 @@ npm run trial:replicas
 ```
 
 The first command uses Docker to create two independent companies from one plan, repeat the apply, verify isolation and rehearse database recovery. The second launches two Next.js processes, a private reader and two synthetic APIs. It checks activation, cross-company isolation, immediate suspension, verified resumption, expiry, malformed data, token rotation and service restart. Both use disposable files. No external accounts, real inboxes or cloud credentials are needed.
+
+For concurrent traffic, [run the P5.2 load rehearsal](LOAD_TESTING.md). It sends sales and scanner requests through both replicas with separate PostgreSQL databases and verifies that suspension survives a registry outage.

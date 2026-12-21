@@ -179,7 +179,7 @@ The [Stripe sandbox checks](docs/HOSTING_COLLECTION.md#p46-external-verification
 
 Run `npm run trial:hosted -- --simulate` to exercise the [guided organizer walkthrough](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) locally. The [interactive Stripe sandbox trial](docs/HOSTING_COLLECTION.md#hosted-organizer-result) passed hosted card entry, replacement, a 3D Secure challenge and withdrawal before the next simulated renewal. Use `npm run trial:hosted` to repeat it with a dedicated sandbox.
 
-For [batch provisioning and web replicas](docs/REPLICAS.md), review `npm run company -- plan` before applying new stacks. Run `npm run trial:replicas` to test activation, suspension and registry recovery across two web processes locally.
+For [batch provisioning and web replicas](docs/REPLICAS.md), review `npm run company -- plan` before applying new stacks. Run `npm run trial:replicas` to test activation, suspension and registry recovery across two web processes locally. Run `npm run trial:load` after building to [exercise concurrent sales, admission and registry outages](docs/LOAD_TESTING.md) with disposable PostgreSQL and Redis services.
 
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 
@@ -224,7 +224,7 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. Next up is [P5.2 load testing across replicas](docs/plans/BETA.md#load-and-recovery).
+[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. The [P5.2 local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions. API latency still needs improvement. Next up is [P5.3 disaster recovery](docs/plans/BETA.md#load-and-recovery).
 
 The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 
