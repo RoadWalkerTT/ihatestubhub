@@ -46,7 +46,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 
 - [x] **P2.1** · Offer three [editable website templates](docs/CUSTOMIZATION.md#visual-editor) with local artwork and starter text in five languages. Preview changes, undo, save a shared private draft and confirm publication.
 - [x] **P2.2 · Local rehearsal** · [Guide an administrator](docs/ORGANIZER.md#publish-your-first-free-event) through publishing a free event and inviting staff to its gate. Test resuming after a reload, mobile layouts and role restrictions.
-- [ ] **Next · P2.3** · Time first-time organizers from sign-in to their first public event with a prepared payment account. Check the under-15-minute target, record where they needed help and verify they can invite gate staff. Paid sales still depend on the P0 deployment checks.
+- [x] **P2.3 · Local rehearsal** · [Measure sign-in through the first publicly visible event](docs/ORGANIZER_TRIAL.md) on desktop and phone layouts. Check the published template, free event, gate invitation and 15-minute boundary with simulated providers.
+- [ ] **Next · P2.3 · First-time organizers** · Run `npm run trial:organizer` with new participants. Report independent and assisted outcomes, incomplete attempts and gate invitations. Verify the under-15-minute target separately on a pilot with a prepared payment account. Paid sales still depend on the P0 deployment checks.
 
 ## Available in v0.6.0
 

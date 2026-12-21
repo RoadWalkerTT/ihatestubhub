@@ -32,6 +32,9 @@ function sandbox(port: number, company = "", demo = true) {
   };
 }
 
+// Each HTTPS rehearsal owns the private API on 4431 for the duration of its test.
+export const rehearsalServer = webServer(3431, {}, `http://${host}:4431`);
+
 // Site publishing changes global state. Give the organizer suite its own data
 // and rate-limit buckets without relaxing any server-side protections.
 export default defineConfig({
@@ -47,8 +50,7 @@ export default defineConfig({
     sandbox(4426, "hall"),
     sandbox(4427, "other"),
     webServer(3426, {}, api, resolve("test-results/companies.local.json")),
-    // The admission test supplies its own private API with an in-memory Stripe transport.
-    webServer(3431, {}, `http://${host}:4431`),
+    rehearsalServer,
     sandbox(4428, "", false),
     webServer(3428, {}, `http://${host}:4428`),
     sandbox(4417),

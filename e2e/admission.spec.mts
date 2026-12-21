@@ -1,12 +1,8 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { httpsSite } from "./loopback.mts";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, request } from "node:http";
-import { createServer as createSecureServer } from "node:https";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import Stripe from "stripe";
 import { ed25519 } from "@noble/curves/ed25519";
@@ -22,50 +18,6 @@ const host = "127.0.0.1";
 const api = "/api-proxy/api";
 const checkoutSite = "https://checkout.example.invalid";
 
-// Terminate TLS on loopback in front of the actual Next.js proxy. The browser
-// must carry the production Secure cookie across both hosted checkout returns.
-function httpsSite() {
-  const dir = mkdtempSync(join(tmpdir(), "ticket-admission-"));
-  try {
-    const key = join(dir, "key.pem");
-    const cert = join(dir, "cert.pem");
-    execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=localhost",
-        "-addext",
-        "subjectAltName=IP:" + host,
-        "-keyout",
-        key,
-        "-out",
-        cert
-      ],
-      { stdio: "pipe" }
-    );
-    return createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
-      const upstream = request(
-        { hostname: host, port: 3431, method: req.method, path: req.url, headers: req.headers },
-        (response) => {
-          res.writeHead(response.statusCode!, response.headers);
-          response.pipe(res);
-        }
-      );
-      upstream.on("error", () => res.destroy());
-      req.pipe(upstream);
-    });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 // Use the real Stripe adapter with in-memory SDK responses. The application's
 // checkout, fulfillment, wallet, gate and payment review endpoints share one ledger.
 function checkoutFixture(origin: string) {
@@ -79,6 +31,8 @@ function checkoutFixture(origin: string) {
     const path = new URL(url instanceof Request ? url.url : url).pathname;
     if (init.method === "POST" && path === "/v1/checkout/sessions") {
       const form = Object.fromEntries(new URLSearchParams(String(init.body)));
+      if (!form.client_reference_id || !form.success_url || !form.cancel_url)
+        throw new Error("Checkout requires a reference and both return URLs.");
       checkoutId = form.client_reference_id;
       expect(form["line_items[0][price_data][unit_amount]"]).toBe("2500");
       expect(form["line_items[0][price_data][currency]"]).toBe("usd");
@@ -342,7 +296,7 @@ test("a resumed paid lottery claim admits one guest across callback, return and 
     expect(await store.db.select().from(orders)).toHaveLength(1);
     const records = await store.db.select().from(gateCheckins);
     expect(records).toHaveLength(1);
-    expect(records[0].receiptSignatureHex === result.receipt.signatureHex).toBe(true);
+    expect(records[0]?.receiptSignatureHex === result.receipt.signatureHex).toBe(true);
     const bundle = await (await staff.request.get(api + path + "/gate/bundle")).json();
     expect(bundle.checkedInTicketIds).toEqual([tickets[0].id]);
     // Verify the published receipt format using only the staff device's public bundle.

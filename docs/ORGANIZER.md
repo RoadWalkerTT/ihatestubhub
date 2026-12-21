@@ -28,6 +28,8 @@ To resume, open **Get started**. A saved design draft reopens in the editor. Aft
 
 For paid events, complete the [payment rehearsal](DEPLOYMENT.md#purchase-through-admission) first. Administrators can then use **Gate team → Create an event**. Event managers can use **Company events**.
 
+For a usability trial, follow [the first-event timing guide](ORGANIZER_TRIAL.md). It provides a disposable site and test inbox for a first-time organizer.
+
 ## Delegate company access
 
 Sign in as the company administrator at `/organizer`. Select **Team access**, enter a dedicated work email, choose a role and select **Add member**. Verify the address before saving. Access takes effect immediately. Share the **Organizer sign-in link** privately. The link contains no credentials. The colleague requests their own code at that address. Adding a member sends no invitation email.
