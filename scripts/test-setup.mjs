@@ -20,7 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { dockerFor, localDocker, readPrivate } from "./company-stack.mjs";
+import { dockerFor, localDocker, readPrivate, sql } from "./company-stack.mjs";
 
 const tmp = mkdtempSync(join(realpathSync(tmpdir()), "ticket-setup-"));
 const dir = join(tmp, "data");
@@ -252,18 +252,21 @@ try {
   );
   assert.ok((await lines.next()).value === "ready", "Local test relay did not start.");
   const path = "/api-proxy/api/auth/";
-  const challenge = await site(port, path + "otp/request", { email });
-  assert.equal(challenge.status, 201);
-  const data = JSON.parse(challenge.body);
-  assert.deepEqual(Object.keys(data).sort(), ["challengeId", "expiresAt"]);
-  const code = (await lines.next()).value;
-  assert.ok(/^\d{6}$/.test(code));
-  const login = await site(port, path + "otp/verify", { challengeId: data.challengeId, code });
-  assert.equal(login.status, 200);
-  assert.ok(JSON.parse(login.body).identity.role === "ORGANIZER_ADMIN");
-  const header = login.headers["set-cookie"][0];
-  assert.ok(header.includes("Secure") && header.includes("HttpOnly") && header.includes("SameSite=Lax"));
-  const cookie = header.split(";")[0];
+  async function signIn() {
+    const challenge = await site(port, path + "otp/request", { email });
+    assert.equal(challenge.status, 201);
+    const data = JSON.parse(challenge.body);
+    assert.deepEqual(Object.keys(data).sort(), ["challengeId", "expiresAt"]);
+    const code = (await lines.next()).value;
+    assert.ok(/^\d{6}$/.test(code));
+    const login = await site(port, path + "otp/verify", { challengeId: data.challengeId, code });
+    assert.equal(login.status, 200);
+    assert.ok(JSON.parse(login.body).identity.role === "ORGANIZER_ADMIN");
+    const header = login.headers["set-cookie"][0];
+    assert.ok(header.includes("Secure") && header.includes("HttpOnly") && header.includes("SameSite=Lax"));
+    return header.split(";")[0];
+  }
+  const cookie = await signIn();
   const created = await site(
     port,
     "/api-proxy/api/events",
@@ -305,12 +308,152 @@ try {
   assert.equal((await site(port, path + "logout", {}, cookie)).status, 200);
   assert.match(run(["status"]), /No active organizer session/);
   console.log("Free-event setup, private ports, HTTPS mail, organizer access, restart and logout passed.");
+  const admin = await signIn();
+  async function publish(title, revision) {
+    const url = "/api-proxy/api/organizer/site";
+    const save = { action: "save", revision, config: { site: { title } } };
+    assert.equal((await site(port, url, save, admin)).status, 200);
+    assert.equal((await site(port, url, { action: "publish", revision: revision + 1 }, admin)).status, 200);
+  }
+  const title = async () => JSON.parse((await site(port, "/api-proxy/api/site")).body).published.site.title;
+  await publish("Before snapshot", 0);
+  const { event, tiers } = JSON.parse(created.body);
+  compose(["exec", "-T", "api", "node", "--input-type=module"], {
+    input: `
+    import {createDatabase} from "./apps/api/dist/db/client.js";
+    import {TicketingService} from "./apps/api/dist/services/ticketing.service.js";
+    import {GateService} from "./apps/api/dist/services/gate.service.js";
+    import {MockPaymentAdapter} from "./apps/api/dist/adapters/payment.js";
+    import {DefaultIdentityAdapter} from "./apps/api/dist/adapters/identity.js";
+    const store = await createDatabase({companyId:process.env.COMPANY_ID,databaseUrl:process.env.DATABASE_URL});
+    try {
+      const ticketing = new TicketingService(store.db,new MockPaymentAdapter(),new DefaultIdentityAdapter());
+      const guest = await ticketing.registerIdentity({email:"guest@example.invalid",displayName:"Guest",phoneNumber:"+14155550017"});
+      const {tickets} = await ticketing.issuePrimaryOrder({
+        eventId:${JSON.stringify(event.id)},tierId:${JSON.stringify(tiers[0].id)},identityId:guest.id,quantity:2
+      });
+      const gate = new GateService(store.db);
+      const pass = await gate.issueLiveFairPass({ticketId:tickets[0].id,ownerIdentityId:guest.id,bypassDelayForDemo:true});
+      const result = await gate.checkInAtGate({eventId:tickets[0].eventId,token:pass.token,gateId:"WEST"});
+      if(!result.admitted) throw new Error("Admission failed");
+    } finally {await store.close();}
+  `
+  });
+  const query = (db, statement) => sql(compose, db, statement);
+  const records = (db) =>
+    query(
+      db,
+      `SELECT t.id,t.order_id,t.owner_identity_id,t.status,g.id,g.gate_id,g.receipt_signature_hex
+    FROM tickets t LEFT JOIN gate_checkins g ON g.ticket_id=t.id ORDER BY t.id;`
+    );
+  const issued = records("tickets");
+  assert.equal(issued.split("\n").length, 2);
+  assert.match(issued, /ACTIVE\|/);
+  assert.match(issued, /CHECKED_IN\|[^|]+\|WEST\|[a-f0-9]+/);
+  const archiveId = run(["backup"]).match(/\[PASS\] Backup ([a-f0-9]{24})/)[1];
+  const archive = join(dir, archiveId + ".dump");
+  for (const location of [archive, archive + ".json"]) assert.equal(statSync(location).mode & 0o777, 0o600);
+  await publish("After snapshot", 2);
+  assert.match(run(["upgrade"], {}, 1), /setup -- stop/);
+  const manifest = readPrivate(archive + ".json");
+  writeFileSync(archive + ".json", JSON.stringify({ ...manifest, project: "fairfirst-" + "0".repeat(24) }));
+  assert.match(run(["restore", archiveId], {}, 1), /Restore failed/);
+  writeFileSync(archive + ".json", JSON.stringify(manifest));
+  const dump = readFileSync(archive);
+  writeFileSync(archive, "damaged archive");
+  assert.match(run(["restore", archiveId], {}, 1), /checksum/);
+  writeFileSync(archive, dump);
+  assert.ok(readFileSync(file).equals(before));
+  const restored = run(["restore", archiveId]);
+  const recovery = restored.match(/Restored (recovery_[a-f0-9]{24}) separately/)[1];
+  assert.match(restored, /Published settings 1, issued tickets 2, admissions 1/);
+  assert.equal(readPrivate(file).current, "tickets");
+  assert.equal(await title(), "After snapshot");
+  assert.ok(records(recovery) === issued);
+  assert.equal(
+    query(recovery, "SELECT (SELECT count(*) FROM auth_sessions)+(SELECT count(*) FROM auth_challenges);"),
+    "0"
+  );
+  assert.match(run(["switch", recovery], {}, 1), /setup -- stop/);
+  assert.match(run(["databases"]), /tickets \(selected\)/);
+  console.log("Online backup, isolated restore, wrong project and damaged archive checks passed.");
+
+  // Model an older schema in this disposable installation. Only the upgraded
+  // copy should receive the missing index from the API startup migration.
+  run(["stop"]);
+  compose(["start", "--wait", "postgres"]);
+  query("tickets", "DROP INDEX tickets_owner_created_idx;");
+  const upgraded = run(["upgrade"]);
+  assert.match(upgraded, /Previous database retained/);
+  const upgradedState = readPrivate(file);
+  const current = upgradedState.current;
+  assert.match(current, /^recovery_[a-f0-9]{24}$/);
+  assert.notEqual(current, recovery);
+  assert.ok(JSON.stringify(upgradedState.credentials) === JSON.stringify(state.credentials));
+  assert.equal(upgradedState.builds[current], current);
+  for (const service of ["api", "web"]) {
+    const id = compose(["ps", "-q", service]);
+    const image = execFileSync("docker", ["inspect", "--format", "{{.Config.Image}}", id], {
+      env: docker,
+      encoding: "utf8"
+    }).trim();
+    assert.equal(image, state.project + "-" + service + ":" + current);
+  }
+  const index = "SELECT to_regclass('public.tickets_owner_created_idx') IS NOT NULL;";
+  assert.equal(query("tickets", index), "f");
+  assert.equal(query(current, index), "t");
+  assert.ok(records(current) === issued);
+  assert.equal(await title(), "After snapshot");
+  assert.equal(JSON.parse((await site(port, path + "session", undefined, admin)).body).identity, null);
+  assert.match(run(["status"]), /Local checks passed/);
+  console.log("Upgrade on a copy preserved published settings, both tickets and the signed admission.");
+
+  run(["stop"]);
+  const blocker = createServer();
+  blocker.listen(port, "127.0.0.1");
+  await once(blocker, "listening");
+  try {
+    assert.match(run(["switch", recovery], {}, 1), /previous selection is unchanged/);
+    assert.equal(readPrivate(file).current, current);
+    assert.doesNotMatch(compose(["ps", "--status", "running", "--services"]), /api|web/);
+  } finally {
+    blocker.close();
+    await once(blocker, "close");
+  }
+  assert.match(run(["switch", recovery]), /Selected recovery_/);
+  assert.equal(await title(), "Before snapshot");
+  assert.ok(records(recovery) === issued);
+  run(["stop"]);
+  assert.match(run(["switch", "tickets"]), /Selected tickets/);
+  assert.equal(await title(), "After snapshot");
+  assert.ok(records("tickets") === issued);
+  assert.equal(JSON.parse((await site(port, path + "session", undefined, admin)).body).identity, null);
+  assert.equal(readPrivate(file).current, "tickets");
+  console.log(
+    "Failed activation stayed closed. Snapshot selection, rollback and stale session rejection passed."
+  );
 } finally {
   if (relay) spawnSync("docker", ["rm", "-f", name], { env: docker, stdio: "ignore" });
   if (existsSync(file)) {
     const state = readPrivate(file);
     assert.match(state.project, /^fairfirst-[a-f0-9]{24}$/);
-    dockerFor(state, dir)(["down", "-v", "--rmi", "local"]);
+    dockerFor({ ...state, current: "tickets" }, dir)(["down", "-v", "--rmi", "local"]);
+    // Some Compose versions already untag the release images during down.
+    for (const service of ["api", "web"]) {
+      const repo = state.project + "-" + service;
+      const refs = execFileSync(
+        "docker",
+        ["image", "ls", "--filter", "reference=" + repo + ":*", "--format", "{{.Repository}}:{{.Tag}}"],
+        { env: docker, encoding: "utf8" }
+      ).trim();
+      if (!refs) continue;
+      for (const ref of refs.split("\n")) {
+        assert.ok(
+          ref.startsWith(repo + ":") && /^(latest|recovery_[a-f0-9]{24})$/.test(ref.slice(repo.length + 1))
+        );
+        execFileSync("docker", ["image", "rm", ref], { env: docker, stdio: "pipe" });
+      }
+    }
   }
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -117,6 +117,8 @@ flowchart LR
 
 For a persistent, free-event site, follow the [guided self-hosting installation](docs/SELF_HOSTING.md). Prepare a local Docker host, HTTPS hostname and code delivery relay. From a fresh checkout, run `npm ci` and `npm run setup`. The installer keeps private settings outside the repository, starts the web service, API, PostgreSQL and Redis, and prints the organizer sign-in link. Run `npm run setup -- status` for a [readiness report and recovery steps](docs/SELF_HOSTING.md#read-the-readiness-report). Verify public HTTPS and organizer email sign-in separately.
 
+Before installing a new release, [back up and rehearse a restore](docs/SELF_HOSTING.md#back-up-and-rehearse-a-restore). The guided upgrade checks a copy of the database and retains the previous database and application images for rollback.
+
 ## Quickstart (Zero-Docker Local Development)
 
 Use Node.js 22+ and npm 10+. The local HTTPS provider and browser rehearsals also require OpenSSL.

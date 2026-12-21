@@ -1,0 +1,8 @@
+# Keep the previously selected API and website images for a local rollback.
+services:
+  api:
+    image: "${COMPOSE_PROJECT_NAME}-api:${SELF_HOST_BUILD:?Missing local build}"
+    pull_policy: never
+  web:
+    image: "${COMPOSE_PROJECT_NAME}-web:${SELF_HOST_BUILD:?Missing local build}"
+    pull_policy: never

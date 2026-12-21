@@ -16,7 +16,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checkRelayCA, installation, privateDirectory, setup } from "./setup.mjs";
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
-import { openState, readPrivate } from "./company-stack.mjs";
+import { maintenance } from "./setup-recovery.mjs";
+import { backup, openState, readPrivate, restore, startStack } from "./company-stack.mjs";
 
 const env = {
   SELF_HOST_ORIGIN: "https://tickets.example.invalid",
@@ -246,4 +247,146 @@ test("failed Docker commands and an unsafe port plan yield specific redacted fix
   assert.match(messages[0], /\[FIX\] Port configuration.*loopback/);
   assert.match(messages[1], /\[FIX\] Compose configuration.*!reset/);
   assert.ok(!messages.join("").includes(env.OTP_DELIVERY_TOKEN));
+});
+
+test("maintenance validates IDs and argument counts without reflecting private input", async () => {
+  for (const args of [
+    ["restore"],
+    ["restore", "../" + env.OTP_DELIVERY_TOKEN],
+    ["switch", env.ORGANIZER_EMAIL],
+    ["upgrade", "now"],
+    ["backup", env.OTP_DELIVERY_TOKEN],
+    ["restore", "a".repeat(24), "tickets"],
+    ["databases", "--verbose"]
+  ]) {
+    await assert.rejects(
+      setup(args),
+      (error) =>
+        error.message.includes("BACKUP_ID") &&
+        !error.message.includes(env.OTP_DELIVERY_TOKEN) &&
+        !error.message.includes(env.ORGANIZER_EMAIL)
+    );
+  }
+});
+
+test("maintenance requires an initialized site and stopped applications before any cutover", async () => {
+  const selected = { ...state, initialized: true, databases: ["tickets", "recovery_" + "a".repeat(24)] };
+  const calls = [];
+  const compose = (args) => {
+    calls.push(args[0]);
+    return "exited\nrunning";
+  };
+  await assert.rejects(maintenance("backup", undefined, state, "", compose), /initial installation/);
+  await assert.rejects(maintenance("switch", "tickets", selected, "", compose), /different database/);
+  await assert.rejects(
+    maintenance("switch", "recovery_" + "b".repeat(24), selected, "", compose),
+    /different database/
+  );
+  assert.deepEqual(calls, []);
+  for (const action of ["switch", "upgrade"]) {
+    await assert.rejects(maintenance(action, selected.databases[1], selected, "", compose), /setup -- stop/);
+  }
+  assert.deepEqual(calls, ["ps", "ps"]);
+});
+
+test("a backup for another guided site with the same company ID is rejected before creating storage", async (t) => {
+  const dir = temporary(t);
+  const first = openState(dir, installation(env), true);
+  const second = openState(temporary(t), installation(env), true);
+  const key = await backup(
+    (args, { stdio }) => {
+      if (args.includes("pg_dump")) writeFileSync(stdio[1], "fixture");
+      else return first.id;
+    },
+    first,
+    dir
+  );
+  const file = join(dir, key + ".dump");
+  const noDocker = () => assert.fail("Unexpected database access");
+  assert.notEqual(first.project, second.project);
+  assert.equal(first.id, second.id);
+  await assert.rejects(restore(noDocker, second, dir, key), /does not match/);
+  chmodSync(file, 0o644);
+  await assert.rejects(restore(noDocker, first, dir, key), /does not match/);
+  chmodSync(file, 0o600);
+  const linked = "b".repeat(24);
+  symlinkSync(file, join(dir, linked + ".dump"));
+  writeFileSync(join(dir, linked + ".dump.json"), readFileSync(file + ".json"), { mode: 0o600 });
+  await assert.rejects(restore(noDocker, first, dir, linked), /does not match/);
+});
+
+test("verification failure leaves the last confirmed selection and local image references intact", async (t) => {
+  const dir = temporary(t);
+  const saved = openState(dir, installation(env), true);
+  const file = join(dir, "instance.private.json");
+  const original = readFileSync(file);
+  const database = "recovery_" + "e".repeat(24);
+  const next = {
+    ...saved,
+    initialized: true,
+    databases: ["tickets", database],
+    current: database,
+    builds: { [database]: database }
+  };
+  const compose = () => saved.id;
+  await assert.rejects(
+    startStack(next, dir, async () => true, {
+      compose,
+      verifyCutover() {
+        throw new Error("verification failed");
+      }
+    }),
+    /verification failed/
+  );
+  assert.ok(readFileSync(file).equals(original));
+  writeFileSync(file, JSON.stringify({ ...next, builds: { [database]: "external/image:other" } }));
+  assert.throws(() => openState(dir, installation(env), false), /does not match/);
+});
+
+function storageFixture(args, { input, stdio } = {}) {
+  if (args[0] === "ps") return "exited\nexited";
+  if (args.includes("pg_dump")) writeFileSync(stdio[1], "fixture");
+  if (input?.includes("installation_scope")) return "venue";
+  if (input?.includes("auth_sessions")) return "0";
+}
+
+test("an upgrade refuses changed records even when row counts match", async (t) => {
+  const dir = temporary(t);
+  const saved = openState(dir, installation(env), true);
+  const file = join(dir, "instance.private.json");
+  saved.initialized = true;
+  writeFileSync(file, JSON.stringify(saved));
+  const original = readFileSync(file);
+  const logs = [];
+  let reads = 0;
+  const compose = (args, options) => {
+    if (options?.input?.includes("count(published)")) {
+      reads += 1;
+      return reads === 1 ? "1|2|1|10|20|30" : "1|2|1|10|20|31";
+    }
+    return storageFixture(args, options);
+  };
+  await assert.rejects(
+    maintenance("upgrade", undefined, saved, dir, compose, (line) => logs.push(line)),
+    /records differ/
+  );
+  assert.equal(reads, 2);
+  assert.ok(readFileSync(file).equals(original));
+  assert.doesNotMatch(logs.join(" "), /Building the API/);
+});
+
+test("restoring a backup from an upgraded site remembers its image tag without selecting it", async (t) => {
+  const dir = temporary(t);
+  const saved = openState(dir, installation(env), true);
+  const tag = "recovery_" + "c".repeat(24);
+  saved.databases.push(tag);
+  saved.builds = { [tag]: tag };
+  saved.current = tag;
+  const key = await backup(storageFixture, saved, dir);
+  saved.current = "tickets";
+  const copy = await restore(storageFixture, saved, dir, key);
+  const result = openState(dir, installation(env), false);
+  assert.equal(result.current, "tickets");
+  assert.equal(result.builds[copy], tag);
+  assert.notEqual(copy, tag);
 });

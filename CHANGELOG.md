@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added status and stop commands and a disposable Docker test for organizer sign-in and restart.
 - Added [readiness diagnostics](docs/SELF_HOSTING.md#read-the-readiness-report) to setup and status. The report identifies stopped services, outdated API settings and organizer access issues with fixes and retry commands.
 - Offline launch and pilot checks now distinguish optional providers from configuration errors and print the command to retry.
+- Added [guided backup, restore, upgrade and rollback](docs/SELF_HOSTING.md#back-up-and-rehearse-a-restore). Upgrades migrate a database copy and check published settings, tickets and signed admissions before saving the new selection.
 
 ### Purchase through admission
 - Added a [local HTTPS browser rehearsal](docs/DEPLOYMENT.md#purchase-through-admission) with separate organizer, buyer and gate staff sessions. It resumes an interrupted purchase, repeats the callback and return, scans the wallet QR and checks that one signed admission survives a duplicate scan.

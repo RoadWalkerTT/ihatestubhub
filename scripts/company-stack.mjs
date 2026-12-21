@@ -23,6 +23,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const composeFile = join(root, "deploy", "compose.company.yml");
 const random = () => randomBytes(32).toString("hex");
 const handle = () => randomBytes(12).toString("hex");
+const buildName = /^recovery_[a-f0-9]{24}$/;
 const databaseName = /^(tickets|recovery_[a-f0-9]{24})$/;
 const privateFile = "instance.private.json";
 const secretFields = [
@@ -111,7 +112,15 @@ export function openState(dir, entry, create) {
     state.api !== api ||
     !/^fairfirst-[a-f0-9]{24}$/.test(state.project) ||
     !Array.isArray(state.databases) ||
-    !state.databases.every((db) => databaseName.test(db)) ||
+    !state.databases.every((db) => typeof db === "string" && databaseName.test(db)) ||
+    (state.builds !== undefined &&
+      (!state.selfHost ||
+        !state.builds ||
+        typeof state.builds !== "object" ||
+        Array.isArray(state.builds) ||
+        Object.entries(state.builds).some(
+          ([db, tag]) => !state.databases.includes(db) || typeof tag !== "string" || !buildName.test(tag)
+        ))) ||
     !state.databases.includes(state.current) ||
     typeof state.initialized !== "boolean" ||
     Object.keys(state.credentials ?? {}).length !== secretFields.length ||
@@ -193,6 +202,11 @@ export function dockerFor(state, dir) {
   const web = {};
   if (state.selfHost) {
     overlays.push("-f", join(root, "deploy", "compose.self-host.yml"));
+    const build = state.builds?.[state.current];
+    if (build) {
+      overlays.push("-f", join(root, "deploy", "compose.upgrade.yml"));
+      web.SELF_HOST_BUILD = build;
+    }
     web.SELF_HOST_PORT = state.selfHost.port;
     web.SELF_HOST_ROUTES = JSON.stringify([{ id: state.id, host: state.host, api: state.api }]);
     const ca = join(dir, "relay-ca.pem");
@@ -231,18 +245,21 @@ export function dockerFor(state, dir) {
 class StackError extends Error {}
 
 const pg = ["exec", "-T", "postgres"];
-function sql(compose, database, query) {
+export function sql(compose, database, query) {
   return compose([...pg, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database], {
     input: query
   });
 }
-function checkScope(compose, database, id) {
+export function checkScope(compose, database, id) {
   if (sql(compose, database, "SELECT company_id FROM installation_scope WHERE id=1;") !== id)
     throw new StackError("Storage binding mismatch.");
 }
 
-export async function startStack(state, dir, ready, build = false, compose = dockerFor(state, dir)) {
-  compose(["up", "--wait", "-d", "postgres", "redis"]);
+export async function startStack(state, dir, ready, options = {}) {
+  const { build = false, compose = dockerFor(state, dir), verifyCutover } = options;
+  // Application upgrades must reuse the existing storage services.
+  if (verifyCutover) compose(["start", "--wait", "postgres", "redis"]);
+  else compose(["up", "--wait", "-d", "postgres", "redis"]);
   if (!state.initialized) {
     // All SQL identifiers are fixed. The generated password is validated hex and sent on stdin.
     if (!sql(compose, "postgres", "SELECT 1 FROM pg_roles WHERE rolname='ticket_app';"))
@@ -253,13 +270,20 @@ export async function startStack(state, dir, ready, build = false, compose = doc
     // A lost volume must not silently initialize a replacement company.
     checkScope(compose, state.current, state.id);
   }
-  compose(["up", "--wait", build ? "--build" : "--no-build", "-d", "api", ...(state.selfHost ? ["web"] : [])]);
+  compose([
+    "up", "--wait", build ? "--build" : "--no-build",
+    ...(verifyCutover ? ["--no-deps"] : []),
+    ...(state.selfHost && !build ? ["--pull", "never"] : []),
+    "-d", "api", ...(state.selfHost ? ["web"] : [])
+  ]);
   for (let attempt = 0; ; attempt++) {
     if (await ready(state).catch(() => false)) break;
     if (attempt === 4) throw new StackError("Scoped readiness failed.");
     await sleep(500);
   }
   checkScope(compose, state.current, state.id);
+  // A guided upgrade must validate the new stack before committing its selection.
+  if (verifyCutover) await verifyCutover();
   state.initialized = true;
   writePrivate(join(dir, privateFile), state);
 }
@@ -270,7 +294,7 @@ async function checksum(file) {
   return hash.digest("hex");
 }
 
-async function backup(compose, state, dir) {
+export async function backup(compose, state, dir) {
   checkScope(compose, state.current, state.id);
   const key = handle();
   const file = join(dir, key + ".dump");
@@ -297,19 +321,24 @@ async function backup(compose, state, dir) {
   }
   writePrivate(file + ".json", {
     company: state.id,
+    // All guided sites use the same company ID. Bind each dump to its own project.
+    ...(state.selfHost && { project: state.project, build: state.builds?.[state.current] }),
     createdAt: new Date().toISOString(),
     digest: await checksum(file)
   });
   return key;
 }
 
-async function restore(compose, state, dir, key) {
+export async function restore(compose, state, dir, key, { upgrade = false, verify } = {}) {
   if (!/^[a-f0-9]{24}$/.test(key)) throw new Error("Invalid backup ID.");
   const file = join(dir, key + ".dump");
   const manifest = readPrivate(file + ".json");
   if (
     manifest.company !== state.id ||
+    (state.selfHost ? manifest.project !== state.project : manifest.project !== undefined) ||
+    (manifest.build !== undefined && (typeof manifest.build !== "string" || !buildName.test(manifest.build))) ||
     realpathSync(file) !== file ||
+    !statSync(file).isFile() ||
     statSync(file).mode & 0o077 ||
     (await checksum(file)) !== manifest.digest
   )
@@ -344,9 +373,22 @@ async function restore(compose, state, dir, key) {
     ) !== "0"
   )
     throw new StackError("Restored sign-in state is not empty.");
+  if (verify) verify(database);
   state.databases.push(database);
-  writePrivate(join(dir, privateFile), state);
+  if (state.selfHost && (upgrade || manifest.build))
+    state.builds = { ...state.builds, [database]: upgrade ? database : manifest.build };
+  // During upgrade, startStack persists the candidate only after verification.
+  if (!upgrade) writePrivate(join(dir, privateFile), state);
   return database;
+}
+
+export function clearSignIn(compose, database) {
+  // Neither a restore nor a rollback may bring earlier sign-in sessions back.
+  sql(
+    compose,
+    database,
+    "BEGIN; DELETE FROM auth_sessions; DELETE FROM auth_challenges; UPDATE identities SET passkey_registered=false,passkey_public_key_hex=NULL; COMMIT;"
+  );
 }
 
 export async function manageStack(registry, entry, command, argument, ready) {
@@ -358,7 +400,7 @@ export async function manageStack(registry, entry, command, argument, ready) {
     return state.databases.map((db) => db + (db === state.current ? " (selected)" : "")).join("\n");
   try {
     if (command === "provision" || command === "start") {
-      await startStack(state, dir, ready, command === "provision");
+      await startStack(state, dir, ready, { build: command === "provision" });
       return "Company API ready.";
     }
     const compose = dockerFor(state, dir);
@@ -373,12 +415,7 @@ export async function manageStack(registry, entry, command, argument, ready) {
         throw new StackError("Unknown or current database.");
       checkScope(compose, argument, state.id);
       compose(["stop", "api"]);
-      // Neither a restore nor a rollback may bring earlier sign-in sessions back.
-      sql(
-        compose,
-        argument,
-        "BEGIN; DELETE FROM auth_sessions; DELETE FROM auth_challenges; UPDATE identities SET passkey_registered=false,passkey_public_key_hex=NULL; COMMIT;"
-      );
+      clearSignIn(compose, argument);
       try {
         await startStack({ ...state, current: argument }, dir, ready);
       } catch (error) {

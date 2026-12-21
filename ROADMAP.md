@@ -40,7 +40,9 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 
 - [x] **P1.1** · Guide a first-time operator from a private installation to organizer sign-in. Rehearse setup, code delivery, login, restart and logout with disposable Docker services and a local HTTPS relay. Keep credentials outside the checkout.
 - [x] **P1.2** · Show [local readiness results, fixes and retry commands](docs/SELF_HOSTING.md#read-the-readiness-report). Rehearse outdated API settings and recovery from a stopped service. Identify optional payment and identity services in [offline provider checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
-- [ ] **Next · P1.3** · Guide a backup, upgrade and restore rehearsal. Verify that published settings, issued tickets and admission history survive the operation.
+- [x] **P1.3 · Local rehearsal** · [Back up, restore and upgrade a copy](docs/SELF_HOSTING.md#back-up-and-rehearse-a-restore). Verify that published settings, issued tickets and signed admissions survive. Exercise failed activation and rollback with the previous images.
+
+**Next · P2** · Guide the first organizer through choosing a template, publishing a free event and inviting gate staff. Paid sales still depend on the P0 deployment checks.
 
 ## Available in v0.6.0
 

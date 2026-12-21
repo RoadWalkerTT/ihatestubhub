@@ -1,6 +1,6 @@
 # Cloud & Self-Hosting Deployment Guide
 
-For one team running free events, start with the [guided self-hosting installer](SELF_HOSTING.md). It provides a persistent production-mode Docker installation with a private API and a loopback web port. The development Compose setup below runs a separate demo.
+For one team running free events, start with the [guided self-hosting installer](SELF_HOSTING.md). It provides a persistent production-mode Docker installation with a private API and a loopback web port. Follow the [backup and upgrade guide](SELF_HOSTING.md#back-up-and-rehearse-a-restore) before changing releases. The development Compose setup below runs a separate demo.
 
 For Google Cloud Run, AWS ECS Fargate and Azure Container Apps, see the [deployment architecture diagram](MULTICLOUD.md#deployment-architecture) and [local verification steps](MULTICLOUD.md#local-verification).
 

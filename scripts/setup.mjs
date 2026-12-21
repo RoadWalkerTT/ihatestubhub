@@ -17,6 +17,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { maintenance, maintenanceArgs, SetupError } from "./setup-recovery.mjs";
 import { configuration, diagnose, proxyReady } from "./setup-diagnostics.mjs";
 import { parseCompanyRoutes } from "@ihatestubhub/core";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
@@ -36,11 +37,13 @@ const id = "venue";
 const stateName = "instance.private.json";
 const usage = [
   "Run npm run setup to install or resume. Use npm run setup -- status or npm run setup -- stop.",
+  "Use npm run setup -- backup, restore BACKUP_ID or databases. Restore creates an inactive copy.",
+  "After stopping, run npm run setup -- upgrade or npm run setup -- switch DATABASE.",
+  "See docs/SELF_HOSTING.md before maintenance. Switching clears sign-in sessions and passkeys.",
   "Requires Node.js 22+, local Docker Compose, an HTTPS hostname and an HTTPS code delivery relay.",
   "The first run prompts for the website origin, web port, organizer inbox, relay URL and token.",
   "Keep credentials out of arguments. See docs/SELF_HOSTING.md for private environment variables."
 ].join("\n");
-class SetupError extends Error {}
 
 function requireSetting(ok, message) {
   if (!ok) throw new SetupError(message);
@@ -252,7 +255,11 @@ export function checkRelayCA(dir) {
 
 export async function setup(args, env = process.env, log = console.log) {
   const command = args[0] ?? "start";
-  requireSetting(args.length <= 1 && ["start", "status", "stop", "--help"].includes(command), usage);
+  const recovery = maintenanceArgs(command, args);
+  requireSetting(
+    recovery || (args.length <= 1 && ["start", "status", "stop", "--help"].includes(command)),
+    usage
+  );
   if (command === "--help") {
     log(usage);
     return;
@@ -272,7 +279,7 @@ export async function setup(args, env = process.env, log = console.log) {
   }
   try {
     const names = readdirSync(dir);
-    if (command !== "stop") checkRelayCA(dir);
+    if (["start", "status", "upgrade", "switch"].includes(command)) checkRelayCA(dir);
     let state;
     if (names.includes(stateName)) {
       state = existing(dir);
@@ -299,6 +306,7 @@ export async function setup(args, env = process.env, log = console.log) {
         "Check site.local.json, relay-ca.pem and the local Docker socket. Keep the saved instance file."
       );
     }
+    if (recovery) return await maintenance(command, args[1], state, dir, compose, log);
     if (command === "stop") {
       compose(["stop"]);
       log("Stopped. Storage retained. Run npm run setup to resume.");
@@ -309,7 +317,7 @@ export async function setup(args, env = process.env, log = console.log) {
     if (command === "start") {
       log("Starting private storage, API and website. The first build can take several minutes.");
       try {
-        await startStack(state, dir, proxyReady, !state.initialized, compose);
+        await startStack(state, dir, proxyReady, { build: !state.initialized, compose });
       } catch {
         await diagnose(state, compose, envPlan, log);
         throw new SetupError(
@@ -335,8 +343,19 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
         : "Check the private installation directory, file permissions and local services. See docs/SELF_HOSTING.md.";
     console.error("[FIX] " + detail);
     const action = process.argv[2];
-    const retry = action === "status" || action === "stop" ? " -- " + action : "";
-    console.error("After correcting the issue, retry with npm run setup" + retry + ".");
+    if (detail === usage) {
+      console.error("Check the command and arguments with npm run setup -- --help.");
+    } else if (maintenanceArgs(action, process.argv.slice(2))) {
+      if (action === "upgrade" || action === "switch")
+        console.error(
+          "Keep traffic paused. Check npm run setup -- databases. Use npm run setup to resume the last confirmed selection."
+        );
+      const suffix = action === "restore" ? " BACKUP_ID" : action === "switch" ? " DATABASE" : "";
+      console.error("After correcting the issue, retry with npm run setup -- " + action + suffix + ".");
+    } else {
+      const retry = action === "status" || action === "stop" ? " -- " + action : "";
+      console.error("After correcting the issue, retry with npm run setup" + retry + ".");
+    }
     process.exitCode = 1;
   });
 }

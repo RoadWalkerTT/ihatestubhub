@@ -89,10 +89,53 @@ Run these commands as the same user with the same data directory.
 | `npm run setup -- status` | Checks the local web proxy, API dependencies, launch settings and organizer session. Sends no email. |
 | `npm run setup -- stop` | Stops the containers and retains their data. Schedule this outside sales and gate operations. |
 | `npm run setup` | Resumes the installation with saved settings and existing images. Retry an interrupted first build with this command. |
+| `npm run setup -- backup` | Takes a private snapshot and prints its backup ID. |
+| `npm run setup -- restore BACKUP_ID` | Loads a new database beside the selected one. The selection stays unchanged. |
+| `npm run setup -- databases` | Lists databases and marks the selected one. |
+| `npm run setup -- upgrade` | After a stop, takes a fresh backup, builds this checkout and upgrades a copy. |
+| `npm run setup -- switch DATABASE` | After a stop, starts a restored or previous database using its local images. Clears old sign-in credentials on the destination. |
 
 For unattended first setup, supply `SELF_HOST_ORIGIN`, optional `SELF_HOST_PORT`, `ORGANIZER_EMAIL`, `OTP_DELIVERY_URL` and `OTP_DELIVERY_TOKEN` through a private process environment. Keep credentials out of arguments and the checkout. To use another directory, set `SELF_HOST_DIR` to an absolute path outside the checkout on **every** invocation. Start with a fresh directory. The installer ignores subsequent environment changes to the site, port and mail settings.
 
 If the relay uses an internal certificate authority, you may place its public certificate in `relay-ca.pem` in the private directory before setup. Make the public certificate readable by the container user while keeping the parent directory private. The API loads it as an additional trust anchor for outgoing TLS connections. Keep the signing key separate.
+
+## Back up and rehearse a restore
+
+Use these commands for a guided installation on its original Docker host. For a first rehearsal without customer data, [run the disposable test](#test-the-installer-locally). For a shared installation, follow [company recovery](COMPANY_OPERATIONS.md#back-up-and-restore-a-company).
+
+1. Run `npm run setup -- databases` and record the selected database. Run `npm run setup -- backup`. The backup ID is the 24-character identifier after `[PASS] Backup`.
+2. Protect `<id>.dump` and `<id>.dump.json` in the private directory. Keep a separate encrypted copy off the server along with `instance.private.json`, any `site.local.json` and `relay-ca.pem`, and the corresponding release. Update the saved instance file after changing selections.
+3. Replace `BACKUP_ID` in `npm run setup -- restore BACKUP_ID` with the printed ID. The installer checks file permissions, project, checksum and database scope. It checks for empty session and login challenge tables and reports the published settings, ticket and admission counts.
+4. Run `npm run setup -- databases` again. The new `recovery_…` database should appear alongside the original selection. Check the counts against the snapshot time. The rehearsal ends here. No switch is necessary.
+
+Backup and restore can run while the site is online. They start the existing PostgreSQL container if needed. **Local archives are unencrypted** and contain customer records, event signing material and account data. Use only trusted archives. The checksum detects accidental damage. Redis, unsent scanner queues, host configuration and later writes are outside the snapshot. Each restore consumes additional storage. Reserve space for the dump, a full copy of the database and new images. Plan retention separately.
+
+## Upgrade the application
+
+Schedule downtime outside sales and gate operations. Keep the previous checkout and Docker images until rollback is no longer needed. This procedure upgrades the API and website using the existing PostgreSQL and Redis services. Database engine upgrades and replacement hosts require separate procedures.
+
+1. Check `npm run setup -- status` and rehearse a backup. Record the current database, public site title, issued ticket totals and admissions.
+2. Prepare the trusted target release in a separate checkout. Run `npm ci` there. Use the original installation account and the same `SELF_HOST_DIR`.
+3. Sync every scanner, resolve outstanding submissions and stop new scans. Pause traffic at the external reverse proxy. **Keep traffic paused throughout verification.** Startup makes the loopback website reachable before the final checks finish.
+4. Run these commands from the target checkout.
+
+```sh
+npm run setup -- stop
+npm run setup -- upgrade
+npm run setup -- databases
+npm run setup -- status
+```
+
+The upgrade takes another backup while writes are stopped, restores a copy and builds separately tagged local API and web images. Startup applies schema changes to the copy. The installer compares counts and summaries of published settings, ticket records and gate receipts before and after migration. It saves the new selection only after those comparisons and local readiness checks pass. Keep the original database and images available.
+
+Sign in again through restricted HTTPS access. Check the published site, ticket ownership and status, staff access and recorded admissions. Reconcile changes before reopening the proxy or resuming scans. The local checks cannot verify your public HTTPS setup or inbox.
+
+## Switch or roll back
+
+1. Keep the proxy closed and scanners synced. Run `npm run setup -- databases`. Choose the exact database name from the earlier rehearsal or the previous selection. Check the snapshot time. **Switching does not merge newer orders, transfers, staff changes or admissions.**
+2. Stop the site with `npm run setup -- stop`. Take a final `npm run setup -- backup` of the current database. Replace `DATABASE` in `npm run setup -- switch DATABASE` with the destination name.
+3. The switch clears sessions, sign-in challenges and registered passkeys in the destination. Sign in again, re-register passkeys and review restored staff roles and gate assignments. Run `npm run setup -- status` and repeat the post-upgrade checks before reopening.
+4. If activation fails, keep traffic paused. Confirm the API and website have stopped, then check `npm run setup -- databases`. Correct the reported issue and retry, or run `npm run setup` to start the last confirmed selection. A failed attempt can leave an unused database or images. Keep the backups and original volume until recovery is verified.
 
 ## Troubleshooting
 
@@ -111,4 +154,4 @@ If the relay uses an internal certificate authority, you may place its public ce
 
 ## Test the installer locally
 
-After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses a disposable project and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. It does not test public DNS, a public TLS certificate or actual inbox delivery.
+After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses a disposable project and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. The same run publishes a website, issues two tickets and records one signed admission. It rejects damaged and wrong-project backups, simulates an older schema with a missing index, checks the upgrade, exercises failed activation and rolls back. It uses the current checkout and disposable services. Public DNS, a public TLS certificate, real inbox delivery and upgrades between released versions need separate verification.
