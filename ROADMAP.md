@@ -20,8 +20,10 @@ The completed checks below use local simulations. See the [customer and payment 
 - [x] Complete customer email enrollment, sign-in, sign-out and session recovery without an on-screen code. Require explicit organizer opt-in for email-only entry and preserve stricter event presets.
 - [x] For primary lottery wins, send buyers to Stripe Checkout and verify the provider session and payment before issuing tickets. Reuse open attempts and issue once across concurrent returns and webhooks.
 - [x] Exercise failed, incomplete, duplicate and delayed payments, mismatched amounts, wrong owners, independent companies and invalid callbacks. Block simulated charges on private production sites.
-- [ ] **Next** · Handle Stripe resale reservations, expiration, payment consent and Auto-Buy. Keep Stripe exchange disabled until the system can release holds safely and reconcile buyer charges with seller refunds.
-- [ ] Add operator recovery for stuck payments and failed fulfillment. Track unresolved attempts and verify recovery after provider or database outages. Verify Adyen and TapPay customer payment flows before enabling them for sales.
+- [x] Add [Stripe resale and Auto-Buy](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) with a one-seat limit, explicit price consent, cancellation before matching and provider-confirmed release of expired reservations.
+- [x] Save seller refund obligations with ticket reissue. Reconcile pending refunds by provider ID, recover a lost response through a signed event and flag uncertain results for review. Test concurrent callbacks, delayed charges, failed refunds and duplicate disputes.
+- [ ] **Next** · Give authorized operators a per-company view of unresolved payments, failed fulfillment and refunds needing review. Add audited rechecks, simulate outages and verify recovery across process restarts without issuing a second charge.
+- [ ] Verify Adyen and TapPay customer payment flows before enabling them for sales.
 - [ ] Rehearse cancellations, refunds, disputes, webhook recovery and off-session purchases with each enabled payment provider. Verify email delivery and required identity checks with the organizer's chosen providers.
 - [ ] Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
 

@@ -199,6 +199,30 @@ export const waitlistEntries = pgTable("waitlist_entries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+export const exchangePayments = pgTable(
+  "exchange_payments",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<"SETUP" | "MANUAL" | "AUTO">().notNull(),
+    waitlistId: text("waitlist_id")
+      .notNull()
+      .references(() => waitlistEntries.id, { onDelete: "cascade" }),
+    listingId: text("listing_id").references(() => exchangeListings.id, { onDelete: "cascade" }),
+    identityId: text("identity_id")
+      .notNull()
+      .references(() => identities.id, { onDelete: "cascade" }),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    sessionId: text("session_id").unique(),
+    paymentIntentId: text("payment_intent_id").unique(),
+    setupIntentId: text("setup_intent_id"),
+    checkAfter: timestamp("check_after", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [uniqueIndex("exchange_payments_waitlist_id_kind_key").on(t.waitlistId, t.kind)]
+);
+
 export const ticketTransfers = pgTable("ticket_transfers", {
   id: text("id").primaryKey(),
   ticketId: text("ticket_id")
@@ -259,6 +283,7 @@ export const pendingSettlements = pgTable("pending_settlements", {
   settlementRoute: text("settlement_route").notNull(),
   amountCents: integer("amount_cents").notNull(),
   currency: text("currency").notNull().default("USD"),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
   releaseAt: timestamp("release_at", { withTimezone: true }).notNull(),
   status: text("status").notNull().default("HELD"), // HELD | RELEASED | FROZEN_DISPUTE
   settlementRefId: text("settlement_ref_id"),

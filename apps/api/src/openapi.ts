@@ -161,7 +161,7 @@ export const OPENAPI_SPEC = {
         summary: "Recheck the signed-in customer's payment and issue confirmed tickets once",
         parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
         security: [{ bearerAuth: [] }],
-        responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED or PAID" } }
+        responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED, CANCELLED, READY for setup or PAID for issuance" } }
       }
     },
     "/api/exchange/listings": {
@@ -178,14 +178,49 @@ export const OPENAPI_SPEC = {
     },
     "/api/events/{eventId}/waitlist": {
       post: {
-        summary: "Join or upgrade the FIFO waitlist for one seat (requestedQuantity must be 1)",
-        security: [{ bearerAuth: [] }]
+        summary: "Join the single-seat waitlist. Stripe Auto-Buy requires an explicit total in minor units.",
+        parameters: [{ in: "path", name: "eventId", required: true, schema: { type: "string" } }],
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["tierId"],
+                properties: {
+                  tierId: { type: "string" },
+                  requestedQuantity: { type: "integer", const: 1 },
+                  autoBuy: { type: "boolean", default: false },
+                  autoBuyMaxCents: { type: "integer", minimum: 1 }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          "201": { description: "Waitlist entry and any offer" },
+          "202": { description: "Hosted payment setup with checkoutId, status and optional checkoutUrl" }
+        }
+      }
+    },
+    "/api/waitlist/{entryId}/cancel": {
+      post: {
+        summary: "Cancel a waiting Stripe entry and revoke Auto-Buy before a match",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ in: "path", name: "entryId", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "Waitlist entry cancelled" } }
       }
     },
     "/api/waitlist/{entryId}/claim": {
       post: {
-        summary: "Complete manual checkout for a 15-minute locked FIFO waitlist offer",
-        security: [{ bearerAuth: [] }]
+        summary: "Start or resume manual checkout for a reserved offer",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ in: "path", name: "entryId", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": { description: "Completed exchange" },
+          "202": { description: "Hosted exchange payment with checkoutId, status and optional checkoutUrl" }
+        }
       }
     },
     "/api/transfers": {
@@ -223,18 +258,18 @@ export const OPENAPI_SPEC = {
     },
     "/api/admin/jobs/expire-offers": {
       post: {
-        summary: "Recycle stale 15-minute manual waitlist holds (ORGANIZER_ADMIN)",
+        summary: "Reconcile exchange payments and recycle confirmed expired offers (ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/admin/jobs/release-settlements": {
       post: {
-        summary: "Release undisputed post-event deferred seller settlements (ORGANIZER_ADMIN)",
+        summary: "Release due undisputed seller settlements and reconcile pending refunds (ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }]
       }
     },
     "/webhooks/stripe": {
-      post: { summary: "Verify Stripe Checkout updates and freeze disputed transactions" }
+      post: { summary: "Verify Stripe checkout, refund and dispute updates" }
     },
     "/api/privacy/gdpr-erase": {
       post: {

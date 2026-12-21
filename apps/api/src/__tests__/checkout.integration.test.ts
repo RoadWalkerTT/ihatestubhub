@@ -295,9 +295,11 @@ describe("Hosted primary checkout", () => {
     const issued = await db.select().from(tickets);
     expect(issued).toMatchObject([{ status: "ACTIVE" }, { status: "ACTIVE" }]);
     const ticket = issued[0]!;
-    await expect(services.exchange.listTicketInPool({
-      ticketId: ticket.id, sellerIdentityId: identity.id
-    })).rejects.toThrow(/unavailable/);
+    const listed = await services.exchange.listTicketInPool({
+      ticketId: ticket.id,
+      sellerIdentityId: identity.id
+    });
+    await services.exchange.withdrawListing({ listingId: listed.listing.id, sellerIdentityId: identity.id });
     const now = new Date(Date.now() + 86400000);
     const pass = await services.gate.issueLiveFairPass({
       ticketId: ticket.id, ownerIdentityId: identity.id, now

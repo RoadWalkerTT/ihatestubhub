@@ -74,7 +74,17 @@ export function createApp(deps: AppDependencies) {
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
     deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
   );
-  const webhooks = new WebhookService(deps.db, deps.webhookSecret, checkout?.webhook.bind(checkout));
+  const webhooks = new WebhookService(
+    deps.db,
+    deps.webhookSecret,
+    checkout &&
+      (async (sessionId, reference, failed) => {
+        if (!(await exchange.checkout?.webhook(sessionId, reference, failed))) {
+          await checkout.webhook(sessionId, reference, failed);
+        }
+      }),
+    checkout && exchange.reconcileRefund.bind(exchange)
+  );
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
   const app = new Hono();
@@ -432,7 +442,8 @@ export function createApp(deps: AppDependencies) {
   app.post("/api/checkout/:id/status", async (c) => {
     const actor = await requireAuth(c);
     if (!checkout) throw new HttpError(404, "Hosted checkout unavailable.");
-    return c.json(await checkout.status(c.req.param("id"), actor.id));
+    const id = c.req.param("id");
+    return c.json(await exchange.checkout?.status(id, actor.id) ?? await checkout.status(id, actor.id));
   });
 
   app.get("/api/wallet", async (c) => {
@@ -451,6 +462,16 @@ export function createApp(deps: AppDependencies) {
   // --- Face-Value Exchange Pool & Anonymous Waitlist ---
   app.get("/api/events/:eventId/exchange", async (c) => {
     const state = await exchange.listPoolState(c.req.param("eventId"));
+    if (privateVenue) {
+      return c.json({
+        listings: state.listings.map(({ tierId, listedPriceCents, status }) => ({
+          tierId,
+          listedPriceCents,
+          status
+        })),
+        waitlist: state.waitlist.map(({ tierId, status }) => ({ tierId, status }))
+      });
+    }
     return c.json(state);
   });
 
@@ -486,10 +507,22 @@ export function createApp(deps: AppDependencies) {
       .object({
         tierId: z.string(),
         requestedQuantity: z.literal(1).default(1),
-        autoBuy: z.boolean().default(true)
+        autoBuy: z.boolean().default(false),
+        autoBuyMaxCents: z.number().int().positive().optional()
       })
       .parse(await c.req.json());
 
+    if (exchange.checkout) {
+      if (body.autoBuy !== (body.autoBuyMaxCents !== undefined))
+        throw new HttpError(400, "Confirm the Auto-Buy maximum.");
+      const result = await exchange.checkout.join(
+        c.req.param("eventId"),
+        body.tierId,
+        actor.id,
+        body.autoBuyMaxCents
+      );
+      return c.json(result, "checkoutId" in result ? 202 : 201);
+    }
     const result = await exchange.joinWaitlist({
       eventId: c.req.param("eventId"),
       tierId: body.tierId,
@@ -500,8 +533,17 @@ export function createApp(deps: AppDependencies) {
     return c.json(result, 201);
   });
 
+  app.post("/api/waitlist/:entryId/cancel", async (c) => {
+    const actor = await requireAuth(c);
+    if (!exchange.checkout) throw new HttpError(404, "No hosted waitlist.");
+    await exchange.checkout.cancel(c.req.param("entryId"), actor.id);
+    return c.json({ cancelled: true });
+  });
+
   app.post("/api/waitlist/:entryId/claim", async (c) => {
     const actor = await requireAuth(c);
+    if (exchange.checkout)
+      return c.json(await exchange.checkout.startManual(c.req.param("entryId"), actor.id), 202);
     const outcome = await exchange.claimManualWaitlistOffer({
       waitlistEntryId: c.req.param("entryId"),
       buyerIdentityId: actor.id

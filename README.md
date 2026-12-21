@@ -11,7 +11,7 @@ Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
 ## Small-team hosting
 
-Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of any future managed service. The current preview adds customer email sign-in and hosted Stripe Checkout for primary lottery wins. Stripe resale and Auto-Buy are disabled. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
+Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of any future managed service. The current preview adds customer email sign-in, hosted Stripe Checkout for lottery wins and resale offers, and optional single-ticket Auto-Buy. [Stripe exchange and refund recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) have local simulation coverage. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
 
 ## Why This Project Exists
 

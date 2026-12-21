@@ -52,7 +52,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface CheckoutStatus {
   checkoutId: string;
-  status: "PENDING" | "PAID" | "EXPIRED" | "FAILED";
+  status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "READY" | "CANCELLED";
+  kind?: "SETUP" | "AUTO" | "MANUAL";
   checkoutUrl?: string;
 }
 
@@ -164,6 +165,24 @@ export interface TransferRecord {
 }
 
 export interface Wallet {
+  exchange?: {
+    id: string;
+    kind: "SETUP" | "MANUAL" | "AUTO";
+    status: string;
+    eventId: string;
+    tierId: string;
+    waitlistId: string;
+    amount: number;
+    currency: string;
+  }[];
+  refunds?: {
+    id: string;
+    eventId: string;
+    amount: number;
+    currency: string;
+    status: string;
+    route: string;
+  }[];
   tickets: TicketRecord[];
   listings: ExchangeListingRecord[];
   transfers: TransferRecord[];
@@ -303,17 +322,19 @@ export const api = {
     }),
   joinWaitlist: (
     eventId: string,
-    payload: { tierId: string; requestedQuantity: number; autoBuy: boolean }
+    payload: { tierId: string; requestedQuantity: number; autoBuy: boolean; autoBuyMaxCents?: number }
   ) =>
-    request<{ waitlistEntry: WaitlistEntryRecord; matchOutcome: Record<string, unknown> }>(
+    request<CheckoutStatus | { waitlistEntry: WaitlistEntryRecord; matchOutcome: Record<string, unknown> }>(
       `/api/events/${eventId}/waitlist`,
       {
         method: "POST",
         body: JSON.stringify(payload)
       }
     ),
+  cancelWaitlist: (entryId: string) =>
+    request<{ cancelled: boolean }>(`/api/waitlist/${entryId}/cancel`, { method: "POST" }),
   claimWaitlistOffer: (entryId: string) =>
-    request<{ outcome: Record<string, unknown> }>(`/api/waitlist/${entryId}/claim`, {
+    request<CheckoutStatus | { outcome: Record<string, unknown> }>(`/api/waitlist/${entryId}/claim`, {
       method: "POST",
       body: JSON.stringify({})
     }),

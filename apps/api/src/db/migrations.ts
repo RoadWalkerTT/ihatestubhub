@@ -149,6 +149,25 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS exchange_payments (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('SETUP','MANUAL','AUTO')),
+  waitlist_id TEXT NOT NULL REFERENCES waitlist_entries(id) ON DELETE CASCADE,
+  listing_id TEXT REFERENCES exchange_listings(id) ON DELETE CASCADE,
+  identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  currency TEXT NOT NULL,
+  session_id TEXT UNIQUE,
+  payment_intent_id TEXT UNIQUE,
+  setup_intent_id TEXT,
+  check_after TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PAID','READY','EXPIRED','CANCELLED','FAILED')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (waitlist_id,kind),
+  CHECK ((kind = 'SETUP') = (listing_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS exchange_payment_pending ON exchange_payments(status,check_after);
+
 CREATE TABLE IF NOT EXISTS ticket_transfers (
   id TEXT PRIMARY KEY,
   ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -198,6 +217,7 @@ CREATE TABLE IF NOT EXISTS pending_settlements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE pending_settlements ADD COLUMN IF NOT EXISTS attempted_at TIMESTAMPTZ;
 ALTER TABLE identities ADD COLUMN IF NOT EXISTS access_revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS access_revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE auth_challenges ADD COLUMN IF NOT EXISTS access_revision INTEGER NOT NULL DEFAULT 0;

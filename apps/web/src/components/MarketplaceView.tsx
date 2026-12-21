@@ -22,12 +22,13 @@ interface MarketplaceViewProps {
   t: UiStrings;
   events: EventRecord[];
   selectedSlug: string | null;
-  exchangeWarning?: string;
+  autoConsent: string;
+  exchangeWarning: string;
   loading: boolean;
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
   onSelectEventForFlow: (slug: string | null) => void;
-  onJoinWaitlist: (eventId: string, tierId: string, quantity: number, autoBuy: boolean) => Promise<boolean>;
+  onJoinWaitlist: (eventId: string, tierId: string, quantity: number, autoBuy: boolean, total:number) => Promise<boolean>;
   onEnterLottery: (eventId: string, tierId: string, quantity: number) => Promise<boolean>;
   onGoToTickets: () => void;
   onGoHome: () => void;
@@ -57,6 +58,7 @@ export function MarketplaceView({
   events,
   selectedSlug,
   exchangeWarning,
+  autoConsent,
   loading,
   sessionIdentity,
   busy,
@@ -74,7 +76,7 @@ export function MarketplaceView({
   const [step, setStep] = useState<2 | 3 | 4>(2);
   const [chosenTierId, setChosenTierId] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
-  const [autoBuy, setAutoBuy] = useState<boolean>(true);
+  const [consent, setConsent] = useState("");
   const [auditVerifiedEventId, setAuditVerifiedEventId] = useState<string | null>(null);
 
   const selectedEvent = useMemo(
@@ -101,6 +103,7 @@ export function MarketplaceView({
   }, [events, searchQuery, regionFilter]);
 
   function openEventSelection(ev: EventRecord) {
+    setConsent("");
     setChosenTierId(ev.tiers[0]?.id ?? "");
     setQuantity(1);
     setStep(2);
@@ -120,7 +123,7 @@ export function MarketplaceView({
     const count = Math.min(quantity, maxLimit);
     const remainingSeats = Math.max(0, activeTier.totalCapacity - activeTier.allocatedCount);
     const primaryTotal = activeTier.faceValueCents * count;
-    const breakdown = isDrawn ? calculateResaleBreakdown(
+    const breakdown = isDrawn && primaryTotal > 0 ? calculateResaleBreakdown(
       primaryTotal,
       selectedEvent.policyConfig.feeAbsorptionPolicy,
       undefined,
@@ -128,10 +131,12 @@ export function MarketplaceView({
       selectedEvent.currency
     ) : null;
     const buyerTotal = breakdown?.buyerPaysCents ?? primaryTotal;
+    const offerKey = JSON.stringify([selectedEvent.id, activeTier.id, buyerTotal, selectedEvent.currency]);
+    const autoBuy = consent === offerKey;
 
     async function handleConfirmOrder() {
       const ok = isDrawn
-        ? await onJoinWaitlist(selectedEvent!.id, activeTier.id, 1, autoBuy)
+        ? await onJoinWaitlist(selectedEvent!.id, activeTier.id, 1, autoBuy, buyerTotal)
         : await onEnterLottery(selectedEvent!.id, activeTier.id, count);
       if (ok) setStep(4);
     }
@@ -248,7 +253,7 @@ export function MarketplaceView({
                     <select
                       className="field-select"
                       value={activeTier.id}
-                      onChange={(e) => setChosenTierId(e.target.value)}
+                      onChange={(e) => {setConsent("");setChosenTierId(e.target.value);}}
                     >
                       {selectedEvent.tiers.map((tier) => (
                         <option key={tier.id} value={tier.id}>
@@ -407,8 +412,8 @@ export function MarketplaceView({
                     )}
                   </div>
 
-                  {isDrawn && exchangeWarning && <p role="status">{exchangeWarning}</p>}
-                  {isDrawn && !exchangeWarning && (
+                  {isDrawn && !breakdown && <p role="status">{exchangeWarning}</p>}
+                  {isDrawn && breakdown && (
                     <label
                       style={{
                         display: "flex",
@@ -422,9 +427,9 @@ export function MarketplaceView({
                         type="checkbox"
                         className="ticket-checkbox"
                         checked={autoBuy}
-                        onChange={(e) => setAutoBuy(e.target.checked)}
+                        onChange={(e) => setConsent(e.target.checked ? offerKey : "")}
                       />
-                      <span>{t.autoBuyCheckboxLabel}</span>
+                      <span>{autoConsent.replace("{total}", formatCents(buyerTotal,selectedEvent.currency,t.intlLocale))}</span>
                     </label>
                   )}
 
@@ -439,7 +444,7 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn green"
-                      disabled={busy || !sessionIdentity || (isDrawn && Boolean(exchangeWarning))}
+                      disabled={busy || !sessionIdentity || (isDrawn && !breakdown)}
                       onClick={() => void handleConfirmOrder()}
                     >
                       {t.confirmOrderBtn}

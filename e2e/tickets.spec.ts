@@ -113,6 +113,80 @@ test("manual checkout shows a live deadline and turns a matched hold into a tick
   await expect(page.locator(".ticket-select-row").filter({ hasText: "Brooklyn" })).toHaveCount(1);
 });
 
+test("Auto-Buy requires opt-in and a matching cap and can be cancelled from Tickets", async ({
+  page,
+  request
+}) => {
+  const event = await draw(request, "Brooklyn");
+  await page.route("**/api-proxy/health", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), paymentProvider: "stripe" } });
+  });
+  let active = false;
+  await page.route("**/api-proxy/api/wallet", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        exchange: active
+          ? [
+              {
+                id: "setup",
+                kind: "SETUP",
+                status: "READY",
+                eventId: event.id,
+                tierId: event.tiers[0]!.id,
+                waitlistId: "entry",
+                amount: 6000,
+                currency: "USD"
+              }
+            ]
+          : []
+      }
+    });
+  });
+  await page.route("**/api-proxy/api/events/*/waitlist", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      autoBuy: true,
+      autoBuyMaxCents: 6000,
+      requestedQuantity: 1
+    });
+    active = true;
+    await route.fulfill({
+      status: 202,
+      json: {
+        checkoutId: "setup",
+        kind: "SETUP",
+        status: "PENDING",
+        checkoutUrl: "https://checkout.example.invalid/consent"
+      }
+    });
+  });
+  await page.route("https://checkout.example.invalid/consent", (route) =>
+    route.fulfill({ body: "Test checkout" })
+  );
+  await page.route("**/api-proxy/api/waitlist/entry/cancel", (route) => {
+    active = false;
+    return route.fulfill({ json: { cancelled: true } });
+  });
+  await home(page);
+  await navigate(page, "Marketplace");
+  await page.getByRole("button", { name: /Brooklyn Fair/ }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const optIn = page.getByRole("checkbox", { name: /up to .*60.00/ });
+  await expect(optIn).not.toBeChecked();
+  await optIn.check();
+  await page.getByRole("button", { name: "Confirm Fair-Value Entry" }).click();
+  await expect(page).toHaveURL("https://checkout.example.invalid/consent");
+  await home(page);
+  await navigate(page, "Tickets");
+  await expect(page.getByText("Auto-Buy authorized")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel Auto-Buy" }).click();
+  await expect(page.getByText("Auto-Buy and waitlist entry cancelled")).toBeVisible();
+  await expect(page.getByText("Auto-Buy authorized")).toHaveCount(0);
+});
+
 test("price preview and sequential sale review match the submitted amounts", async ({ page }, info) => {
   await home(page);
   await manage(page);

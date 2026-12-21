@@ -24,7 +24,8 @@ import {
 import type { DistributedLock } from "../adapters/cache.js";
 import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { meetsVerificationLevel } from "../adapters/identity.js";
-import type { PaymentAdapter } from "../adapters/payment.js";
+import { ExchangeCheckout } from "./exchange-checkout.service.js";
+import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
@@ -32,7 +33,7 @@ function uid(prefix: string): string {
 
 export interface ExchangeMatchOutcome {
   matched: boolean;
-  mode?: "AUTO_BUY_SETTLED" | "MANUAL_OFFER_LOCKED";
+  mode?: "AUTO_BUY_SETTLED" | "MANUAL_OFFER_LOCKED" | "PAYMENT_PENDING";
   listingId?: string;
   waitlistEntryId?: string;
   revokedTicketId?: string;
@@ -44,12 +45,15 @@ export interface ExchangeMatchOutcome {
 }
 
 export class ExchangeService {
+  readonly checkout?: ExchangeCheckout;
   constructor(
     private readonly db: AppDb,
     private readonly paymentAdapter: PaymentAdapter,
     private readonly externalIssuerAdapter?: ExternalIssuerAdapter,
     private readonly distributedLock?: DistributedLock
-  ) {}
+  ) {
+    if (paymentAdapter.hostedCheckout) this.checkout = new ExchangeCheckout(db,paymentAdapter.hostedCheckout,this);
+  }
 
   /**
    * Lists a verified ticket into the official Face-Value Exchange Pool.
@@ -62,9 +66,6 @@ export class ExchangeService {
     requestedPriceCents?: number;
     now?: Date;
   }) {
-    if (this.paymentAdapter.hostedCheckout) {
-      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
-    }
     const now = input.now ?? new Date();
     const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
     if (!tkt) throw new Error("Ticket not found.");
@@ -83,18 +84,40 @@ export class ExchangeService {
     const listedPriceCents = input.requestedPriceCents ?? tkt.faceValueCents;
     assertResalePriceAllowed(tkt.faceValueCents, listedPriceCents, ev.policyConfig);
 
+    if (this.checkout) {
+      const [source] = await this.db.select().from(orders).where(eq(orders.id, tkt.orderId));
+      if (
+        !source ||
+        source.paymentProvider !== "stripe" ||
+        !source.paymentIntentId.startsWith("pi_") ||
+        source.status !== "PAID" ||
+        source.identityId !== input.sellerIdentityId ||
+        ev.externalIssuerWebhookUrl ||
+        listedPriceCents > Math.min(source.totalChargedCents, tkt.faceValueCents)
+      ) {
+        throw new Error("Stripe resale requires an eligible original purchase by this seller.");
+      }
+    }
     const listingId = uid("exl");
 
     await this.db.transaction(async (tx) => {
       // Increment credentialVersion immediately so previously issued FairPass tokens become invalid in CRL
-      await tx
+      const [listed] = await tx
         .update(tickets)
         .set({
           status: "LISTED_IN_POOL",
           credentialVersion: tkt.credentialVersion + 1,
           updatedAt: now
         })
-        .where(eq(tickets.id, tkt.id));
+        .where(
+          and(
+            eq(tickets.id, tkt.id),
+            eq(tickets.status, "ACTIVE"),
+            eq(tickets.credentialVersion, tkt.credentialVersion)
+          )
+        )
+        .returning();
+      if (!listed) throw new Error("Ticket already reserved.");
 
       await tx.insert(exchangeListings).values({
         id: listingId,
@@ -149,10 +172,11 @@ export class ExchangeService {
     assertValidTicketTransition(tkt.status as TicketStatus, "ACTIVE");
 
     await this.db.transaction(async (tx) => {
-      await tx
+      const [withdrawn] = await tx
         .update(exchangeListings)
         .set({ status: "WITHDRAWN" })
-        .where(eq(exchangeListings.id, listing.id));
+        .where(and(eq(exchangeListings.id, listing.id),eq(exchangeListings.status,"OPEN"))).returning();
+      if(!withdrawn) throw new Error("Listing is already reserved.");
 
       await tx
         .update(tickets)
@@ -190,7 +214,7 @@ export class ExchangeService {
     now?: Date;
   }) {
     if (this.paymentAdapter.hostedCheckout) {
-      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
+      throw new Error("Use the hosted exchange workflow for Stripe.");
     }
     const now = input.now ?? new Date();
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
@@ -320,7 +344,7 @@ export class ExchangeService {
     now = new Date()
   ): Promise<ExchangeMatchOutcome> {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!ev) return { matched: false };
+    if (!ev || (this.checkout && !isExchangeWindowOpen(ev.startsAt,ev.policyConfig,now))) return { matched: false };
 
     // Phase A: Acquire atomic match reservation
     const reservation = await this.db.transaction(async (tx) => {
@@ -360,11 +384,15 @@ export class ExchangeService {
       if (!buyerEntry) return null;
 
       const lockExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+      const attempt =
+        this.checkout && buyerEntry.autoBuySetupIntentId
+          ? await this.checkout.reserveAuto(tx, ev, listing, buyerEntry, now)
+          : null;
 
       await tx
         .update(exchangeListings)
         .set({
-          status: "LOCKED",
+          status: attempt ? "CHECKOUT" : "LOCKED",
           lockedByWaitlistId: buyerEntry.id,
           lockExpiresAt
         })
@@ -380,12 +408,23 @@ export class ExchangeService {
         .set({ status: "OFFERED" })
         .where(eq(waitlistEntries.id, buyerEntry.id));
 
-      return { listing, buyerEntry };
+      return { listing, buyerEntry, attempt };
     });
 
     if (!reservation) return { matched: false };
 
     const { listing, buyerEntry } = reservation;
+
+    if (this.checkout && reservation.attempt) {
+      // A transport failure leaves the seat reserved for the recovery worker.
+      const result = await this.checkout.reconcile(reservation.attempt, now).catch(() => null);
+      return {
+        matched: true,
+        mode: result?.status === "PAID" ? "AUTO_BUY_SETTLED" : "PAYMENT_PENDING",
+        listingId: listing.id,
+        waitlistEntryId: buyerEntry.id
+      };
+    }
 
     // If buyer did NOT enable Auto-Buy SetupIntent, hold reservation for 15-min manual claim
     if (!buyerEntry.autoBuySetupIntentId) {
@@ -412,7 +451,7 @@ export class ExchangeService {
     now?: Date;
   }): Promise<ExchangeMatchOutcome> {
     if (this.paymentAdapter.hostedCheckout) {
-      throw new Error("Stripe exchange checkout is unavailable. No reservation or charge was made.");
+      throw new Error("Use the hosted exchange workflow for Stripe.");
     }
     const now = input.now ?? new Date();
     const [buyerEntry] = await this.db
@@ -477,8 +516,6 @@ export class ExchangeService {
       ev.currency
     );
 
-    const buyerOrderId = uid("ord");
-
     // Phase B: Charge buyer outside DB transaction
     let buyerCharge;
     try {
@@ -519,17 +556,38 @@ export class ExchangeService {
       return this.tryMatchPool(ev.id, listing.tierId, now);
     }
 
-    // Fetch seller ticket & original order to route settlement
-    const [sellerTicket] = await this.db
-      .select()
-      .from(tickets)
-      .where(eq(tickets.id, listing.ticketId));
-    if (!sellerTicket) throw new Error("Seller ticket disappeared during settlement.");
+    return this.recordSale(this.db,{ev,listing,buyerEntry,now,buyerCharge});
+  }
 
-    const [originalOrder] = await this.db
-      .select()
-      .from(orders)
-      .where(eq(orders.id, sellerTicket.orderId));
+  async recordSale(
+    db: AppDb,
+    input: {
+      ev: typeof events.$inferSelect;
+      listing: typeof exchangeListings.$inferSelect;
+      buyerEntry: typeof waitlistEntries.$inferSelect;
+      now: Date;
+      buyerCharge: ChargeResult;
+    }
+  ): Promise<ExchangeMatchOutcome> {
+    const { ev, listing, buyerEntry, now, buyerCharge } = input;
+    const buyerOrderId = uid("ord");
+    const breakdown = calculateResaleBreakdown(
+      listing.listedPriceCents,
+      ev.policyConfig.feeAbsorptionPolicy,
+      undefined,
+      undefined,
+      ev.currency
+    );
+    // Fetch seller ticket & original order to route settlement
+    const [sellerTicket] = await db.select().from(tickets).where(eq(tickets.id, listing.ticketId));
+    if (
+      !sellerTicket ||
+      sellerTicket.status !== "MATCHING_LOCKED" ||
+      sellerTicket.ownerIdentityId !== listing.sellerIdentityId
+    )
+      throw new Error("Seller ticket changed during settlement.");
+
+    const [originalOrder] = await db.select().from(orders).where(eq(orders.id, sellerTicket.orderId));
     if (!originalOrder) throw new Error("Original order missing for seller ticket.");
 
     const settlementRoute = selectSettlementRoute(
@@ -538,9 +596,13 @@ export class ExchangeService {
       ev.policyConfig.nativeRefundWindowDays
     );
 
-    const deferSettlement = ev.policyConfig.delaySellerRefundUntilEventComplete;
+    // Commit the refund obligation with the ticket swap. Stripe is contacted
+    // only after commit, even for sellers eligible for immediate release.
+    const deferSettlement = Boolean(this.checkout) || ev.policyConfig.delaySellerRefundUntilEventComplete;
     const pendingSettlementId = deferSettlement ? uid("pset") : null;
-    const deferredReleaseAt = new Date(ev.startsAt.getTime() + 24 * 60 * 60 * 1000);
+    const deferredReleaseAt = ev.policyConfig.delaySellerRefundUntilEventComplete
+      ? new Date(ev.startsAt.getTime() + 24 * 60 * 60 * 1000)
+      : now;
 
     // Phase D-prep: Execute seller settlement immediately OR defer until event+24h for chargeback defense
     let settlementRefId: string;
@@ -566,7 +628,7 @@ export class ExchangeService {
     const newTicketId = uid("tkt");
 
     // Phase C: Atomic Ledger Swap (Revoke Seller Ticket + Mint Buyer Ticket + Update Order/Credit/Audit)
-    await this.db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       await tx.insert(orders).values({
         id: buyerOrderId,
         eventId: ev.id,
@@ -674,7 +736,7 @@ export class ExchangeService {
       ]);
     });
 
-    if (this.externalIssuerAdapter && ev.externalIssuerWebhookUrl) {
+    if (!this.checkout && this.externalIssuerAdapter && ev.externalIssuerWebhookUrl) {
       await this.externalIssuerAdapter.notifyTicketRevoked({
         webhookUrl: ev.externalIssuerWebhookUrl,
         eventId: ev.id,
@@ -889,6 +951,7 @@ export class ExchangeService {
    * and immediately re-runs FIFO matching so the next fan in line gets the ticket.
    */
   async expireStaleOffers(now = new Date()) {
+    await this.checkout?.recover(now);
     const expiredListings = await this.db
       .select()
       .from(exchangeListings)
@@ -947,12 +1010,23 @@ export class ExchangeService {
    */
   async processDueSettlements(now = new Date()) {
     const due = await this.db
-      .select({ id: pendingSettlements.id })
+      .select({ id: pendingSettlements.id, route: pendingSettlements.settlementRoute })
       .from(pendingSettlements)
-      .where(and(eq(pendingSettlements.status, "HELD"), lte(pendingSettlements.releaseAt, now)));
+      .innerJoin(orders, eq(orders.id, pendingSettlements.buyerOrderId))
+      .where(
+        and(
+          eq(orders.paymentProvider, this.paymentAdapter.providerName),
+          eq(pendingSettlements.status, "HELD"),
+          lte(pendingSettlements.releaseAt, now)
+        )
+      );
 
     let releasedCount = 0;
     for (const candidate of due) {
+      if (this.checkout && candidate.route === "NATIVE_REFUND") {
+        if (await this.refundSeller(candidate.id, now)) releasedCount++;
+        continue;
+      }
       // Old and new revisions may both run maintenance during a rolling deployment.
       const released = await this.db.transaction(async (tx) => {
         const [item] = await tx.select().from(pendingSettlements)
@@ -1022,6 +1096,114 @@ export class ExchangeService {
     return { releasedCount };
   }
 
+  private async refundSeller(id: string, now: Date) {
+    // A short lease survives worker restarts. No DB lock is held over the network.
+    const [item] = await this.db
+      .update(pendingSettlements)
+      .set({
+        attemptedAt: sql`coalesce(${pendingSettlements.attemptedAt}, ${now.toISOString()}::timestamptz)`,
+        releaseAt: new Date(now.getTime() + 60000)
+      })
+      .where(
+        and(
+          eq(pendingSettlements.id, id),
+          eq(pendingSettlements.status, "HELD"),
+          lte(pendingSettlements.releaseAt, now)
+        )
+      )
+      .returning();
+    if (!item) return false;
+    let refundId = item.settlementRefId;
+    let status = "REFUND_REVIEW";
+    if (item.amountCents === 0) {
+      refundId = "zero-" + item.id;
+      status = "RELEASED";
+    } else if (refundId || now.getTime() - item.attemptedAt!.getTime() < 23 * 3600000) {
+      // Never blindly retry a lost create outside Stripe's idempotency window.
+      try {
+        const result = await this.paymentAdapter.refundOriginalCharge({
+          originalPaymentIntentId: item.originalPaymentIntentId,
+          amountCents: item.amountCents,
+          currency: item.currency,
+          idempotencyKey: "exchange-refund:" + item.id,
+          existingRefundId: refundId ?? undefined
+        });
+        refundId = result.refundId;
+        status =
+          result.status === "SUCCEEDED" ? "RELEASED" : result.status === "FAILED" ? "REFUND_REVIEW" : "HELD";
+      } catch {
+        console.warn("Seller refund pending confirmation", id);
+        return false;
+      }
+    }
+    return this.saveRefund(item, refundId, status);
+  }
+
+  async reconcileRefund(id: string, refundId: string) {
+    const [item] = await this.db.select().from(pendingSettlements).where(eq(pendingSettlements.id, id));
+    if (
+      !item?.attemptedAt ||
+      !this.checkout ||
+      item.settlementRoute !== "NATIVE_REFUND" ||
+      item.status === "FROZEN_DISPUTE" ||
+      (item.settlementRefId && item.settlementRefId !== refundId)
+    )
+      return;
+    // A signed event can recover a lost create response, but never initiates
+    // a new refund. The adapter verifies the refund against the original order.
+    const result = await this.paymentAdapter
+      .refundOriginalCharge({
+        originalPaymentIntentId: item.originalPaymentIntentId,
+        amountCents: item.amountCents,
+        currency: item.currency,
+        idempotencyKey: "exchange-refund:" + item.id,
+        existingRefundId: refundId
+      })
+      .catch(() => {
+        throw new Error("Refund verification unavailable.");
+      });
+    const status =
+      result.status === "SUCCEEDED" ? "RELEASED" : result.status === "FAILED" ? "REFUND_REVIEW" : "HELD";
+    if (item.status === status && item.settlementRefId === refundId) return;
+    if (item.status === "RELEASED" && status !== "REFUND_REVIEW") return;
+    await this.saveRefund(item, refundId, status);
+  }
+
+  private async saveRefund(
+    item: typeof pendingSettlements.$inferSelect,
+    refundId: string | null,
+    status: string
+  ) {
+    const id = item.id;
+    return this.db.transaction(async (tx) => {
+      const [saved] = await tx
+        .update(pendingSettlements)
+        .set({ status, settlementRefId: refundId })
+        .where(
+          and(
+            eq(pendingSettlements.id, id),
+            eq(pendingSettlements.status, item.status),
+            eq(pendingSettlements.releaseAt, item.releaseAt)
+          )
+        )
+        .returning();
+      if (!saved || status === "HELD") return false;
+      if (status === "RELEASED")
+        await tx
+          .update(exchangeListings)
+          .set({ settlementRefId: refundId })
+          .where(eq(exchangeListings.id, item.listingId));
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        eventId: item.eventId,
+        actorIdentityId: item.sellerIdentityId,
+        action: status === "RELEASED" ? "SELLER_REFUND_CONFIRMED" : "SELLER_REFUND_REVIEW",
+        metadata: { pendingSettlementId: id, settlementRefId: refundId, amountCents: item.amountCents }
+      });
+      return status === "RELEASED";
+    });
+  }
+
   private async countHeldTickets(eventId: string, identityId: string): Promise<number> {
     const res = await this.db
       .select({ count: sql<number>`count(*)::int` })
@@ -1030,7 +1212,7 @@ export class ExchangeService {
         and(
           eq(tickets.eventId, eventId),
           eq(tickets.ownerIdentityId, identityId),
-          inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "TRANSFER_PENDING"])
+          inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"])
         )
       );
     return res[0]?.count ?? 0;

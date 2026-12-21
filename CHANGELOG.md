@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Stripe exchange
+- Customers can accept a manual offer through hosted Checkout or opt in to a single purchase with a displayed maximum. They can withdraw Auto-Buy in Tickets before a match.
+- A verified charge creates the replacement ticket and the seller refund obligation in one transaction. Customers can review pending payments and refunds in Tickets. The worker reconciles lost responses and holds unresolved refunds for review. Duplicate disputes no longer trigger repeated risk penalties.
+- Upgrade API replicas together and configure Stripe refund events. See [exchange setup and recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery). Verification so far uses local simulations.
+
 ### Customer sign-in and primary checkout
 - Customers enroll by verifying their email and can sign out or resume a session. Event organizers can explicitly accept email verification in place of SMS on eligible presets.
-- Stripe lottery claims now use hosted Checkout. The server verifies payment before issuing tickets and handles repeated delivery. Stripe exchange and Auto-Buy remain disabled pending a separate payment flow.
+- Stripe lottery claims now use hosted Checkout. The server verifies payment before issuing tickets and handles repeated delivery. Stripe resale now keeps the seat reserved until payment or expiry is confirmed.
 - Private production deployments reject simulated charges and direct registration with self-reported identity data. Stripe installations require a public HTTPS `WEB_ORIGIN` and updated webhook subscriptions. See the [upgrade and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout).
 
 ### Changed

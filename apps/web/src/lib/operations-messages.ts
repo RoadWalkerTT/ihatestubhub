@@ -3,6 +3,70 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  autoConsent: [
+    "Save my payment method and charge me once, up to {total}, when one ticket in this tier becomes available. I can cancel in Tickets before a match.",
+    "儲存付款方式。此票種有票時，自動扣款一次購買一張，最多 {total}。配對前可在票券頁取消。",
+    "Enregistrer mon moyen de paiement et débiter une seule fois jusqu’à {total} pour une place de cette catégorie dès sa disponibilité. Annulation possible dans Billets avant attribution.",
+    "Zahlungsmittel speichern und bei Verfügbarkeit einmalig bis zu {total} für eine Karte dieser Kategorie abbuchen. Bis zur Zuteilung unter Tickets kündbar.",
+    "決済方法を保存し、この券種の空きが出たら1枚を上限 {total} で自動購入します。マッチング前にチケット画面で解除できます。"
+  ],
+  setupReady: [
+    "Auto-Buy authorized",
+    "已授權自動購票",
+    "Achat automatique autorisé",
+    "Automatischer Kauf genehmigt",
+    "自動購入を承認済み"
+  ],
+  setupPending: [
+    "Finish Auto-Buy setup",
+    "完成自動購票設定",
+    "Finaliser l’achat automatique",
+    "Automatischen Kauf einrichten",
+    "自動購入の設定を完了"
+  ],
+  cancelAuto: [
+    "Cancel Auto-Buy",
+    "取消自動購票",
+    "Annuler l’achat automatique",
+    "Automatischen Kauf stoppen",
+    "自動購入を解除"
+  ],
+  autoFailed: [
+    "Auto-Buy could not complete. You can rejoin the waitlist in Marketplace.",
+    "自動購票未完成，可在市場重新加入候補。",
+    "Achat automatique non abouti. Vous pouvez vous réinscrire à la liste d’attente.",
+    "Automatischer Kauf fehlgeschlagen. Du kannst dich erneut auf die Warteliste setzen.",
+    "自動購入できませんでした。マーケットでキャンセル待ちに再登録できます。"
+  ],
+  autoCancelled: [
+    "Auto-Buy and waitlist entry cancelled",
+    "已取消自動購票和候補",
+    "Achat automatique et inscription annulés",
+    "Automatischer Kauf und Wartelistenplatz storniert",
+    "自動購入とキャンセル待ちを解除しました"
+  ],
+  resumePayment: ["Check payment", "查看付款", "Vérifier le paiement", "Zahlung prüfen", "決済を確認"],
+  refundConfirmed: [
+    "Refund confirmed",
+    "已退款",
+    "Remboursement confirmé",
+    "Erstattung bestätigt",
+    "返金確認済み"
+  ],
+  refundHeld: [
+    "Refund pending",
+    "退款處理中",
+    "Remboursement en attente",
+    "Erstattung ausstehend",
+    "返金処理中"
+  ],
+  refundReview: [
+    "Refund under review",
+    "退款審查中",
+    "Remboursement en examen",
+    "Erstattung wird geprüft",
+    "返金確認中"
+  ],
   paymentPending: [
     "Payment is pending. Check your tickets again shortly.",
     "正在等待付款確認，請稍後再查看票券。",

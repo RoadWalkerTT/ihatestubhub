@@ -5,6 +5,9 @@ import {
   authChallenges,
   authSessions,
   hostedCheckouts,
+  exchangePayments,
+  waitlistEntries,
+  pendingSettlements,
   identities,
   ticketAuditEvents,
   tickets
@@ -68,6 +71,24 @@ export class PrivacyService {
         .from(hostedCheckouts)
         .where(and(eq(hostedCheckouts.identityId, ident.id), eq(hostedCheckouts.status, "PENDING")));
       if (pending) throw new Error("Erasure deferred while payment is pending.");
+      const [exchange] = await tx
+        .select({ id: exchangePayments.id })
+        .from(exchangePayments)
+        .where(and(eq(exchangePayments.identityId, ident.id), eq(exchangePayments.status, "PENDING")));
+      const [settlement] = await tx
+        .select({ id: pendingSettlements.id })
+        .from(pendingSettlements)
+        .where(
+          and(
+            eq(pendingSettlements.sellerIdentityId, ident.id),
+            inArray(pendingSettlements.status, ["HELD", "FROZEN_DISPUTE", "REFUND_REVIEW"])
+          )
+        );
+      if (exchange || settlement) throw new Error("Erasure deferred while exchange settlement is pending.");
+      await tx
+        .update(waitlistEntries)
+        .set({ status: "CANCELLED", autoBuySetupIntentId: null })
+        .where(and(eq(waitlistEntries.identityId, ident.id), eq(waitlistEntries.status, "WAITING")));
       await tx.delete(authChallenges).where(eq(authChallenges.signupEmail, ident.email));
       await tx
         .update(identities)

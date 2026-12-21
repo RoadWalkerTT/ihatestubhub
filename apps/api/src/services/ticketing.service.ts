@@ -432,7 +432,7 @@ export class TicketingService {
         and(
           eq(tickets.eventId, input.eventId),
           eq(tickets.ownerIdentityId, input.identityId),
-          inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "TRANSFER_PENDING"])
+          inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"])
         )
       );
     const currentCount = activeHeld[0]?.count ?? 0;

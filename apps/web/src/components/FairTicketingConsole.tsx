@@ -7,6 +7,7 @@ import {
   api,
   ApiError,
   setSessionToken,
+  type CheckoutStatus,
   type EventRecord,
   type Wallet,
   type HealthStatus,
@@ -225,10 +226,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
     void api.checkoutStatus(id).then(result => {
       if (!current) return;
       const paid = result.status === "PAID";
+      const ready = result.status === "READY";
       const work = messagesFor(locale);
       const pending = result.status === "PENDING" && !result.checkoutUrl;
-      setNotice({ type: paid || pending ? "ok" : "err",
-        text: paid ? t.claimSuccess : pending ? work.paymentPending : work.paymentRetry });
+      setNotice({ type: paid || pending || ready ? "ok" : "err",
+        text: paid ? t.claimSuccess : ready ? work.setupReady : pending ? work.paymentPending : work.paymentRetry });
       url.searchParams.delete("checkout");
       url.searchParams.delete("cancelled");
       window.history.replaceState(null, "", url);
@@ -328,6 +330,17 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleCheckout(result: CheckoutStatus) {
+    const work = messagesFor(locale);
+    if (result.status === "PAID") return t.claimSuccess;
+    if (result.status === "READY") return work.setupReady;
+    if (result.status !== "PENDING") throw new Error(work.paymentRetry);
+    if (!result.checkoutUrl) return work.paymentPending;
+    const destination = new URL(result.checkoutUrl);
+    if (destination.protocol !== "https:") throw new Error(t.actionFailed);
+    window.location.assign(destination.href);
   }
 
   async function handleResetSandbox() {
@@ -444,18 +457,21 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           t={t}
           events={visibleEvents}
           selectedSlug={marketSlug}
-          exchangeWarning={health?.paymentProvider === "stripe" ? messagesFor(locale).exchangeUnavailable : undefined}
+          exchangeWarning={messagesFor(locale).exchangeUnavailable}
+          autoConsent={health?.paymentProvider === "stripe" ? messagesFor(locale).autoConsent : t.autoBuyCheckboxLabel}
           loading={loadingEvents}
           sessionIdentity={sessionIdentity}
           busy={busy}
           onSelectEventForFlow={setMarketSlug}
-          onJoinWaitlist={(eventId, tierId, quantity, autoBuy) =>
+          onJoinWaitlist={(eventId, tierId, quantity, autoBuy, total) =>
             runAction(async () => {
               const res = await api.joinWaitlist(eventId, {
                 tierId,
                 requestedQuantity: quantity,
-                autoBuy
+                autoBuy,
+                autoBuyMaxCents: autoBuy ? total : undefined
               });
+              if ("checkoutId" in res) return handleCheckout(res);
               return res.matchOutcome.matched
                 ? res.matchOutcome.mode === "MANUAL_OFFER_LOCKED" ? t.held : t.msgWaitlistMatched
                 : `${t.msgWaitlistJoined} (#${res.waitlistEntry.fifoPosition})`;
@@ -483,7 +499,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         <TicketsView
           t={t}
           subMode={ticketsSubMode}
-          exchangeEnabled={health?.paymentProvider !== "stripe"}
+          exchangeText={messagesFor(locale)}
+          onCheckPayment={id => void runAction(async () => handleCheckout(await api.checkoutStatus(id)))}
+          onCancelAuto={id => void runAction(async () => {
+            await api.cancelWaitlist(id);
+            return messagesFor(locale).autoCancelled;
+          })}
           onChangeSubMode={setTicketsSubMode}
           events={events}
           myTickets={myTickets}
@@ -492,17 +513,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           wallet={wallet}
           demo={health?.demoSandboxMode === true}
           onClaim={(kind, id) => void runAction(async () => {
-            if (kind === "lottery") {
-              const result = await api.claimLotteryWin(id);
-              if ("status" in result && result.status !== "PAID") {
-                if (result.status !== "PENDING") throw new Error(messagesFor(locale).paymentRetry);
-                if (!result.checkoutUrl) return messagesFor(locale).paymentPending;
-                const destination = new URL(result.checkoutUrl);
-                if (destination.protocol !== "https:") throw new Error(t.actionFailed);
-                window.location.assign(destination.href);
-                return;
-              }
-            } else await api.claimWaitlistOffer(id);
+            const result = kind === "lottery" ? await api.claimLotteryWin(id) : await api.claimWaitlistOffer(id);
+            if ("checkoutId" in result) return handleCheckout(result);
             return t.claimSuccess;
           })}
           identityMap={identityMap}
@@ -519,8 +531,9 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
               const res = await api.listTicketInPool({ ticketId, requestedPriceCents });
               setNotice({
                 type: "ok",
-                text: res.matchOutcome.mode === "AUTO_BUY_SETTLED"
-                  ? t.msgListedMatched
+                text: res.matchOutcome.mode === "PAYMENT_PENDING"
+                  ? messagesFor(locale).paymentPending
+                  : res.matchOutcome.mode === "AUTO_BUY_SETTLED" ? t.msgListedMatched
                   : res.matchOutcome.matched ? t.held : t.msgListedOpen
               });
               await refreshAfterAction();

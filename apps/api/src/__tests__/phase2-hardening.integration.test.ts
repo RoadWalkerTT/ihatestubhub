@@ -376,6 +376,10 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
     };
     expect(webhookJson.frozenSettlementCount).toBe(1);
     expect(webhookJson.representmentEvidenceCount).toBe(1);
+    const repeated = await app.request("/webhooks/stripe", {
+      method:"POST",headers:{"stripe-signature":validSig},body:payload
+    });
+    expect(await repeated.json()).toMatchObject({action:"DISPUTE_ALREADY_RECORDED"});
 
     // 25 hours after event starts -> ONLY honestBuyer's undisputed settlement releases!
     const postEvent = new Date(startsAt.getTime() + 25 * 3600_000);

@@ -54,6 +54,8 @@ export default defineConfig({
     webServer(3423, {}, `http://${host}:4423`),
     webServer(3422, {}, `http://${host}:4422`),
     webServer(3417),
+    // Keep the branded sites independent of the checkout suite's resets and OTP quota.
+    sandbox(4429),
     webServer(3418, {
       ...example,
       site: {
@@ -65,7 +67,7 @@ export default defineConfig({
       navigation: ["home", "marketplace", "tickets", "account", "ops", { label: "Info", href: "/info" }],
       footer: { ...example.footer, social: [{ label: "Social", href: "https://social.example.invalid/" }] },
       features: { ...example.features, wallet: false, lottery: false }
-    }),
-    webServer(3421, { features: { marketplace: false, venueOps: false, lottery: false } })
+    }, `http://${host}:4429`),
+    webServer(3421, { features: { marketplace: false, venueOps: false, lottery: false } }, `http://${host}:4429`)
   ]
 });

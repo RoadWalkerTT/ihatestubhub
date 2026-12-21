@@ -16,6 +16,7 @@ import {
   type Wallet,
   type TransferRecord
 } from "@/lib/api";
+import type { OperationsText } from "@/lib/operations-messages";
 import type { UiStrings } from "@/lib/i18n";
 import {
   CheckCircleIcon,
@@ -32,7 +33,9 @@ export type TicketsSubMode = "pass" | "manage";
 interface TicketsViewProps {
   t: UiStrings;
   subMode: TicketsSubMode;
-  exchangeEnabled: boolean;
+  exchangeText:OperationsText;
+  onCheckPayment:(id:string)=>void;
+  onCancelAuto:(id:string)=>void;
   onChangeSubMode: (mode: TicketsSubMode) => void;
   events: EventRecord[];
   myTickets: TicketRecord[];
@@ -54,7 +57,9 @@ interface TicketsViewProps {
 export function TicketsView({
   t,
   subMode,
-  exchangeEnabled,
+  exchangeText,
+  onCheckPayment,
+  onCancelAuto,
   onChangeSubMode,
   events,
   myTickets,
@@ -217,6 +222,68 @@ export function TicketsView({
 
       {wallet && <WalletClaims wallet={wallet} events={eventMap} t={t} now={nowMs} busy={busy} onClaim={onClaim} />}
 
+      {wallet?.exchange?.map((item) => {
+        const ev = eventMap.get(item.eventId);
+        const tier = ev?.tiers.find((tier) => tier.id === item.tierId);
+        const setup = item.kind === "SETUP";
+        const ready = item.status === "READY";
+        const failed = item.status === "FAILED" || item.status === "EXPIRED";
+        return (
+          <section key={item.id} className="card card-padded stack-sm" style={{ marginBottom: 16 }}>
+            <strong>
+              {ev?.name} · {tier?.name} · {formatCents(item.amount, item.currency, t.intlLocale)}
+            </strong>
+            <p>
+              {failed
+                ? exchangeText.autoFailed
+                : ready
+                  ? exchangeText.setupReady
+                  : setup
+                    ? exchangeText.setupPending
+                    : exchangeText.paymentPending}
+            </p>
+            <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+              {!ready && !failed && (
+                <button
+                  className="pill-btn navy sm"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onCheckPayment(item.id)}
+                >
+                  {setup ? exchangeText.setupPending : exchangeText.resumePayment}
+                </button>
+              )}
+              {setup && (
+                <button
+                  className="pill-btn white sm"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onCancelAuto(item.waitlistId)}
+                >
+                  {exchangeText.cancelAuto}
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })}
+      {wallet?.refunds?.map((item) => (
+        <section key={item.id} className="card card-padded stack-sm" style={{ marginBottom: 16 }}>
+          <strong>
+            {eventMap.get(item.eventId)?.name} · {formatCents(item.amount, item.currency, t.intlLocale)}
+          </strong>
+          <p>
+            {item.status === "RELEASED"
+              ? item.route === "NATIVE_REFUND"
+                ? exchangeText.refundConfirmed
+                : t.walletCreditLabel
+              : item.status === "HELD"
+                ? exchangeText.refundHeld
+                : exchangeText.refundReview}
+          </p>
+        </section>
+      ))}
+
       {/* Incoming Controlled Transfers Banner */}
       {incomingTransfers.length > 0 && (
         <div
@@ -326,7 +393,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  onIssued={onPassTokenIssued} onSell={features.marketplace && exchangeEnabled ? () => openSellModal(currentPassTicket) : undefined} />
+                  onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -533,7 +600,7 @@ export function TicketsView({
                           <div className="row-wrap">
                             {isActive && (
                               <>
-                                {features.marketplace && exchangeEnabled && (
+                                {features.marketplace && (
                                   <button
                                     type="button"
                                     className="pill-btn gold sm"
@@ -580,7 +647,7 @@ export function TicketsView({
                 : t.selectTicketsPrompt}
             </div>
             <div className="row-wrap">
-              {features.marketplace && exchangeEnabled && (
+              {features.marketplace && (
                 <button
                   type="button"
                   className="pill-btn gold sm"
@@ -606,7 +673,7 @@ export function TicketsView({
       {/* ======================================================
           MODAL 1: SELL ON OFFICIAL MARKETPLACE (100% FACE VALUE)
           ====================================================== */}
-      {features.marketplace && exchangeEnabled && sellModalTicket && (() => {
+      {features.marketplace && sellModalTicket && (() => {
         const ev = eventMap.get(sellModalTicket.eventId);
         if (!ev) return null;
         const scalperMinor = Math.round(sellModalTicket.faceValueCents * 2.5);
@@ -814,7 +881,7 @@ export function TicketsView({
                     <div className="anti-scalp-alert">
                       {t.transferBlockedExplain}
                     </div>
-                    {features.marketplace && exchangeEnabled && (
+                    {features.marketplace && (
                       <button
                         type="button"
                         className="pill-btn gold full"

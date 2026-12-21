@@ -120,7 +120,7 @@ export async function financeSummary(db: AppDb): Promise<EventFinance[]> {
   const balances = db
     .select({
       eventId: pendingSettlements.eventId,
-      held: sql<number>`sum(${pendingSettlements.amountCents}) filter (where ${pendingSettlements.status} = 'HELD')`.as(
+      held: sql<number>`sum(${pendingSettlements.amountCents}) filter (where ${pendingSettlements.status} in ('HELD','REFUND_REVIEW'))`.as(
         "held"
       ),
       disputed:

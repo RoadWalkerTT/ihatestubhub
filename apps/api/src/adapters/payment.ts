@@ -10,6 +10,7 @@ export interface ChargeResult {
 }
 
 export interface RefundResult {
+  status?: "PENDING" | "FAILED" | "SUCCEEDED";
   refundId: string;
   amountCents: number;
 }
@@ -43,6 +44,8 @@ export interface PaymentAdapter {
     idempotencyKey: string;
   }): Promise<ChargeResult>;
   refundOriginalCharge(input: {
+    existingRefundId?: string;
+    currency?: string;
     originalPaymentIntentId: string;
     amountCents: number;
     idempotencyKey: string;
@@ -125,6 +128,8 @@ export class MockPaymentAdapter implements PaymentAdapter {
   }
 
   async refundOriginalCharge(input: {
+    existingRefundId?: string;
+    currency?: string;
     originalPaymentIntentId: string;
     amountCents: number;
     idempotencyKey: string;
@@ -163,8 +168,7 @@ export class MockPaymentAdapter implements PaymentAdapter {
 }
 
 /**
- * Hosted Stripe Checkout for primary orders. Exchange purchases remain
- * disabled until saved payment consent and expiring offers are supported.
+ * Hosted Stripe payments with separately authorized off-session exchanges.
  */
 export class StripePaymentAdapter implements PaymentAdapter {
   readonly providerName = "stripe";
@@ -180,88 +184,51 @@ export class StripePaymentAdapter implements PaymentAdapter {
     throw new Error("Stripe requires a verified hosted checkout.");
   }
 
-  async createWaitlistSetupIntent(input: {
-    identityId: string;
-    eventId: string;
-  }): Promise<{ setupIntentId: string }> {
-    const si = await this.stripe.setupIntents.create({
-      usage: "off_session",
-      metadata: {
-        identityId: input.identityId,
-        eventId: input.eventId,
-        flow: "WAITLIST_AUTOBUY"
-      }
-    });
-    return { setupIntentId: si.id };
+  async createWaitlistSetupIntent(): Promise<{ setupIntentId: string }> {
+    throw new Error("Use hosted Auto-Buy consent.");
   }
 
-  async chargeOffSession(input: {
-    setupIntentId: string;
-    amountCents: number;
-    currency: string;
-    identityId: string;
-    eventId: string;
-    idempotencyKey: string;
-  }): Promise<ChargeResult> {
-    const setupIntent = await this.stripe.setupIntents.retrieve(input.setupIntentId);
-    const paymentMethod =
-      typeof setupIntent.payment_method === "string"
-        ? setupIntent.payment_method
-        : setupIntent.payment_method?.id;
-    const customer =
-      typeof setupIntent.customer === "string"
-        ? setupIntent.customer
-        : setupIntent.customer?.id;
-
-    if (setupIntent.status !== "succeeded" || !paymentMethod || !customer ||
-        setupIntent.metadata?.identityId !== input.identityId || setupIntent.metadata.eventId !== input.eventId) {
-      throw new Error("SetupIntent has no attached confirmed payment_method or customer.");
-    }
-
-    const pi = await this.stripe.paymentIntents.create(
-      {
-        amount: input.amountCents,
-        currency: input.currency.toLowerCase(),
-        customer,
-        payment_method: paymentMethod,
-        off_session: true,
-        confirm: true,
-        metadata: {
-          identityId: input.identityId,
-          eventId: input.eventId,
-          flow: "EXCHANGE_REISSUE"
-        }
-      },
-      { idempotencyKey: input.idempotencyKey }
-    );
-
-    if (pi.status !== "succeeded" || pi.amount_received !== input.amountCents ||
-        pi.currency !== input.currency.toLowerCase()) {
-      throw new Error("Stripe has not confirmed this payment.");
-    }
-    return {
-      paymentIntentId: pi.id,
-      paidAt: new Date(pi.created * 1000),
-      gatewayFeeCents: estimateGatewayFeeCents(input.amountCents)
-    };
+  async chargeOffSession(): Promise<ChargeResult> {
+    throw new Error("Use a persisted Auto-Buy reservation.");
   }
 
   async refundOriginalCharge(input: {
+    existingRefundId?: string;
+    currency?: string;
     originalPaymentIntentId: string;
     amountCents: number;
     idempotencyKey: string;
   }): Promise<RefundResult> {
-    const refund = await this.stripe.refunds.create(
-      {
-        payment_intent: input.originalPaymentIntentId,
-        amount: input.amountCents,
-        reason: "requested_by_customer"
-      },
-      { idempotencyKey: input.idempotencyKey }
-    );
+    const refund = input.existingRefundId
+      ? await this.stripe.refunds.retrieve(input.existingRefundId)
+      : await this.stripe.refunds.create(
+          {
+            payment_intent: input.originalPaymentIntentId,
+            amount: input.amountCents,
+            reason: "requested_by_customer",
+            metadata: { settlement: input.idempotencyKey }
+          },
+          { idempotencyKey: input.idempotencyKey }
+        );
+    if (
+      !refund.id ||
+      refund.payment_intent !== input.originalPaymentIntentId ||
+      refund.amount !== input.amountCents ||
+      (input.currency && refund.currency !== input.currency.toLowerCase()) ||
+      refund.metadata?.settlement !== input.idempotencyKey ||
+      (input.existingRefundId && refund.id !== input.existingRefundId)
+    ) {
+      throw new Error("Stripe refund did not match the seller settlement.");
+    }
     return {
       refundId: refund.id,
-      amountCents: refund.amount
+      amountCents: refund.amount,
+      status:
+        refund.status === "succeeded"
+          ? "SUCCEEDED"
+          : refund.status === "failed" || refund.status === "canceled"
+            ? "FAILED"
+            : "PENDING"
     };
   }
 
