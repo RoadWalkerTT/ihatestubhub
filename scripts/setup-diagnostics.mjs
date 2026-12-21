@@ -105,7 +105,7 @@ export function configuration(state, compose, log) {
 
 // Compare the saved plan with the API process environment. Only variable
 // names enter the command. The fingerprints are never printed or persisted.
-function settingsMatch(compose, env) {
+export function settingsMatch(compose, env) {
   const names = Object.keys(env).sort();
   const current = probe(
     compose,

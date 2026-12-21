@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { companyUpstream, managedCompanyRoutes } from "@ihatestubhub/core";
 import { administer } from "./company-admin.mjs";
+import { webOptions } from "./managed-web.mjs";
 
 const host = "hall.example.invalid";
 const api = "http://hall-internal:4000";
@@ -228,6 +230,40 @@ test("invalid ports, conflicting registration and private storage overlap fail b
     await assert.rejects(run("provision", "new", "new.example.invalid", port), /loopback port/);
   }
   await assert.rejects(run("provision", "new", host, "4500"), /Invalid company registry/);
+  await assert.rejects(run("onboard", "new", host, "4500"), /Invalid company registry/);
+  await assert.rejects(run("onboard", "new", "new.example.invalid", "4500", "private"), /Usage/);
+  for (const cmd of ["status", "usage", "stage-managed", "stage-self-host"])
+    await assert.rejects(run(cmd, "missing"), /Unknown company/);
   await assert.rejects(run("provision", "new", "new.example.invalid", "4500"), /private 0700/);
   assert.equal(read(), original);
+});
+
+test("shared web startup requires a valid registry and passes no private operator settings", async (t) => {
+  const { file, run } = await fixture(t);
+  const input = {
+    COMPANY_ROUTES_FILE: file,
+    MANAGED_WEB_PORT: "3481",
+    COMPANY_STATE_DIR: "private",
+    ORGANIZER_EMAIL: randomUUID() + "@example.invalid",
+    OTP_DELIVERY_TOKEN: randomUUID(),
+    SITE_CONFIG_JSON: "private"
+  };
+  const options = webOptions(input);
+  assert.equal(options.env.COMPANY_ROUTES_FILE, file);
+  assert.ok(
+    !["COMPANY_STATE_DIR", "ORGANIZER_EMAIL", "OTP_DELIVERY_TOKEN"].some((key) => key in options.env)
+  );
+  assert.equal(options.env.SITE_CONFIG_JSON, "");
+  assert.deepEqual(options.args.slice(-4), ["-H", "127.0.0.1", "-p", "3481"]);
+  for (const override of [
+    { COMPANY_ROUTES_FILE: "" },
+    { COMPANY_ROUTES_JSON: "[]" },
+    { NEXT_PUBLIC_API_BASE_URL: api },
+    { MANAGED_WEB_PORT: "0" }
+  ])
+    assert.throws(() => webOptions({ ...input, ...override }));
+  await run("register", "other", "other.example.invalid", "http://127.0.0.1:3481");
+  assert.throws(() => webOptions(input), /port conflicts/);
+  writeFileSync(file, "{bad data");
+  assert.throws(() => webOptions(input), /registry access/);
 });

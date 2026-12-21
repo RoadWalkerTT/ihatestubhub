@@ -11,7 +11,7 @@ Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
 ## Small-team hosting
 
-Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of any future managed service. The current preview adds customer email sign-in, [optional hosted mobile and ID verification](docs/IDENTITY.md), hosted Stripe Checkout for lottery wins and resale offers, and optional single-ticket Auto-Buy. [Stripe exchange and refund recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) have local simulation coverage. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
+Run your own ticketing site with the open-source edition. The [roadmap](ROADMAP.md#small-team-priorities) keeps self-hosting independent of [optional managed hosting](docs/MANAGED_HOSTING.md). The current preview adds customer email sign-in, [optional hosted mobile and ID verification](docs/IDENTITY.md), hosted Stripe Checkout for lottery wins and resale offers, and optional single-ticket Auto-Buy. [Stripe exchange and refund recovery](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) have local simulation coverage. Follow the [setup and pilot checks](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) before planning a paid event.
 
 ## Why This Project Exists
 
@@ -164,6 +164,8 @@ Open [Organizer studio](http://localhost:3000/organizer) after starting the sand
 ### Multiple companies · v0.8 preview
 
 Run `npm run demo:companies` after building. Open [Harbor Hall](http://127.0.0.1:3450/organizer) and [Orchard Theatre](http://localhost:3450/organizer) in the same browser. One web server routes each hostname to an independent API and disposable database. See the [architecture diagram and setup guide](./docs/COMPANIES.md). Operators can [register, verify and suspend domains](./docs/COMPANIES.md#manage-company-domains) using `npm run company` and a private registry file.
+
+For operator-assisted hosting, follow the [managed hosting guide](docs/MANAGED_HOSTING.md). Run `npm run managed:web` with a private registry, onboard organizations, inspect each stack and rehearse moves between managed hosting and the free-event installer on one host.
 
 For a persistent single-host rehearsal, use the [company operations guide](./docs/COMPANY_OPERATIONS.md). It covers isolated Docker stacks, TLS renewal, backups and recovery. Run `npm run test:company` after building to exercise two disposable companies. One runs a simulated Stripe pilot and the other keeps the pilot disabled.
 

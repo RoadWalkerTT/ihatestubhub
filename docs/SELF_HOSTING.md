@@ -2,7 +2,7 @@
 
 Use this guide for a private installation on one server. You can sign in as the organizer, customize the website, issue free tickets and invite gate staff. No managed hosting or payment account is required.
 
-For an evaluation without a domain or email relay, use the [local demo](../README.md#quickstart-zero-docker-local-development). For multiple teams on a shared web service, use [company operations](COMPANY_OPERATIONS.md).
+For an evaluation without a domain or email relay, use the [local demo](../README.md#quickstart-zero-docker-local-development). For multiple teams on a shared web service, see [optional managed hosting](MANAGED_HOSTING.md). You can [stage a copy in either direction](MANAGED_HOSTING.md#move-a-free-event-site) on the same host.
 
 ## 1. Prepare the server
 
@@ -154,4 +154,4 @@ Sign in again through restricted HTTPS access. Check the published site, ticket 
 
 ## Test the installer locally
 
-After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses a disposable project and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. The same run publishes a website, issues two tickets and records one signed admission. It rejects damaged and wrong-project backups, simulates an older schema with a missing index, checks the upgrade, exercises failed activation and rolls back. It uses the current checkout and disposable services. Public DNS, a public TLS certificate, real inbox delivery and upgrades between released versions need separate verification.
+After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses disposable projects and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. The same run publishes a website, issues two tickets and records one signed admission. It rejects damaged and wrong-project backups, simulates an older schema with a missing index, checks the upgrade, exercises failed activation and rolls back. It also tests moving to managed hosting and back, including a gate invitation on the managed site. It uses the current checkout and disposable services. Public DNS, a public TLS certificate, real inbox delivery and upgrades between released versions need separate verification.

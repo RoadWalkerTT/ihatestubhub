@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -21,6 +22,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { dockerFor, localDocker, readPrivate, sql } from "./company-stack.mjs";
+import { administer, companyReady } from "./company-admin.mjs";
+import { startManagedWeb } from "./managed-web.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const tmp = mkdtempSync(join(realpathSync(tmpdir()), "ticket-setup-"));
 const dir = join(tmp, "data");
@@ -108,8 +112,12 @@ process.stdin.on("data",part=>input+=part).on("end",()=>{
   server.listen(8443,"0.0.0.0",()=>console.log("ready"));
 });`;
 
+const hostedRoot = join(tmp, "managed");
+const hostedDir = join(hostedRoot, "harbor");
+const hostedFile = join(hostedDir, "instance.private.json");
 const name = "setup-mail-" + randomUUID();
 let relay;
+let web;
 try {
   const port = await portNumber();
   const cert = join(dir, "relay-ca.pem"),
@@ -432,8 +440,179 @@ try {
   console.log(
     "Failed activation stayed closed. Snapshot selection, rollback and stale session rejection passed."
   );
+
+  const registry = join(tmp, "routes", "companies.local.json");
+  mkdirSync(join(tmp, "routes"), { mode: 0o700 });
+  mkdirSync(hostedRoot, { mode: 0o700 });
+  mkdirSync(hostedDir, { mode: 0o700 });
+  copyFileSync(cert, join(hostedDir, "relay-ca.pem"));
+  const hostedEnv = { ...env, ...config, COMPANY_STATE_DIR: hostedRoot, COMPANY_ROUTES_FILE: registry };
+  function company(args, expected = 0, overrides = {}) {
+    const child = spawnSync(process.execPath, ["scripts/company-admin.mjs", ...args], {
+      env: { ...hostedEnv, ...overrides },
+      encoding: "utf8",
+      timeout: 240000,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const result = child.stdout + child.stderr;
+    for (const value of [
+      email,
+      token,
+      "https://relay:8443",
+      ...Object.values(state.credentials),
+      ...Object.values(existsSync(hostedFile) ? readPrivate(hostedFile).credentials : {})
+    ]) {
+      assert.ok(
+        !result.includes(value) && !readFileSync(registry, "utf8").includes(value),
+        "Managed command disclosed private settings"
+      );
+    }
+    assert.equal(child.status, expected, result);
+    return result;
+  }
+  company(["init"]);
+  const hostedPort = String(await portNumber());
+  const onboarding = ["onboard", "harbor", host, hostedPort];
+  assert.match(company(onboarding, 1, { OTP_DELIVERY_URL: "http://relay" }), /HTTPS mail relay/);
+  assert.equal(existsSync(hostedFile), false);
+  assert.match(company(onboarding), /domain is pending/);
+  assert.equal(statSync(join(hostedDir, "settings.private.json")).mode & 0o777, 0o600);
+  const hosted = readPrivate(hostedFile);
+  const remote = dockerFor(hosted, hostedDir);
+  assert.notEqual(hosted.project, state.project);
+  assert.match(company(["status", "harbor"]), /Pending.*verify harbor/);
+  const usage = company(["usage", "harbor"], 0, {
+    HOSTING_RATES_JSON: JSON.stringify({ currency: "USD", core: 1, ramGiB: 1, diskGiB: 1, shared: 0 })
+  });
+  assert.match(usage, /CPU cores .*RAM GiB .*PostgreSQL GiB/);
+  assert.match(usage, /estimated USD/);
+  assert.match(company(onboarding, 1), /unique/);
+  assert.match(company(["stage-managed", "harbor"], 1), /Stop both/);
+  const webPort = await portNumber();
+  web = startManagedWeb({ ...hostedEnv, MANAGED_WEB_PORT: String(webPort) }, "ignore");
+  for (let attempt = 0; ; attempt++) {
+    if (attempt === 60 || web.exitCode !== null)
+      throw new Error("Build the shared website before the managed rehearsal.");
+    if (await site(webPort, "/organizer").catch(() => null)) break;
+    await sleep(250);
+  }
+  assert.equal((await site(webPort, "/organizer")).status, 421);
+  // Simulate only DNS and public TLS. Use the real scoped API and host routing.
+  async function activate(command) {
+    const proof = company(["challenge", "harbor"]).trim().split(" ")[2];
+    await administer(registry, [command, "harbor"], {
+      txt: async () => [[proof]],
+      expiry: async () => Date.now() + 3600000,
+      ready: companyReady
+    });
+    assert.equal((await site(webPort, "/organizer")).status, 200);
+    assert.equal(
+      (await site(webPort, "/organizer", undefined, undefined, "unregistered.invalid")).status,
+      421
+    );
+  }
+  await activate("verify");
+  assert.match(company(["status", "harbor"]), /Active until .*organizer/);
+  assert.match(company(["stage-managed", "harbor"], 1), /Suspend/);
+  company(["suspend", "harbor"]);
+  company(["stop", "harbor"]);
+  run(["stop"]);
+  console.log(
+    "Guided onboarding, private registry, status, resource sampling and active-site protection passed."
+  );
+
+  const targetBefore = readFileSync(hostedFile);
+  const settingsFile = join(hostedDir, "settings.private.json");
+  const settings = readPrivate(settingsFile);
+  writeFileSync(
+    settingsFile,
+    JSON.stringify({ ...settings, ORGANIZER_EMAIL: randomUUID() + "@example.invalid" })
+  );
+  assert.match(company(["stage-managed", "harbor"], 1), /same hostname/);
+  writeFileSync(settingsFile, JSON.stringify(settings));
+  assert.ok(readFileSync(hostedFile).equals(targetBefore));
+  compose(["start", "--wait", "postgres"]);
+  query("tickets", "UPDATE ticket_tiers SET face_value_cents=100;");
+  assert.match(company(["stage-managed", "harbor"], 1), /free-event sites/);
+  query(
+    "tickets",
+    "UPDATE ticket_tiers SET face_value_cents=0; UPDATE identities SET passkey_registered=true,passkey_public_key_hex='test';"
+  );
+  assert.ok(readFileSync(hostedFile).equals(targetBefore));
+  const staged = company(["stage-managed", "harbor"]);
+  const first = staged.match(/Staged (recovery_[a-f0-9]{24})/)[1];
+  assert.equal(readPrivate(hostedFile).current, "tickets");
+  assert.equal(sql(remote, first, "SELECT company_id FROM installation_scope"), "harbor");
+  assert.equal(
+    sql(
+      remote,
+      first,
+      "SELECT count(*) FROM identities WHERE passkey_registered OR passkey_public_key_hex IS NOT NULL"
+    ),
+    "0"
+  );
+  assert.equal(query("tickets", "SELECT company_id FROM installation_scope"), "venue");
+  assert.equal(sql(remote, "tickets", "SELECT count(*) FROM events"), "0");
+  assert.ok(readPrivate(hostedFile).identityPeppers[first] === state.credentials.IDENTITY_PEPPER);
+  assert.match(company(["switch", "harbor", first]), /Selected/);
+  assert.match(company(["status", "harbor"]), /Website published yes .*Events 1/);
+  assert.match(company(["list"]), /suspended/);
+  assert.equal((await site(webPort, "/organizer")).status, 421);
+  await activate("resume");
+  // Sign in through the shared web proxy after a live registry update.
+  execFileSync("docker", ["network", "connect", "--alias", "relay", hosted.project + "_default", name], {
+    env: docker,
+    stdio: "pipe"
+  });
+  const post = (path, body, cookie) => site(webPort, "/api-proxy/api" + path, body, cookie);
+  const challenge = await post("/auth/otp/request", { email });
+  assert.equal(challenge.status, 201);
+  const { challengeId } = JSON.parse(challenge.body);
+  const login = await post("/auth/otp/verify", { challengeId, code: (await lines.next()).value });
+  assert.equal(login.status, 200);
+  const managedCookie = login.headers["set-cookie"][0].split(";")[0];
+  const siteState = JSON.parse(
+    (await site(webPort, "/api-proxy/api/organizer/site", undefined, managedCookie)).body
+  );
+  assert.equal(siteState.published.site.title, "After snapshot");
+  const share = await post(
+    "/organizer/staff",
+    { email: "crew@example.invalid", eventId: event.id, gateId: "EAST" },
+    managedCookie
+  );
+  assert.equal(share.status, 201);
+  const snapshot = company(["backup", "harbor"]).trim();
+  const restoredHosted = company(["restore", "harbor", snapshot]).trim();
+  assert.ok(readPrivate(hostedFile).identityPeppers[restoredHosted] === state.credentials.IDENTITY_PEPPER);
+  assert.ok(
+    !readFileSync(join(hostedDir, snapshot + ".dump.json"), "utf8").includes(
+      state.credentials.IDENTITY_PEPPER
+    )
+  );
+  company(["suspend", "harbor"]);
+  assert.equal((await site(webPort, "/api-proxy/api/site")).status, 421);
+  company(["stop", "harbor"]);
+  const back = company(["stage-self-host", "harbor"]).match(/Staged (recovery_[a-f0-9]{24})/)[1];
+  assert.equal(readPrivate(file).current, "tickets");
+  assert.ok(records(back) === issued);
+  assert.equal(query(back, "SELECT company_id FROM installation_scope"), "venue");
+  assert.equal(query(back, "SELECT count(*) FROM auth_sessions"), "0");
+  assert.equal(query(back, "SELECT count(*) FROM gate_assignments WHERE gate_id='EAST'"), "1");
+  assert.equal(query("tickets", "SELECT count(*) FROM gate_assignments"), "0");
+  assert.match(run(["switch", back]), /Selected recovery_/);
+  assert.equal(await title(), "After snapshot");
+  await signIn();
+  assert.match(company(["list"]), /suspended/);
+  console.log(
+    "Self-hosted to managed and back preserved the site, both tickets, admission, gate assignment and sign-in."
+  );
 } finally {
+  if (web && web.exitCode === null) web.kill("SIGTERM");
   if (relay) spawnSync("docker", ["rm", "-f", name], { env: docker, stdio: "ignore" });
+  if (existsSync(hostedFile)) {
+    const state = readPrivate(hostedFile);
+    dockerFor(state, hostedDir)(["down", "-v", "--rmi", "local"]);
+  }
   if (existsSync(file)) {
     const state = readPrivate(file);
     assert.match(state.project, /^fairfirst-[a-f0-9]{24}$/);

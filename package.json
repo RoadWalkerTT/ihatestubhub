@@ -29,6 +29,7 @@
     "setup": "node scripts/setup.mjs",
     "test:setup": "node scripts/test-setup.mjs",
     "company": "node scripts/company-admin.mjs",
+    "managed:web": "node scripts/managed-web.mjs",
     "demo:companies": "node scripts/demo-companies.mjs",
     "dev:api": "npm run dev --workspace=@ihatestubhub/api",
     "dev:web": "npm run dev --workspace=@ihatestubhub/web"

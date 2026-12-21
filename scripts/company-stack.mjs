@@ -1,11 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import {
   closeSync,
   createReadStream,
   existsSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -45,7 +46,7 @@ function inside(parent, child) {
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
 }
 
-function directoryFor(registry, id) {
+export function directoryFor(registry, id, create = true) {
   const raw = process.env.COMPANY_STATE_DIR;
   if (!raw || !isAbsolute(raw)) throw new Error("Set COMPANY_STATE_DIR to a private absolute directory.");
   if (!companyId(id)) throw new Error("Invalid company ID.");
@@ -57,8 +58,12 @@ function directoryFor(registry, id) {
   )
     throw new Error("Use a private 0700 state directory outside the checkout and registry mount.");
   const location = join(dir, id);
-  mkdirSync(location, { mode: 0o700, recursive: true });
-  if (realpathSync(location) !== location || statSync(location).mode & 0o077)
+  if (create) mkdirSync(location, { mode: 0o700, recursive: true });
+  if (
+    realpathSync(location) !== location ||
+    !statSync(location).isDirectory() ||
+    statSync(location).mode & 0o077
+  )
     throw new Error("Company storage must be a private local directory.");
   return location;
 }
@@ -121,6 +126,14 @@ export function openState(dir, entry, create) {
         Object.entries(state.builds).some(
           ([db, tag]) => !state.databases.includes(db) || typeof tag !== "string" || !buildName.test(tag)
         ))) ||
+    (state.identityPeppers !== undefined &&
+      (!state.identityPeppers ||
+        typeof state.identityPeppers !== "object" ||
+        Array.isArray(state.identityPeppers) ||
+        Object.entries(state.identityPeppers).some(
+          ([db, pepper]) =>
+            !state.databases.includes(db) || typeof pepper !== "string" || !/^[a-f0-9]{64}$/.test(pepper)
+        ))) ||
     !state.databases.includes(state.current) ||
     typeof state.initialized !== "boolean" ||
     Object.keys(state.credentials ?? {}).length !== secretFields.length ||
@@ -134,9 +147,17 @@ function settings(dir, selfHost) {
   const path = join(dir, "settings.private.json");
   const config = selfHost ? selfHost.mail : existsSync(path) ? readPrivate(path) : {};
   const allowed = [
-    "ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN",
-    "IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN", "IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN",
-    "PROVIDER_PILOT", "PAYMENT_PROVIDER", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"
+    "ORGANIZER_EMAIL",
+    "OTP_DELIVERY_URL",
+    "OTP_DELIVERY_TOKEN",
+    "IDENTITY_SMS_URL",
+    "IDENTITY_SMS_TOKEN",
+    "IDENTITY_KYC_URL",
+    "IDENTITY_KYC_TOKEN",
+    "PROVIDER_PILOT",
+    "PAYMENT_PROVIDER",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET"
   ];
   if (
     !config ||
@@ -161,8 +182,11 @@ function settings(dir, selfHost) {
   for (const prefix of ["IDENTITY_SMS", "IDENTITY_KYC"]) {
     const endpoint = env[prefix + "_URL"];
     const url = URL.parse(endpoint);
-    if (!!endpoint !== !!env[prefix + "_TOKEN"] ||
-        (endpoint && (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)))
+    if (
+      !!endpoint !== !!env[prefix + "_TOKEN"] ||
+      (endpoint &&
+        (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash))
+    )
       throw new Error("Supply a private HTTPS endpoint and token for each enabled verification method.");
   }
   if (env.PROVIDER_PILOT && !["true", "false"].includes(env.PROVIDER_PILOT))
@@ -197,6 +221,17 @@ export function localDocker() {
   return dockerEnv;
 }
 
+export function relayCertificate(dir) {
+  const path = join(dir, "relay-ca.pem");
+  if (!existsSync(path)) return;
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.size > 65536) throw new Error("Invalid CA file.");
+  const pem = readFileSync(path, "utf8").trim();
+  if (!pem.startsWith("-----BEGIN CERTIFICATE-----") || pem.includes("PRIVATE KEY"))
+    throw new Error("Invalid public CA certificate.");
+  return new X509Certificate(pem);
+}
+
 export function dockerFor(state, dir) {
   const overlays = ["-f", composeFile];
   const web = {};
@@ -209,17 +244,18 @@ export function dockerFor(state, dir) {
     }
     web.SELF_HOST_PORT = state.selfHost.port;
     web.SELF_HOST_ROUTES = JSON.stringify([{ id: state.id, host: state.host, api: state.api }]);
-    const ca = join(dir, "relay-ca.pem");
-    if (existsSync(ca)) {
-      if (realpathSync(ca) !== ca || !statSync(ca).isFile()) throw new Error("Invalid private CA file.");
-      overlays.push("-f", join(root, "deploy", "compose.relay-ca.yml"));
-      web.RELAY_CA_FILE = ca;
-    }
+  }
+  const ca = join(dir, "relay-ca.pem");
+  if (existsSync(ca)) {
+    if (realpathSync(ca) !== ca || !statSync(ca).isFile()) throw new Error("Invalid private CA file.");
+    overlays.push("-f", join(root, "deploy", "compose.relay-ca.yml"));
+    web.RELAY_CA_FILE = ca;
   }
   const env = {
     ...localDocker(),
     ...web,
     ...state.credentials,
+    IDENTITY_PEPPER: identityPepper(state),
     ...settings(dir, state.selfHost),
     WEB_ORIGIN: "https://" + state.host,
     COMPANY_ID: state.id,
@@ -257,6 +293,10 @@ export function checkScope(compose, database, id) {
 
 export async function startStack(state, dir, ready, options = {}) {
   const { build = false, compose = dockerFor(state, dir), verifyCutover } = options;
+  // Recheck managed starts as well as first-time onboarding before mounting a relay CA.
+  const cert = relayCertificate(dir);
+  if (cert && (Date.parse(cert.validFrom) > Date.now() || Date.parse(cert.validTo) <= Date.now()))
+    throw new StackError("Check the local clock and relay CA certificate dates.");
   // Application upgrades must reuse the existing storage services.
   if (verifyCutover) compose(["start", "--wait", "postgres", "redis"]);
   else compose(["up", "--wait", "-d", "postgres", "redis"]);
@@ -271,10 +311,14 @@ export async function startStack(state, dir, ready, options = {}) {
     checkScope(compose, state.current, state.id);
   }
   compose([
-    "up", "--wait", build ? "--build" : "--no-build",
+    "up",
+    "--wait",
+    build ? "--build" : "--no-build",
     ...(verifyCutover ? ["--no-deps"] : []),
     ...(state.selfHost && !build ? ["--pull", "never"] : []),
-    "-d", "api", ...(state.selfHost ? ["web"] : [])
+    "-d",
+    "api",
+    ...(state.selfHost ? ["web"] : [])
   ]);
   for (let attempt = 0; ; attempt++) {
     if (await ready(state).catch(() => false)) break;
@@ -286,6 +330,12 @@ export async function startStack(state, dir, ready, options = {}) {
   if (verifyCutover) await verifyCutover();
   state.initialized = true;
   writePrivate(join(dir, privateFile), state);
+}
+
+// Each selected copy must continue using the identity secret that produced its existing hashes.
+// Keep secrets exclusively in the private instance file, never in the archive manifest.
+function identityPepper(state) {
+  return state.identityPeppers?.[state.current] ?? state.credentials.IDENTITY_PEPPER;
 }
 
 async function checksum(file) {
@@ -323,20 +373,30 @@ export async function backup(compose, state, dir) {
     company: state.id,
     // All guided sites use the same company ID. Bind each dump to its own project.
     ...(state.selfHost && { project: state.project, build: state.builds?.[state.current] }),
+    ...(state.identityPeppers?.[state.current] && {
+      identitySource: state.current,
+      identityProject: state.project
+    }),
     createdAt: new Date().toISOString(),
     digest: await checksum(file)
   });
   return key;
 }
 
-export async function restore(compose, state, dir, key, { upgrade = false, verify } = {}) {
+async function loadArchive(compose, state, dir, key) {
   if (!/^[a-f0-9]{24}$/.test(key)) throw new Error("Invalid backup ID.");
   const file = join(dir, key + ".dump");
   const manifest = readPrivate(file + ".json");
   if (
     manifest.company !== state.id ||
+    (manifest.identitySource !== undefined &&
+      (manifest.identityProject !== state.project ||
+        typeof manifest.identitySource !== "string" ||
+        !state.databases.includes(manifest.identitySource) ||
+        !state.identityPeppers?.[manifest.identitySource])) ||
     (state.selfHost ? manifest.project !== state.project : manifest.project !== undefined) ||
-    (manifest.build !== undefined && (typeof manifest.build !== "string" || !buildName.test(manifest.build))) ||
+    (manifest.build !== undefined &&
+      (typeof manifest.build !== "string" || !buildName.test(manifest.build))) ||
     realpathSync(file) !== file ||
     !statSync(file).isFile() ||
     statSync(file).mode & 0o077 ||
@@ -373,13 +433,56 @@ export async function restore(compose, state, dir, key, { upgrade = false, verif
     ) !== "0"
   )
     throw new StackError("Restored sign-in state is not empty.");
-  if (verify) verify(database);
+  return { database, manifest };
+}
+
+function rememberDatabase(state, database, pepper) {
   state.databases.push(database);
+  if (pepper && pepper !== state.credentials.IDENTITY_PEPPER)
+    state.identityPeppers = { ...state.identityPeppers, [database]: pepper };
+}
+
+export async function restore(compose, state, dir, key, { upgrade = false, verify } = {}) {
+  const { database, manifest } = await loadArchive(compose, state, dir, key);
+  if (verify) verify(database);
+  rememberDatabase(state, database, state.identityPeppers?.[manifest.identitySource]);
   if (state.selfHost && (upgrade || manifest.build))
     state.builds = { ...state.builds, [database]: upgrade ? database : manifest.build };
   // During upgrade, startStack persists the candidate only after verification.
   if (!upgrade) writePrivate(join(dir, privateFile), state);
   return database;
+}
+
+// Only a fresh snapshot of the paired, stopped installation may change scope.
+// Ordinary restore still requires the original binding and never rewrites it.
+export async function copyInstallation(source, target, verify) {
+  const { state, compose, dir } = target;
+  const from = source.state;
+  if (
+    !companyId(from.id) ||
+    !companyId(state.id) ||
+    from.host !== state.host ||
+    Boolean(from.selfHost) === Boolean(state.selfHost) ||
+    from.project === state.project
+  )
+    throw new StackError("Invalid installation pair.");
+  const key = await backup(source.compose, from, source.dir);
+  const { database } = await loadArchive(compose, from, source.dir, key);
+  verify(database);
+  clearSignIn(compose, database);
+  // companyId accepted only lowercase ASCII ID characters. Never rewrite the source or selected database.
+  const changed = sql(
+    compose,
+    database,
+    `UPDATE installation_scope SET company_id='${state.id}' WHERE id=1 AND company_id='${from.id}' RETURNING company_id;`
+  );
+  if (changed !== state.id) throw new StackError("Unexpected restored binding.");
+  checkScope(compose, database, state.id);
+  rememberDatabase(state, database, identityPepper(from));
+  if (state.selfHost && state.builds?.[state.current])
+    state.builds = { ...state.builds, [database]: state.builds[state.current] };
+  writePrivate(join(dir, privateFile), state);
+  return { key, database };
 }
 
 export function clearSignIn(compose, database) {

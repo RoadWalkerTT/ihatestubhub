@@ -70,7 +70,8 @@ jobs:
           npm ci
           npm run build --workspace=@ihatestubhub/core
           npm run test:company
-      - name: Rehearse guided self-hosting, sign-in, upgrade and recovery
+      - name: Rehearse guided self-hosting, recovery and managed hosting moves
         run: |
           npm run build --workspace=@ihatestubhub/api
+          npm run build --workspace=@ihatestubhub/web
           npm run test:setup

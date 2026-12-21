@@ -14,10 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkRelayCA, installation, privateDirectory, setup } from "./setup.mjs";
+import { checkRelayCA, guidedEntry, installation, privateDirectory, setup } from "./setup.mjs";
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
 import { maintenance } from "./setup-recovery.mjs";
-import { backup, openState, readPrivate, restore, startStack } from "./company-stack.mjs";
+import { managedMail, nextStep, usageReport } from "./managed-hosting.mjs";
+import { stageMove } from "./hosting-migration.mjs";
+import { backup, copyInstallation, openState, readPrivate, restore, startStack } from "./company-stack.mjs";
 
 const env = {
   SELF_HOST_ORIGIN: "https://tickets.example.invalid",
@@ -389,4 +391,138 @@ test("restoring a backup from an upgraded site remembers its image tag without s
   assert.equal(result.current, "tickets");
   assert.equal(result.builds[copy], tag);
   assert.notEqual(copy, tag);
+});
+
+test("guided managed onboarding reuses private mail validation and ignores ambient deployment settings", async (t) => {
+  const dir = temporary(t);
+  const mail = await guidedEntry({ ...env, DEMO_SANDBOX_MODE: "true", PAYMENT_PROVIDER: "stripe" }, true);
+  assert.deepEqual(Object.keys(mail).sort(), ["ORGANIZER_EMAIL", "OTP_DELIVERY_TOKEN", "OTP_DELIVERY_URL"]);
+  const path = join(dir, "settings.private.json");
+  writeFileSync(path, JSON.stringify(mail), { mode: 0o600 });
+  assert.deepEqual(managedMail(dir), mail);
+  writeFileSync(path, JSON.stringify({ ...mail, IDENTITY_SMS_TOKEN: randomUUID() }));
+  assert.throws(() => managedMail(dir), /mail-only/);
+  writeFileSync(path, JSON.stringify({ ...mail, OTP_DELIVERY_URL: "http://private.invalid" }));
+  assert.throws(
+    () => managedMail(dir),
+    (error) => !error.message.includes("private.invalid") && !error.message.includes(mail.OTP_DELIVERY_TOKEN)
+  );
+  chmodSync(path, 0o644);
+  assert.throws(() => managedMail(dir), /private/);
+});
+
+test("only active, unexpired sites offer the organizer link", () => {
+  const entry = {
+    id: "harbor",
+    host: "tickets.example.invalid",
+    status: "active",
+    expiresAt: Date.now() + 60000
+  };
+  assert.match(nextStep(entry), /https:\/\/tickets\.example\.invalid\/organizer/);
+  for (const [change, action] of [
+    [{ status: "pending" }, /Pending.*verify harbor/],
+    [{ expiresAt: 1 }, /Expired.*verify harbor/],
+    [{ status: "suspended" }, /Suspended.*resume harbor/]
+  ]) {
+    const message = nextStep({ ...entry, ...change });
+    assert.match(message, action);
+    assert.doesNotMatch(message, /\/organizer/);
+  }
+});
+
+test("managed estimates normalize Docker units, include shared costs and reject missing or invalid samples", () => {
+  const samples = [
+    { CPUPerc: "150.00%", MemUsage: "1GiB / 16GiB" },
+    { CPUPerc: "49.5%", MemUsage: "512MiB / 16GiB" },
+    { CPUPerc: "0.5%", MemUsage: "524288KiB / 16GiB" }
+  ];
+  const disk = String(3 * 2 ** 30);
+  const rates = { currency: "USD", core: 10, ramGiB: 5, diskGiB: 2, shared: 3 };
+  assert.match(usageReport(samples, disk), /CPU cores 2.0000 .*RAM GiB 2.0000 .*PostgreSQL GiB 3.0000/);
+  assert.match(usageReport(samples, disk, JSON.stringify(rates)), /estimated USD 39.00/);
+  assert.throws(() => usageReport(samples.slice(1), disk));
+  assert.throws(() => usageReport(samples, "not a number"));
+  for (const change of [{ core: -1 }, { shared: "0" }, { currency: "unknown" }, { extra: randomUUID() }])
+    assert.throws(
+      () => usageReport(samples, disk, JSON.stringify({ ...rates, ...change })),
+      /HOSTING_RATES_JSON/
+    );
+});
+
+test("a migrated database retains its own identity secret after backup and restore", async (t) => {
+  const dir = temporary(t);
+  const state = openState(dir, installation(env), true);
+  const imported = "recovery_" + "f".repeat(24);
+  const secret = "a".repeat(64);
+  state.databases.push(imported);
+  state.current = imported;
+  state.identityPeppers = { [imported]: secret };
+  const key = await backup(storageFixture, state, dir);
+  const manifest = join(dir, key + ".dump.json");
+  assert.ok(!readFileSync(manifest, "utf8").includes(secret));
+  state.current = "tickets";
+  const restored = await restore(storageFixture, state, dir, key);
+  assert.ok(state.identityPeppers[restored] === secret);
+  assert.equal(state.identityPeppers.tickets, undefined);
+  const wrong = { ...readPrivate(manifest), identityProject: "other" };
+  writeFileSync(manifest, JSON.stringify(wrong));
+  await assert.rejects(restore(storageFixture, state, dir, key), /does not match/);
+  writeFileSync(
+    join(dir, "instance.private.json"),
+    JSON.stringify({ ...state, identityPeppers: { unknown: secret } })
+  );
+  assert.throws(() => openState(dir, installation(env), false), /does not match/);
+});
+
+test("an offline move cannot take over an installer lock or write under the web registry", async (t) => {
+  const dir = temporary(t);
+  const routes = temporary(t);
+  const entry = { id: "harbor", status: "pending" };
+  const previous = process.env.SELF_HOST_DIR;
+  t.after(() => {
+    if (previous === undefined) delete process.env.SELF_HOST_DIR;
+    else process.env.SELF_HOST_DIR = previous;
+  });
+  process.env.SELF_HOST_DIR = dir;
+  const lock = join(dir, "setup.lock");
+  writeFileSync(lock, "other installer");
+  await assert.rejects(stageMove(join(routes, "registry"), entry, "stage-managed"), /locked/);
+  assert.equal(readFileSync(lock, "utf8"), "other installer");
+  await assert.rejects(
+    stageMove(join(dir, "registry"), entry, "stage-self-host"),
+    /outside the web registry/
+  );
+});
+
+test("a failed copy comparison leaves both selections unchanged without rebinding the database", async (t) => {
+  const dir = temporary(t);
+  const other = temporary(t);
+  const state = openState(dir, installation(env), true);
+  const destination = openState(
+    other,
+    { id: "harbor", host: state.host, api: "http://127.0.0.1:4500" },
+    true
+  );
+  const source = { dir, state, compose: storageFixture };
+  let rebound = false;
+  const target = {
+    dir: other,
+    state: destination,
+    compose(args, options) {
+      if (options?.input?.includes("UPDATE installation_scope")) rebound = true;
+      return storageFixture(args, options);
+    }
+  };
+  const file = join(other, "instance.private.json");
+  const before = readFileSync(file);
+  await assert.rejects(
+    copyInstallation(source, target, () => {
+      throw new Error("inventory mismatch");
+    }),
+    /inventory mismatch/
+  );
+  assert.equal(rebound, false);
+  assert.ok(readFileSync(file).equals(before));
+  assert.equal(state.current, "tickets");
+  assert.deepEqual(destination.databases, ["tickets"]);
 });

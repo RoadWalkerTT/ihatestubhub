@@ -9,7 +9,7 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 | **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
 | **P1 · In progress** | Guided self-hosting | A small team can install, configure email, payment and backups, check readiness and upgrade on its own server without a hosted account. |
 | **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
-| **P3** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
+| **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
 | **P5** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
 
@@ -48,6 +48,14 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P2.2 · Local rehearsal** · [Guide an administrator](docs/ORGANIZER.md#publish-your-first-free-event) through publishing a free event and inviting staff to its gate. Test resuming after a reload, mobile layouts and role restrictions.
 - [x] **P2.3 · Local rehearsal** · [Measure sign-in through the first publicly visible event](docs/ORGANIZER_TRIAL.md) on desktop and phone layouts. Check the published template, free event, gate invitation and 15-minute boundary with simulated providers.
 - [ ] **Next · P2.3 · First-time organizers** · Run `npm run trial:organizer` with new participants. Report independent and assisted outcomes, incomplete attempts and gate invitations. Verify the under-15-minute target separately on a pilot with a prepared payment account. Paid sales still depend on the P0 deployment checks.
+
+### P3 · Optional managed hosting
+
+- [x] **P3.1 · Operator-assisted onboarding** · [Start a shared website and onboard a team](docs/MANAGED_HOSTING.md#bring-a-team-online) with isolated services, private mail settings and a pending domain. Exercise organizer sign-in through the web proxy after simulated DNS and TLS verification.
+- [x] **P3.2 · Organization management** · Check the route, private API, organizer, published site, events and gate assignments. [Sample each stack](docs/MANAGED_HOSTING.md#estimate-isolated-hosting-costs) and estimate monthly cost using operator-supplied rates.
+- [x] **P3.3 · Same-host rehearsal** · [Stage free-event sites in both directions](docs/MANAGED_HOSTING.md#move-a-free-event-site) while retaining the original databases. Check branding, tickets, signed admissions, gate assignments and fresh sign-in.
+- [ ] **Next · P3.4** · Rehearse moving a free-event organization between separate hosts, including protected transfer, verified rollback and offboarding offline scanners. Keep provider-bound and paid migrations separate until their callbacks and account ownership can be reconciled.
+- [ ] Compare representative sales and scanning loads against actual per-company hosting and support costs before deciding whether to pool any resources. Keep the isolated option.
 
 ## Available in v0.6.0
 

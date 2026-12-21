@@ -11,8 +11,15 @@ import { connect } from "node:tls";
 import { pathToFileURL } from "node:url";
 import { companyPath, parseManagedRegistry, verificationPrefix } from "@ihatestubhub/core";
 
-const usage =
-  "Usage: npm run company -- init | list | register ID HOST API | challenge ID | verify ID | suspend ID | resume ID | provision ID HOST PORT | start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE | issue ID | renew";
+const usage = [
+  "Usage: npm run company -- COMMAND",
+  "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
+  "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
+  "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
+  "Offline copy: stage-managed ID | stage-self-host ID",
+  "Manual setup: register ID HOST API | provision ID HOST PORT",
+  "Keep private settings out of arguments. See docs/MANAGED_HOSTING.md."
+].join("\n");
 const nonce = () => randomBytes(24).toString("hex");
 const txtName = ({ host }) => verificationPrefix + host;
 const txtValue = ({ challenge }) => "fairfirst-site-verification=" + challenge;
@@ -178,7 +185,13 @@ function find(registry, id) {
 
 export async function administer(file, args, checks = liveChecks) {
   const [command, id, host, api] = args;
+  if (command === "--help" && args.length === 1) return usage;
   const counts = {
+    onboard: 4,
+    status: 2,
+    usage: 2,
+    "stage-managed": 2,
+    "stage-self-host": 2,
     provision: 4,
     start: 2,
     stop: 2,
@@ -224,12 +237,22 @@ export async function administer(file, args, checks = liveChecks) {
     }
     const registry = readRegistry(file);
     if (command === "renew") return await renew(file, registry, checks);
-    if (command === "provision") {
+    if (command === "provision" || command === "onboard") {
       const entry = { id, host, api: loopbackOrigin(api), status: "pending", challenge: nonce() };
       registry.companies.push(entry);
       parseManagedRegistry(JSON.stringify(registry));
-      await manageStack(file, entry, command, undefined, checks.ready);
+      if (command === "onboard") {
+        const { onboard } = await import("./managed-hosting.mjs");
+        await onboard(file, entry, checks.ready);
+      } else await manageStack(file, entry, command, undefined, checks.ready);
       saveRegistry(file, registry);
+      if (command === "onboard")
+        return [
+          "Private stack ready. The domain is pending.",
+          "Publish this DNS record and configure HTTPS at the shared web service.",
+          instructions(entry),
+          "Run npm run company -- verify " + id + " then npm run company -- status " + id + "."
+        ].join("\n");
       return instructions(entry);
     }
     if (command === "register") {
@@ -239,6 +262,14 @@ export async function administer(file, args, checks = liveChecks) {
       return instructions(entry);
     }
     const current = find(registry, id);
+    if (command === "status" || command === "usage") {
+      const { inspectCompany } = await import("./managed-hosting.mjs");
+      return await inspectCompany(file, current, command, checks.ready);
+    }
+    if (command === "stage-managed" || command === "stage-self-host") {
+      const { stageMove } = await import("./hosting-migration.mjs");
+      return await stageMove(file, current, command);
+    }
     let next;
     if (["start", "stop", "backup", "restore", "switch", "databases"].includes(command))
       return await manageStack(file, current, command, host, checks.ready);

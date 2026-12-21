@@ -2,6 +2,8 @@
 
 The v0.8 preview runs one Next.js web service in front of **one private API and database per company**. Each company manages its own site, events, staff, wallet balances, gate records and payments. Platform operators configure the mapping. Customers and staff sign in at the company's hostname.
 
+For persistent free-event sites, follow [optional managed hosting](MANAGED_HOSTING.md). It covers the shared web service, private onboarding, resource estimates and moving a guided installation in either direction.
+
 ## Try two companies locally
 
 After installing dependencies, run the following commands from the project root.
@@ -102,6 +104,8 @@ Use this example as the value of **`COMPANY_ROUTES_JSON`** on the web service on
 The web service is trusted to reach all configured APIs. The [single-host operations guide](COMPANY_OPERATIONS.md) covers local provisioning, certificate hooks and database recovery. The cloud templates provision a standalone stack. Cloud automation for multiple companies and live checks remain on the [roadmap](../ROADMAP.md).
 
 ## Existing installations and migration
+
+For a site installed with `npm run setup`, use [the guided move](MANAGED_HOSTING.md#move-a-free-event-site). Its database is already bound. The standalone instructions below apply to installations without a company ID.
 
 Leaving all company settings empty preserves standalone routing, session cookies and public configuration. The first start records the database's scope in the single row of `installation_scope`. The empty string identifies a standalone installation. A different or missing company ID on a bound database stops startup and rolls back the schema transaction. The API also refuses to claim an existing populated, unmarked ticket database as a new company.
 

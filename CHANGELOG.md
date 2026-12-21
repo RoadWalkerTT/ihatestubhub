@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Optional managed hosting
+- Added [operator-assisted hosting](docs/MANAGED_HOSTING.md) with a shared loopback web process, private per-company mail setup, route and stack diagnostics, and resource estimates from operator-supplied rates.
+- Added offline staging between guided self-hosting and managed hosting for free-event sites on the same host. The operator reviews an inactive copy before selecting it. Original databases remain available.
+
 ### Website templates and organizer onboarding
 - Added Live music, Performing arts and Community templates with locally served artwork, editable text in five languages, private drafts and undo.
 - Added an [administrator guide](docs/ORGANIZER.md#publish-your-first-free-event) in the studio for publishing a free event and inviting gate staff. The guide can resume the invitation after a reload in the same tab.

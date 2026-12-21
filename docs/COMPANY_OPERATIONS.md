@@ -6,6 +6,8 @@ A platform operator can run a dedicated API, PostgreSQL database and Redis insta
 
 This workflow uses production-mode authentication and persistent data. It defaults to free tickets with simulated charges disabled. It disables demo seeding, preview codes and sandbox resets. It does not create cloud infrastructure, change public DNS or send invitation emails.
 
+For guided free-event onboarding, start with the [managed hosting guide](MANAGED_HOSTING.md). Use `onboard` for a new team with a mail relay, `status` for setup progress and `usage` to [estimate hosting costs](MANAGED_HOSTING.md#estimate-isolated-hosting-costs). The lower-level `provision` workflow below also supports custom provider settings.
+
 ## Rehearse locally
 
 Install Node.js 22, Docker with Compose v2 and OpenSSL. Use a local Docker Unix socket. Run the following from the repository root.

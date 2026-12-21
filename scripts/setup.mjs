@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { X509Certificate } from "node:crypto";
 import { createServer } from "node:net";
 import {
   closeSync,
@@ -7,7 +6,6 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readdirSync,
   realpathSync,
   unlinkSync
@@ -28,6 +26,7 @@ import {
   loopbackOrigin,
   openState,
   readPrivate,
+  relayCertificate,
   startStack
 } from "./company-stack.mjs";
 
@@ -90,6 +89,11 @@ export function installation(env) {
   } catch {
     throw new SetupError("Choose a web port between 1024 and 65535.");
   }
+  const mail = mailSettings(env);
+  return { id, host, api, selfHost: { port, mail } };
+}
+
+export function mailSettings(env) {
   const address = staffEmail.safeParse(env.ORGANIZER_EMAIL);
   requireSetting(address.success, "Enter a valid dedicated organizer email address.");
   requireSetting(
@@ -108,10 +112,10 @@ export function installation(env) {
       "Supply an HTTPS mail relay URL without credentials or query parameters and a private bearer token."
     );
   }
-  return { id, host, api, selfHost: { port, mail } };
+  return mail;
 }
 
-function existing(dir) {
+export function existing(dir) {
   const file = join(dir, stateName);
   requireSetting(lstatSync(file).isFile(), "The saved instance must be a regular private file.");
   let saved;
@@ -152,14 +156,20 @@ function existing(dir) {
   return state;
 }
 
-async function guidedEntry(env) {
-  const fields = [
-    ["SELF_HOST_ORIGIN", "Public HTTPS origin"],
-    ["SELF_HOST_PORT", "Loopback web port [3000]"],
-    ["ORGANIZER_EMAIL", "Organizer inbox (hidden)"],
-    ["OTP_DELIVERY_URL", "HTTPS mail relay endpoint (hidden)"],
-    ["OTP_DELIVERY_TOKEN", "Relay bearer token (hidden)"]
-  ];
+const mailFields = [
+  ["ORGANIZER_EMAIL", "Organizer inbox (hidden)"],
+  ["OTP_DELIVERY_URL", "HTTPS mail relay endpoint (hidden)"],
+  ["OTP_DELIVERY_TOKEN", "Relay bearer token (hidden)"]
+];
+
+export async function guidedEntry(env, mailOnly = false) {
+  const fields = mailOnly
+    ? mailFields
+    : [
+        ["SELF_HOST_ORIGIN", "Public HTTPS origin"],
+        ["SELF_HOST_PORT", "Loopback web port [3000]"],
+        ...mailFields
+      ];
   const inputs = {};
   const interactive = process.stdin.isTTY && process.stderr.isTTY;
   let hidden = false;
@@ -189,10 +199,10 @@ async function guidedEntry(env) {
         if (hidden) process.stderr.write("\n");
       }
       if (key === "SELF_HOST_PORT" && !value) value = "3000";
-      requireSetting(value, "Set " + key + " privately or run setup in an interactive terminal.");
+      requireSetting(value, "Set " + key + " privately or retry in an interactive terminal.");
       inputs[key] = value;
     }
-    return installation(inputs);
+    return mailOnly ? mailSettings(inputs) : installation(inputs);
   } finally {
     if (terminal) terminal.close();
   }
@@ -235,14 +245,9 @@ async function checkPort(port) {
 }
 
 export function checkRelayCA(dir) {
-  const path = join(dir, "relay-ca.pem");
-  if (!existsSync(path)) return;
   try {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.size > 65536) throw new Error();
-    const pem = readFileSync(path, "utf8").trim();
-    if (!pem.startsWith("-----BEGIN CERTIFICATE-----") || pem.includes("PRIVATE KEY")) throw new Error();
-    const cert = new X509Certificate(pem);
+    const cert = relayCertificate(dir);
+    if (!cert) return;
     if (Date.parse(cert.validFrom) > Date.now() || Date.parse(cert.validTo) <= Date.now())
       throw new SetupError(
         "Check the server clock and replace the expired or not-yet-valid relay-ca.pem certificate."
