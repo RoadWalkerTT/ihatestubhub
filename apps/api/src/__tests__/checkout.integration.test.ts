@@ -341,6 +341,34 @@ describe("Private customer enrollment", () => {
 });
 
 describe("Hosted primary checkout", () => {
+  it("resumes cancelled checkout, then recovers a paid replacement from a lost create response", async () => {
+    const { draw, changes, paid, db, create, webhook } = await venue();
+    const { claim, status } = await draw();
+    const first = await (await claim()).json();
+    expect(create.mock.calls[0]![0].cancel_url).toBe(
+      "https://tickets.example.invalid/?checkout=" + first.checkoutId + "&cancelled=1"
+    );
+    expect(await (await status(first.checkoutId)).json()).toMatchObject({ status: "PENDING" });
+    expect(await (await claim()).json()).toEqual(first);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(tickets)).toHaveLength(0);
+    changes.status = "expired";
+    expect((await webhook(first.checkoutId, "expired")).ok).toBe(true);
+    create.mockRejectedValueOnce(new Error("Reply lost after session creation"));
+    expect((await claim()).ok).toBe(false);
+    const replacement = create.mock.calls[1]![0].client_reference_id!;
+    expect(replacement).not.toBe(first.checkoutId);
+    paid(replacement);
+    expect((await webhook(first.checkoutId, "async_payment_failed")).ok).toBe(true);
+    expect(await db.select().from(orders)).toHaveLength(0);
+    const result = await Promise.all([webhook(replacement), webhook(replacement, "async_payment_succeeded")]);
+    expect(result.every((response) => response.ok)).toBe(true);
+    expect(await (await status(replacement)).json()).toMatchObject({ status: "PAID" });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(await db.select().from(orders)).toMatchObject([{ paymentIntentId: "pi_" + replacement }]);
+    expect(await db.select().from(tickets)).toHaveLength(2);
+  });
+
   it("requires an operator-controlled HTTPS origin without a path for Stripe returns", () => {
     for (const value of ["", "http://tickets.example.invalid", "https://tickets.example.invalid/path"]) {
       expect(() => new StripePaymentAdapter(randomUUID(), value)).toThrow(/WEB_ORIGIN/);

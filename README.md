@@ -125,6 +125,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+Run `npm run test:payments` to exercise [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) locally with simulated Stripe responses. The test suite uses no payment credentials.
+
 To check customer, organizer and staff sign-in locally, run `npm run test:signin` after building. It uses OpenSSL, disposable HTTPS services and a simulated inbox. See the [sign-in checks](./docs/ORGANIZER.md#verify-email-sign-in).
 
 Start the interactive demo on `http://localhost:4000` with six sample events.

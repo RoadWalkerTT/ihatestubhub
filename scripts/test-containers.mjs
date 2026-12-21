@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +69,20 @@ try {
       }
     `, service);
   }
+  // Whitespace and non-ASCII bytes must reach the verifier unchanged.
+  const payload = JSON.stringify({ id: random(), type: "ping", data: { object: { label: "試演" } } }, null, 2);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac("sha256", env.STRIPE_WEBHOOK_SECRET).update(timestamp + "." + payload).digest("hex");
+  const deliver = body => fetch(`http://${address}/api-proxy/webhooks/stripe`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "stripe-signature": `t=${timestamp},v1=${signature}` },
+    body,
+    signal: AbortSignal.timeout(5000)
+  });
+  assert.equal((await deliver(payload + " ")).status, 400);
+  assert.deepEqual(await (await deliver(payload)).json(), { processed: true, action: "ping" });
+  console.log("Signed webhook delivery through the web proxy passed.");
+
   const page = await get("/");
   assert.equal(page.status, 200);
   const html = await page.text();
@@ -180,13 +194,27 @@ try {
       import { MockPaymentAdapter } from "./apps/api/dist/adapters/payment.js";
       import { DefaultIdentityAdapter } from "./apps/api/dist/adapters/identity.js";
       import { createDatabase } from "./apps/api/dist/db/client.js";
-      import { tickets, orders } from "./apps/api/dist/db/schema.js";
+      import { tickets, orders, identities, pendingStripeDisputes, ticketAuditEvents } from "./apps/api/dist/db/schema.js";
+      import { signStripeWebhookPayload } from "./apps/api/dist/services/webhook.service.js";
       import { provisionOperator } from "./apps/api/dist/services/staff.service.js";
       import { CheckoutService } from "./apps/api/dist/services/checkout.service.js";
       const database = new URL(process.env.DATABASE_URL);
       database.pathname = "/company_test";
       const {db,close} = await createDatabase({ databaseUrl:database.href, companyId:"north" });
       const interrupt = process.argv[1] === "interrupt";
+      const dispute = async () => {
+        const body = JSON.stringify({
+          id:"local-delivery", type:"charge.dispute.created",
+          data:{ object:{id:"local-dispute", payment_intent:"local-receipt",reason:"duplicate"} }
+        });
+        const response = await app.request("/companies/north/webhooks/stripe", {
+          method:"POST",body,headers:{
+            "stripe-signature":signStripeWebhookPayload(body,process.env.STRIPE_WEBHOOK_SECRET)
+          }
+        });
+        assert.equal(response.status,200);
+        return (await response.json()).action;
+      };
       const identityAdapter = new DefaultIdentityAdapter();
       let created = 0;
       let started = false;
@@ -221,8 +249,10 @@ try {
         await ticketing.runLotteryDraw({eventId:event.id,publicBeacon:"draw"});
         await new CheckoutService(db,hostedCheckout,paymentAdapter,identityAdapter).start(entry.id,fan.id);
         assert.equal(created,1);
+        assert.equal(await dispute(), "DISPUTE_QUEUED");
         started = true;
       }
+      assert.equal((await db.select().from(pendingStripeDisputes)).length,1);
       const [item] = (await list()).items;
       assert.equal(item.status,"PENDING");
       if (!interrupt) assert.equal(item.checks[0].outcome,"STARTED");
@@ -234,11 +264,15 @@ try {
       assert.equal(created,0);
       assert.equal((await db.select().from(tickets)).length,1);
       assert.equal((await db.select().from(orders)).length,1);
+      assert.equal((await db.select().from(pendingStripeDisputes)).length,0);
+      assert.deepEqual(await Promise.all([dispute(),dispute()]),["DISPUTE_ALREADY_RECORDED","DISPUTE_ALREADY_RECORDED"]);
+      assert.equal((await db.select().from(identities)).find(row=>row.role==="FAN").riskScore,50);
+      assert.equal((await db.select().from(ticketAuditEvents)).filter(row=>row.action==="CHARGEBACK_DISPUTE_OPENED").length,1);
       assert.deepEqual((await list()).items[0].checks.map(c=>c.outcome),["CHECKED","STARTED"]);
       await close();
     `, phase);
   }
-  console.log("Payment review recovered across a process restart on PostgreSQL.");
+  console.log("Payment review and a queued dispute recovered across a process restart on PostgreSQL.");
 
   for (const dependency of ["redis", "postgres"]) {
     compose("stop", dependency);

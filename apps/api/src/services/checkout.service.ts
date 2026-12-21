@@ -3,6 +3,7 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import type { IdentityVerificationAdapter } from "../adapters/identity.js";
 import type { PaymentAdapter } from "../adapters/payment.js";
 import type { HostedCheckout } from "../adapters/stripe-checkout.js";
+import { applyPendingDisputes } from "./dispute.service.js";
 import type { AppDb } from "../db/client.js";
 import { hostedCheckouts, identities } from "../db/schema.js";
 import { TicketingService } from "./ticketing.service.js";
@@ -104,13 +105,14 @@ export class CheckoutService {
       if (current.fulfillmentFailed && result.status !== "PAID")
         throw new Error("Previously verified payment requires review.");
       if (result.status === "PAID") {
-        await new TicketingService(tx, this.payments, this.identity).issueLotteryWin(
+        const { order } = await new TicketingService(tx, this.payments, this.identity).issueLotteryWin(
           {
             lotteryEntryId: current.entryId,
             identityId: current.identityId
           },
           { amountCents: current.amountCents, currency: current.currency, charge: result.charge }
         );
+        await applyPendingDisputes(tx, result.charge.paymentIntentId, order);
       }
       await tx
         .update(hostedCheckouts)

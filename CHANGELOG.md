@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Payment recovery
+- Repeating an Auto-Buy cancellation after losing the response succeeds for the original buyer. An active reservation still blocks cancellation.
+- The API now queues signed disputes that arrive before an order, freezes refunds under review and keeps a verified refund reference when a dispute interrupts processing. Refund failures reported after a dispute retain the hold.
+- Webhook verification accepts overlapping Stripe signatures during secret rotation. Run [the local recovery tests](docs/DEPLOYMENT.md#payment-recovery-tests) before a provider rehearsal.
+
 ### Organizer payment dashboard
 - Administrators and finance staff can search company payment activity, inspect failed ticket issuance and track refunds in [Finance](docs/ORGANIZER.md#review-payment-activity). Only administrators can recheck existing provider records. Each attempt records its operator and outcome.
 - The API persists failed issuance and interrupted checks. Local tests cover provider outages, process restarts, simultaneous callbacks and recovery without a duplicate charge.

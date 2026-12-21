@@ -1142,10 +1142,11 @@ export class ExchangeService {
   async reconcileRefund(id: string, refundId: string) {
     const [item] = await this.db.select().from(pendingSettlements).where(eq(pendingSettlements.id, id));
     if (
+      !refundId ||
       !item?.attemptedAt ||
       !this.checkout ||
       item.settlementRoute !== "NATIVE_REFUND" ||
-      item.status === "FROZEN_DISPUTE" ||
+      (item.status === "FROZEN_DISPUTE" && item.settlementRefId) ||
       (item.settlementRefId && item.settlementRefId !== refundId)
     )
       return;
@@ -1176,18 +1177,58 @@ export class ExchangeService {
   ) {
     const id = item.id;
     return this.db.transaction(async (tx) => {
-      const [saved] = await tx
-        .update(pendingSettlements)
-        .set({ status, settlementRefId: refundId })
-        .where(
-          and(
-            eq(pendingSettlements.id, id),
-            eq(pendingSettlements.status, item.status),
-            eq(pendingSettlements.releaseAt, item.releaseAt)
+      // Lock the buyer order first, as dispute creation does. A refund that
+      // appeared settled can still fail after the dispute was recorded.
+      let nextStatus = status;
+      if (item.status === "RELEASED" && status === "REFUND_REVIEW") {
+        await tx
+          .select({ id: orders.id })
+          .from(orders)
+          .where(eq(orders.id, item.buyerOrderId))
+          .for("update");
+        const [dispute] = await tx
+          .select({ id: ticketAuditEvents.id })
+          .from(ticketAuditEvents)
+          .where(
+            and(
+              eq(ticketAuditEvents.eventId, item.eventId),
+              eq(ticketAuditEvents.action, "CHARGEBACK_DISPUTE_OPENED"),
+              sql`${ticketAuditEvents.metadata}->>'orderId' = ${item.buyerOrderId}`
+            )
           )
-        )
-        .returning();
-      if (!saved || status === "HELD") return false;
+          .limit(1);
+        if (dispute) nextStatus = "FROZEN_DISPUTE";
+      }
+      const [current] = await tx
+        .select()
+        .from(pendingSettlements)
+        .where(eq(pendingSettlements.id, id))
+        .for("update");
+      if (!current || (current.settlementRefId && current.settlementRefId !== refundId)) return false;
+
+      // A dispute cannot retract a refund already sent to Stripe. Preserve
+      // its verified reference once, without releasing the local hold.
+      if (current.status === "FROZEN_DISPUTE") {
+        if (current.settlementRefId || !refundId || !current.amountCents) return false;
+        await tx.update(pendingSettlements).set({ settlementRefId: refundId }).where(eq(pendingSettlements.id, id));
+        await tx.insert(ticketAuditEvents).values({
+          id: uid("aud"),
+          eventId: current.eventId,
+          actorIdentityId: null,
+          action: "SELLER_REFUND_DURING_DISPUTE",
+          metadata: {
+            pendingSettlementId: id,
+            providerStatus: status === "RELEASED" ? "SUCCEEDED" : status === "HELD" ? "PENDING" : "FAILED"
+          }
+        });
+        return false;
+      }
+      if (current.status !== item.status || current.releaseAt.getTime() !== item.releaseAt.getTime()) return false;
+      await tx
+        .update(pendingSettlements)
+        .set({ status: nextStatus, settlementRefId: refundId })
+        .where(eq(pendingSettlements.id, id));
+      if (status === "HELD") return false;
       if (status === "RELEASED")
         await tx
           .update(exchangeListings)
@@ -1198,7 +1239,7 @@ export class ExchangeService {
         eventId: item.eventId,
         actorIdentityId: item.sellerIdentityId,
         action: status === "RELEASED" ? "SELLER_REFUND_CONFIRMED" : "SELLER_REFUND_REVIEW",
-        metadata: { pendingSettlementId: id, settlementRefId: refundId, amountCents: item.amountCents }
+        metadata: { pendingSettlementId: id, settlementRefId: refundId, amountCents: item.amountCents, status: nextStatus }
       });
       return status === "RELEASED";
     });

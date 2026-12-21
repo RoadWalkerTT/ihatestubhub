@@ -99,7 +99,24 @@ Run the following checks with a test account before opening sales. Use a paid ti
 
 The API worker runs every 30 seconds. Administrators can trigger reconciliation with `POST /api/admin/jobs/expire-offers` and `POST /api/admin/jobs/release-settlements`. These jobs respect retry delays and never override a dispute. If a refund needs review, compare the original payment, amount, currency and `settlement` metadata against the company's provider records. After fixing routing or delivery, resend the matching signed refund event. The API retrieves the provider refund by ID before updating the ledger. If there is no confirmed refund, keep the item under review and investigate with the provider before issuing any money manually. Use [Finance → Payment activity](ORGANIZER.md#review-payment-activity) for individual checks. Administrators can recheck an existing provider record without running either maintenance job.
 
-On upgrade, the API adds `fulfillment_failed` flags to both checkout tables and creates a private `payment_rechecks` log. Back up the company database first. Previously unresolved attempts appear as pending until another verification identifies a failure. Run `npm run test:containers` locally to exercise an interrupted administrator check and recovery in a new process against disposable PostgreSQL. This test uses a simulated provider.
+On upgrade, the API adds `fulfillment_failed` flags to both checkout tables and creates a private `payment_rechecks` log and a `pending_stripe_disputes` table. Back up the company database first. Previously unresolved attempts appear as pending until another verification identifies a failure.
+
+### Payment recovery tests
+
+From the repository root, run `npm run test:payments` for the API tests. Run `npm run test:containers` with Docker for signed delivery through the web proxy and a process restart using disposable PostgreSQL and Redis. After building, run `npm run test:e2e -- e2e/customer.spec.ts` to check what a customer sees on returning from checkout. All three use simulated payments.
+
+| Scenario | Expected result |
+| --- | --- |
+| Customer leaves an open checkout | The wallet can resume the same session. A cancellation URL alone cannot release a reservation or confirm payment. |
+| Buyer cancels Auto-Buy and retries after a lost response | The original buyer receives confirmation again. A delayed setup notification cannot restore consent. Cancellation after matching is rejected. |
+| A payment or refund lookup fails | Fix the outage and resend the same event through the provider. The API reads the provider record again. Duplicate deliveries leave one order, one replacement ticket per seat and a single refund obligation. |
+| A dispute arrives before fulfillment | The company database holds the dispute until the matching payment creates an order. The same transaction records the dispute and freezes the buyer order’s unreleased seller settlement. Replays do not add a second risk adjustment. |
+| A refund fails after apparent success | The settlement returns to review or stays frozen if the order has a dispute. A disputed refund already submitted to Stripe can still complete there. The API keeps its verified reference and records `SELLER_REFUND_DURING_DISPUTE` when that reference first arrives during the hold. |
+| Signing secret rotation | The endpoint accepts a valid signature for its configured secret in either position and rejects stale timestamps and changed request bodies. |
+
+For a provider sandbox rehearsal, use the company’s own webhook endpoint. Follow [Stripe’s delivery and replay guide](https://docs.stripe.com/webhooks#event-delivery-behaviors) and [refund event guide](https://docs.stripe.com/refunds#refund-events). Compare the wallet, Finance, gate evidence and provider records. Use provider redelivery so the request has a fresh signature. A dispute hold requires manual review. Check the provider before taking any action on a refund already submitted.
+
+If a dispute remains in `pending_stripe_disputes`, compare the payment intent and delivery IDs with the provider and investigate missing checkout events or routing. Unmatched records remain queued until the corresponding order commits. The API handles dispute opening only. It cannot automatically resolve disputes or reverse a refund the provider already processed.
 
 ## Production Go-Live Checklist
 

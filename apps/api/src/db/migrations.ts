@@ -217,6 +217,17 @@ CREATE TABLE IF NOT EXISTS ticket_audit_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- A signed dispute can arrive before the provider payment has produced a local order.
+CREATE TABLE IF NOT EXISTS pending_stripe_disputes (
+  id TEXT PRIMARY KEY,
+  payment_intent_id TEXT NOT NULL,
+  webhook_event_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS pending_dispute_intent ON pending_stripe_disputes(payment_intent_id);
+CREATE INDEX IF NOT EXISTS order_payment_intent ON orders(payment_intent_id);
+
 CREATE TABLE IF NOT EXISTS pending_settlements (
   id TEXT PRIMARY KEY,
   listing_id TEXT NOT NULL UNIQUE REFERENCES exchange_listings(id) ON DELETE CASCADE,

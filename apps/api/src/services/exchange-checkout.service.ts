@@ -7,6 +7,7 @@ import {
 } from "@ihatestubhub/core";
 import { meetsVerificationLevel } from "../adapters/identity.js";
 import type { AutoPrice, CheckoutResult, HostedCheckout, SetupResult } from "../adapters/stripe-checkout.js";
+import { applyPendingDisputes } from "./dispute.service.js";
 import type { AppDb } from "../db/client.js";
 import {
   events,
@@ -189,7 +190,15 @@ export class ExchangeCheckout {
           )
         )
         .returning();
-      if (!cancelled) throw new Error("Entry is unavailable or already reserved.");
+      if (!cancelled) {
+        // A client may retry after losing the response to a committed cancellation.
+        const [previous] = await tx
+          .select({ id: queue.id })
+          .from(queue)
+          .where(and(eq(queue.id, waitlistId), eq(queue.identityId, identityId), eq(queue.status, "CANCELLED")));
+        if (previous) return;
+        throw new Error("Entry is unavailable or already reserved.");
+      }
       const [setup] = await tx
         .update(payments)
         .set({ status: "CANCELLED" })
@@ -468,12 +477,17 @@ export class ExchangeCheckout {
         )
           throw new Error("Exchange reservation changed.");
         if (result.status === "PAID") {
-          await this.exchange.recordSale(tx, {
+          const sale = await this.exchange.recordSale(tx, {
             ev,
             listing,
             buyerEntry: entry,
             now,
             buyerCharge: result.charge
+          });
+          await applyPendingDisputes(tx, result.charge.paymentIntentId, {
+            id: sale.buyerOrderId!,
+            eventId: ev.id,
+            identityId: entry.identityId
           });
         } else {
           // Return to the regular expiry worker only after a terminal result.

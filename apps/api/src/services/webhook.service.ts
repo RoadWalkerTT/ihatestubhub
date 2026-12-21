@@ -1,14 +1,7 @@
 import crypto from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import Stripe from "stripe";
 import type { AppDb } from "../db/client.js";
-import {
-  gateCheckins,
-  identities,
-  orders,
-  pendingSettlements,
-  ticketAuditEvents,
-  tickets
-} from "../db/schema.js";
+import { receiveDispute } from "./dispute.service.js";
 
 export interface StripeWebhookPayload {
   id: string;
@@ -57,23 +50,27 @@ export function verifyStripeWebhookSignature(
   nowUnixSec = Math.floor(Date.now() / 1000)
 ): boolean {
   if (!signatureHeader) return false;
-  const parts = Object.fromEntries(
-    signatureHeader.split(",").map((kv) => {
-      const [k, v] = kv.split("=");
-      return [k?.trim(), v?.trim()];
-    })
-  );
-  const timestamp = Number(parts.t);
-  const v1 = parts.v1;
-  if (!Number.isFinite(timestamp) || !v1) return false;
+  // Keep the local clock-skew bound in both directions. Stripe's verifier
+  // validates all v1 candidates during an endpoint signing-secret rotation.
+  const fields = signatureHeader.split(",").map((part) => part.trim());
+  const timestamps = fields.filter((part) => part.startsWith("t="));
+  if (timestamps.length !== 1 || !/^t=\d+$/.test(timestamps[0]!)) return false;
+  const timestamp = Number(timestamps[0]!.slice(2));
   if (Math.abs(nowUnixSec - timestamp) > toleranceSeconds) return false;
-
-  const expected = crypto.createHmac("sha256", webhookSecret).update(`${timestamp}.${rawBody}`).digest("hex");
-
-  const bufA = Buffer.from(expected, "hex");
-  const bufB = Buffer.from(v1, "hex");
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  try {
+    return (
+      Stripe.webhooks.signature?.verifyHeader(
+        rawBody,
+        fields.join(","),
+        webhookSecret,
+        toleranceSeconds,
+        undefined,
+        nowUnixSec * 1000
+      ) === true
+    );
+  } catch {
+    return false;
+  }
 }
 
 export class WebhookService {
@@ -133,79 +130,16 @@ export class WebhookService {
       );
       return { processed: true, action: "CHECKOUT_CHECKED" };
     }
-    const paymentIntentId = event.data.object.payment_intent ?? event.data.object.id;
-
-    if (event.type === "charge.dispute.created" && paymentIntentId) {
-      return this.db.transaction(async (tx) => {
-        const [order] = await tx
-          .select()
-          .from(orders)
-          .where(eq(orders.paymentIntentId, paymentIntentId))
-          .for("update");
-
-        if (!order) {
-          return { processed: true, action: "ORDER_NOT_FOUND" };
-        }
-
-        const disputeId = event.data.object.id || event.id;
-        if (!disputeId) throw new Error("Missing dispute reference.");
-        const auditId = "stripe_dispute_" + disputeId;
-        const [existing] = await tx
-          .select({ id: ticketAuditEvents.id })
-          .from(ticketAuditEvents)
-          .where(eq(ticketAuditEvents.id, auditId));
-        if (existing) return { processed: true, action: "DISPUTE_ALREADY_RECORDED" };
-
-        // 1. Freeze any delayed seller settlement tied to this disputed buyer order
-        const frozen = await tx
-          .update(pendingSettlements)
-          .set({ status: "FROZEN_DISPUTE" })
-          .where(and(eq(pendingSettlements.buyerOrderId, order.id), eq(pendingSettlements.status, "HELD")))
-          .returning();
-
-        // 2. Increase buyer risk score to prevent repeat friendly fraud
-        await tx
-          .update(identities)
-          .set({ riskScore: sql`${identities.riskScore} + 50` })
-          .where(eq(identities.id, order.identityId));
-
-        // 3. Gather signed Gate Check-In receipts for chargeback representment evidence
-        const orderTickets = await tx.select().from(tickets).where(eq(tickets.orderId, order.id));
-        const representmentReceipts = [];
-        for (const tkt of orderTickets) {
-          const [chk] = await tx.select().from(gateCheckins).where(eq(gateCheckins.ticketId, tkt.id));
-          if (chk) {
-            representmentReceipts.push({
-              ticketId: tkt.id,
-              gateId: chk.gateId,
-              checkedInAt: chk.checkedInAt,
-              receiptSignatureHex: chk.receiptSignatureHex
-            });
-          }
-        }
-
-        await tx.insert(ticketAuditEvents).values({
-          id: auditId,
-          eventId: order.eventId,
-          ticketId: orderTickets[0]?.id ?? null,
-          actorIdentityId: order.identityId,
-          action: "CHARGEBACK_DISPUTE_OPENED",
-          metadata: {
-            webhookEventId: event.id,
-            paymentIntentId,
-            orderId: order.id,
-            disputeReason: event.data.object.reason ?? "fraudulent",
-            frozenSettlementCount: frozen.length,
-            gateRepresentmentEvidence: representmentReceipts
-          }
-        });
-
-        return {
-          processed: true,
-          action: "DISPUTE_FROZEN_AND_EVIDENCE_COLLECTED",
-          frozenSettlementCount: frozen.length,
-          representmentEvidenceCount: representmentReceipts.length
-        };
+    if (event.type === "charge.dispute.created") {
+      const dispute = event.data.object;
+      const paymentIntentId = dispute.payment_intent;
+      if (!paymentIntentId || typeof paymentIntentId !== "string" || !event.id)
+        throw new Error("Missing dispute reference.");
+      return receiveDispute(this.db, {
+        id: dispute.id || event.id,
+        paymentIntentId,
+        webhookEventId: event.id,
+        reason: dispute.reason ?? "unknown"
       });
     }
 

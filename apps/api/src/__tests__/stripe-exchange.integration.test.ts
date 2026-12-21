@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type Stripe from "stripe";
+import Stripe from "stripe";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
@@ -10,8 +11,11 @@ import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import {
   exchangeListings,
   exchangePayments,
+  identities,
+  ticketAuditEvents,
   orders,
   pendingSettlements,
+  pendingStripeDisputes,
   tickets,
   waitlistEntries
 } from "../db/schema.js";
@@ -65,9 +69,10 @@ function provider() {
     return refunds.get(key);
   });
   const retrieveRefund = vi.fn(async (id: string) => [...refunds.values()].find((r) => r.id === id));
+  const retrieveSession = vi.fn(async (id: string) => sessions.get(id));
   const client = {
     customers: { create: async () => ({ id: "customer" }) },
-    checkout: { sessions: { create, retrieve: async (id: string) => sessions.get(id), expire } },
+    checkout: { sessions: { create, retrieve: retrieveSession, expire } },
     setupIntents: {
       retrieve: async (id: string) =>
         [...sessions.values()].find((s) => s.setup_intent?.id === id)?.setup_intent
@@ -123,6 +128,7 @@ function provider() {
     refund,
     refunds,
     retrieveRefund,
+    retrieveSession,
     update: (status: string) => {
       intent.status = status;
     }
@@ -181,26 +187,18 @@ async function setup(deferred = false) {
   stripe.complete(checkoutId);
   expect((await seller.status(checkoutId)).status).toBe(200);
   const ticket = (await db.select().from(tickets))[0]!;
-  const webhook = (id: string, kind = "completed") => {
-    const body = JSON.stringify({
-      id: randomUUID(),
-      type: "checkout.session." + kind,
-      data: { object: { id: "cs_" + id, client_reference_id: id } }
-    });
-    return app.request("/webhooks/stripe", {
-      method: "POST",
-      body,
-      headers: { "stripe-signature": signStripeWebhookPayload(body, secret) }
-    });
-  };
-  const refundEvent = (refund: Record<string, any>, key = secret) => {
-    const body = JSON.stringify({ id: randomUUID(), type: "refund.updated", data: { object: refund } });
+  const deliver = (type: string, object: object, eventId = randomUUID(), key = secret) => {
+    const body = JSON.stringify({ id: eventId, type, data: { object } });
     return app.request("/webhooks/stripe", {
       method: "POST",
       body,
       headers: { "stripe-signature": signStripeWebhookPayload(body, key) }
     });
   };
+  const webhook = (id: string, kind = "completed") =>
+    deliver("checkout.session." + kind, { id: "cs_" + id, client_reference_id: id });
+  const refundEvent = (refund: Record<string, any>, key = secret) =>
+    deliver("refund.updated", refund, randomUUID(), key);
   const join = (actor = buyer, extra: object = {}) =>
     actor.post("events/" + event.id + "/waitlist", { tierId, ...extra });
   const list = () => seller.post("exchange/listings", { ticketId: ticket.id, requestedPriceCents: 4500 });
@@ -238,6 +236,9 @@ async function setup(deferred = false) {
     buyer,
     other,
     ticket,
+    deliver,
+    app,
+    secret,
     webhook,
     refundEvent,
     join,
@@ -248,6 +249,334 @@ async function setup(deferred = false) {
     later
   };
 }
+
+describe("P0 payment recovery", () => {
+  it("recovers a missed checkout callback during signing secret rotation and rejects stale deliveries", async () => {
+    const { db, app, secret, manual, stripe } = await setup();
+    const { id } = await manual();
+    stripe.complete(id);
+    const payload = JSON.stringify(
+      {
+        id: randomUUID(),
+        type: "checkout.session.completed",
+        data: { object: { id: "cs_" + id, client_reference_id: id } }
+      },
+      null,
+      2
+    );
+    const send = (signature: string, body = payload) =>
+      app.request("/webhooks/stripe", {
+        method: "POST",
+        body,
+        headers: { "stripe-signature": signature }
+      });
+    const now = Math.floor(Date.now() / 1000);
+    const header = (timestamp: number, key = secret) =>
+      Stripe.webhooks.generateTestHeaderString({ payload, secret: key, timestamp });
+    for (const invalid of [header(now - 600), header(now + 600), header(now, randomUUID())]) {
+      expect((await send(invalid)).status).toBe(400);
+    }
+    expect((await send(header(now), payload + " ")).status).toBe(400);
+    expect(await db.select().from(orders)).toHaveLength(1);
+    const valid = header(now).split(",")[1];
+    const rotating = header(now, randomUUID()).split(",")[1];
+    for (const signatures of [
+      [valid, rotating],
+      [rotating, valid]
+    ]) {
+      expect((await send("t=" + now + "," + signatures.join(","))).status).toBe(200);
+    }
+    expect(await db.select().from(orders)).toHaveLength(2);
+    expect(await db.select().from(pendingSettlements)).toHaveLength(1);
+  });
+
+  it("keeps a dispute hold if a confirmed refund fails after the dispute arrives", async () => {
+    const { db, stripe, manual, deliver, webhook, exchange, later, admin } = await setup();
+    const { id } = await manual();
+    const session = stripe.complete(id);
+    await webhook(id);
+    await exchange.processDueSettlements(later(1));
+    const refund = [...stripe.refunds.values()][0]!;
+    const dispute = { id: "dp_" + randomUUID(), payment_intent: session.payment_intent.id };
+    expect((await deliver("charge.dispute.created", dispute)).ok).toBe(true);
+    expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "RELEASED" }]);
+    refund.status = "failed";
+    expect((await deliver("refund.failed", refund)).ok).toBe(true);
+    const [item] = (await (await admin()).list("refunds")).items;
+    expect(item).toMatchObject({ status: "FROZEN_DISPUTE", canRecheck: false });
+    expect(stripe.refund).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    "retains a refund reference when a dispute interrupts creation (lost reply %s)",
+    async (lostReply) => {
+      const { db, stripe, manual, webhook, deliver, exchange, later, refundEvent, admin } = await setup();
+      const { id } = await manual();
+      const session = stripe.complete(id);
+      await webhook(id);
+      const create = stripe.refund.getMockImplementation()!;
+      stripe.refund.mockImplementationOnce(async (body, options) => {
+        const receipt = await create(body, options);
+        await deliver("charge.dispute.created", {
+          id: "dp_" + randomUUID(),
+          payment_intent: session.payment_intent.id
+        });
+        if (lostReply) throw new Error("Lost provider reply");
+        return receipt;
+      });
+      expect((await exchange.processDueSettlements(later(1))).releasedCount).toBe(0);
+      const receipt = [...stripe.refunds.values()][0]!;
+      expect(await db.select().from(pendingSettlements)).toMatchObject([
+        {
+          status: "FROZEN_DISPUTE",
+          settlementRefId: lostReply ? null : receipt.id
+        }
+      ]);
+      if (lostReply) {
+        receipt.amount = 1;
+        expect((await refundEvent(receipt)).ok).toBe(false);
+        expect(await db.select().from(pendingSettlements)).toMatchObject([{ settlementRefId: null }]);
+        receipt.amount = 4500;
+      }
+      expect((await refundEvent(receipt)).ok).toBe(true);
+      expect((await refundEvent(receipt)).ok).toBe(true);
+      const [item] = await db.select().from(pendingSettlements);
+      expect(item).toMatchObject({ status: "FROZEN_DISPUTE", settlementRefId: receipt.id });
+      expect((await (await admin()).check("REFUND", item!.id)).status).toBe(409);
+      await exchange.processDueSettlements(later(20));
+      expect(stripe.refund).toHaveBeenCalledTimes(1);
+      expect(
+        await db
+          .select()
+          .from(ticketAuditEvents)
+          .where(eq(ticketAuditEvents.action, "SELLER_REFUND_DURING_DISPUTE"))
+      ).toMatchObject([
+        {
+          metadata: { pendingSettlementId: item!.id, providerStatus: "SUCCEEDED" }
+        }
+      ]);
+    }
+  );
+
+  it("does not let an in-flight refund lookup overwrite a dispute freeze", async () => {
+    const { db, stripe, manual, webhook, deliver, exchange, later, admin } = await setup();
+    const { id } = await manual();
+    const session = stripe.complete(id);
+    await webhook(id);
+    stripe.behavior.refund = "pending";
+    await exchange.processDueSettlements(later(1));
+    const refund = [...stripe.refunds.values()][0]!;
+    const dashboard = await admin();
+    const [item] = (await dashboard.list("refunds")).items;
+    stripe.retrieveRefund.mockImplementationOnce(async () => {
+      const result = await deliver("charge.dispute.created", {
+        id: "dp_" + randomUUID(),
+        payment_intent: session.payment_intent.id
+      });
+      expect(result.ok).toBe(true);
+      return { ...refund, status: "succeeded" };
+    });
+    expect(await (await dashboard.check("REFUND", item.id)).json()).toMatchObject({
+      outcome: "CHECKED",
+      after: "FROZEN_DISPUTE"
+    });
+    expect((await dashboard.check("REFUND", item.id)).status).toBe(409);
+    await exchange.processDueSettlements(later(5));
+    expect(
+      await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SELLER_REFUND_CONFIRMED"))
+    ).toHaveLength(0);
+    expect(stripe.refund).toHaveBeenCalledTimes(1);
+    expect(stripe.retrieveRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Auto-Buy cancelled through a lost reply, an in-flight setup read and late callbacks", async () => {
+    const { db, stripe, buyer, other, auto, webhook, list, exchange, later } = await setup();
+    const id = await auto();
+    const [entry] = (await readWallet(db, buyer)).exchange;
+    const cancel = "waitlist/" + entry!.waitlistId + "/cancel";
+    stripe.behavior.expire = false;
+    const session = stripe.complete(id);
+    // The provider has authorized the method, but the local verification is still in flight.
+    stripe.retrieveSession.mockImplementationOnce(async () => {
+      expect((await buyer.post(cancel)).ok).toBe(true);
+      return session;
+    });
+    expect((await webhook(id)).ok).toBe(true);
+    expect((await other.post(cancel)).ok).toBe(false);
+    expect((await buyer.post(cancel)).status).toBe(200);
+    expect((await webhook(id)).ok).toBe(true);
+    expect((await list()).ok).toBe(true);
+    await exchange.expireStaleOffers(later(20));
+    expect(await db.select().from(waitlistEntries)).toMatchObject([
+      { status: "CANCELLED", autoBuySetupIntentId: null }
+    ]);
+    expect(await db.select().from(exchangePayments)).toMatchObject([
+      { status: "CANCELLED", setupIntentId: null }
+    ]);
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "OPEN" }]);
+    expect(stripe.charge).not.toHaveBeenCalled();
+    expect(stripe.confirm).not.toHaveBeenCalled();
+    expect(stripe.refund).not.toHaveBeenCalled();
+  });
+
+  it("does not let cancellation or withdrawal release a live resale checkout", async () => {
+    const { db, stripe, seller, buyer, manual, webhook, exchange, later } = await setup();
+    const { id } = await manual();
+    const [listing] = await db.select().from(exchangeListings);
+    expect((await seller.post("exchange/listings/" + listing!.id + "/withdraw")).ok).toBe(false);
+    expect((await buyer.post("waitlist/" + listing!.lockedByWaitlistId + "/cancel")).ok).toBe(false);
+    const session = stripe.sessions.get("cs_" + id)!;
+    session.status = "expired";
+    expect((await webhook(id, "expired")).ok).toBe(true);
+    await exchange.expireStaleOffers(later(1));
+    expect((await seller.post("exchange/listings/" + listing!.id + "/withdraw")).ok).toBe(true);
+    expect((await webhook(id, "expired")).ok).toBe(true);
+    expect(await db.select().from(tickets)).toMatchObject([{ status: "ACTIVE", ownerIdentityId: seller.id }]);
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect(await db.select().from(pendingSettlements)).toEqual([]);
+    expect(stripe.refund).not.toHaveBeenCalled();
+  });
+
+  it("accepts a replay after checkout and refund lookup outages, without duplicating fulfillment", async () => {
+    const { db, stripe, manual, deliver, exchange, later } = await setup();
+    const { id } = await manual();
+    stripe.complete(id);
+    const session = { id: "cs_" + id, client_reference_id: id };
+    const event = randomUUID();
+    const retry = () => deliver("checkout.session.async_payment_succeeded", session, event);
+    stripe.retrieveSession.mockRejectedValueOnce(new Error("private provider detail"));
+    const failed = await retry();
+    expect(failed.ok).toBe(false);
+    expect(await failed.text()).not.toContain("private provider detail");
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect((await Promise.all([retry(), retry()])).every((response) => response.ok)).toBe(true);
+    expect(await db.select().from(orders)).toHaveLength(2);
+    expect(await db.select().from(pendingSettlements)).toHaveLength(1);
+    stripe.behavior.refund = "pending";
+    await exchange.processDueSettlements(later(1));
+    const refund = [...stripe.refunds.values()][0]!;
+    const stale = { ...refund };
+    const refundEvent = randomUUID();
+    const replay = () => deliver("refund.updated", stale, refundEvent);
+    refund.status = "succeeded";
+    stripe.retrieveRefund.mockRejectedValueOnce(new Error("private provider detail"));
+    const outage = await replay();
+    expect(outage.ok).toBe(false);
+    expect(await outage.text()).not.toContain("private provider detail");
+    expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "HELD" }]);
+    const responses = await Promise.all([replay(), replay(), deliver("refund.created", stale)]);
+    expect(responses.every((response) => response.ok)).toBe(true);
+    await exchange.processDueSettlements(later(5));
+    expect(stripe.refund).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(pendingSettlements)).toMatchObject([
+      { status: "RELEASED", settlementRefId: refund.id }
+    ]);
+    expect(
+      await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SELLER_REFUND_CONFIRMED"))
+    ).toHaveLength(1);
+  });
+
+  it("keeps an early dispute through failed Auto-Buy issuance, recovery and a duplicated setup callback", async () => {
+    const { db, stripe, auto, list, webhook, deliver, exchange, later, admin } = await setup();
+    const setupId = await auto();
+    await list();
+    stripe.complete(setupId);
+    stripe.behavior.confirm = "processing";
+    stripe.behavior.loseConfirm = true;
+    expect((await webhook(setupId)).ok).toBe(true);
+    const [attempt] = await db.select().from(exchangePayments).where(eq(exchangePayments.kind, "AUTO"));
+    const dispute = { id: "dp_" + randomUUID(), payment_intent: attempt!.paymentIntentId };
+    expect(await (await deliver("charge.dispute.created", dispute)).json()).toMatchObject({
+      action: "DISPUTE_QUEUED"
+    });
+    stripe.update("succeeded");
+    await db.update(tickets).set({ status: "ACTIVE" });
+    const dashboard = await admin();
+    expect(await (await dashboard.check("AUTO", attempt!.id)).json()).toMatchObject({
+      after: "FULFILLMENT_FAILED"
+    });
+    expect(await db.select().from(pendingStripeDisputes)).toHaveLength(1);
+    expect(await db.select().from(pendingSettlements)).toHaveLength(0);
+    await db.update(tickets).set({ status: "MATCHING_LOCKED" });
+    expect(await (await dashboard.check("AUTO", attempt!.id)).json()).toMatchObject({ after: "PAID" });
+    expect((await webhook(setupId)).ok).toBe(true);
+    await exchange.processDueSettlements(later(2));
+    expect(stripe.charge).toHaveBeenCalledTimes(1);
+    expect(stripe.confirm).toHaveBeenCalledTimes(1);
+    expect(stripe.refund).not.toHaveBeenCalled();
+    expect(await db.select().from(pendingStripeDisputes)).toHaveLength(0);
+    expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "FROZEN_DISPUTE" }]);
+  });
+
+  it("applies a dispute received before a delayed resale order and records buyer risk exactly once", async () => {
+    const { db, stripe, manual, webhook, deliver, buyer, exchange, later, admin } = await setup();
+    const { id } = await manual();
+    const session = stripe.complete(id);
+    const dispute = {
+      id: "dp_" + randomUUID(),
+      payment_intent: session.payment_intent.id,
+      reason: "duplicate"
+    };
+    const notify = () => deliver("charge.dispute.created", dispute);
+    expect((await notify()).ok).toBe(true);
+    expect((await notify()).ok).toBe(true);
+    expect((await webhook(id)).ok).toBe(true);
+    await exchange.processDueSettlements(later(1));
+    expect(stripe.refund).not.toHaveBeenCalled();
+    const [item] = (await (await admin()).list("refunds")).items;
+    expect(item).toMatchObject({ status: "FROZEN_DISPUTE", canRecheck: false });
+    const responses = await Promise.all([notify(), notify()]);
+    for (const response of responses)
+      expect(await response.json()).toMatchObject({ action: "DISPUTE_ALREADY_RECORDED" });
+    expect(await db.select().from(identities).where(eq(identities.id, buyer.id))).toMatchObject([
+      { riskScore: 50 }
+    ]);
+    expect(
+      await db
+        .select()
+        .from(ticketAuditEvents)
+        .where(eq(ticketAuditEvents.action, "CHARGEBACK_DISPUTE_OPENED"))
+    ).toMatchObject([{ metadata: { disputeReason: "duplicate", frozenSettlementCount: 1 } }]);
+  });
+
+  it("holds a late failed refund for review and freezes it on dispute despite stale notifications", async () => {
+    const { db, stripe, manual, webhook, deliver, exchange, later, admin } = await setup();
+    const { id } = await manual();
+    const session = stripe.complete(id);
+    await webhook(id);
+    await exchange.processDueSettlements(later(1));
+    const refund = [...stripe.refunds.values()][0]!;
+    expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "RELEASED" }]);
+    const old = { ...refund };
+    refund.status = "failed";
+    const failure = randomUUID();
+    for (const type of ["refund.failed", "refund.failed", "refund.updated"]) {
+      expect(
+        (
+          await deliver(
+            type,
+            type === "refund.updated" ? old : refund,
+            type === "refund.updated" ? randomUUID() : failure
+          )
+        ).ok
+      ).toBe(true);
+    }
+    expect(
+      await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SELLER_REFUND_REVIEW"))
+    ).toHaveLength(1);
+    const dashboard = await admin();
+    const [review] = (await dashboard.list("refunds")).items;
+    expect(review).toMatchObject({ status: "REFUND_REVIEW", canRecheck: true });
+    const dispute = { id: "dp_" + randomUUID(), payment_intent: session.payment_intent.id };
+    expect((await deliver("charge.dispute.created", dispute)).ok).toBe(true);
+    refund.status = "succeeded";
+    expect((await deliver("refund.updated", refund)).ok).toBe(true);
+    expect((await dashboard.check("REFUND", review.id)).status).toBe(409);
+    await exchange.processDueSettlements(later(5));
+    expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "FROZEN_DISPUTE" }]);
+    expect(stripe.refund).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Stripe exchange", () => {
   it("only inspects existing automatic intents and never confirms, cancels or activates consent", async () => {

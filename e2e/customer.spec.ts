@@ -45,10 +45,15 @@ test("checkout returns require a server confirmation before displaying success",
     data: { challengeId, code: devPreviewCode }
   });
   expect(login.ok()).toBe(true);
+  let checkoutUrl: string | undefined = "https://checkout.example.invalid/" + id;
   let status = "PENDING";
   await page.route("**/api-proxy/api/checkout/" + id + "/status", (route) =>
-    route.fulfill({ json: { checkoutId: id, status } })
+    route.fulfill({ json: { checkoutId: id, status, checkoutUrl } })
   );
+  await page.goto("/?checkout=" + id + "&cancelled=1");
+  await expect(page.getByRole("status").filter({ hasText: "Checkout was not completed" })).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:3428/");
+  checkoutUrl = undefined;
   await page.goto("/?checkout=" + id + "&paid=true");
   await expect(page.getByRole("status").filter({ hasText: "Payment is pending" })).toBeVisible();
   status = "FAILED";

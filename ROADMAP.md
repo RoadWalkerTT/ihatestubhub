@@ -23,7 +23,8 @@ The completed checks below use local simulations. See the [customer and payment 
 - [x] Add [Stripe resale and Auto-Buy](docs/DEPLOYMENT.md#stripe-exchange-and-refund-recovery) with a one-seat limit, explicit price consent, cancellation before matching and provider-confirmed release of expired reservations.
 - [x] Save seller refund obligations with ticket reissue. Reconcile pending refunds by provider ID, recover a lost response through a signed event and flag uncertain results for review. Test concurrent callbacks, delayed charges, failed refunds and duplicate disputes.
 - [x] Add [company payment activity](docs/ORGANIZER.md#review-payment-activity) for administrators and read-only finance staff. Audit rechecks of unresolved payments, failed issuance and refunds. Recover from simulated outages and a PostgreSQL-backed process restart without a second charge.
-- [ ] **Next** · Rehearse cancellations, refunds, disputes, webhook recovery and off-session purchases with each enabled payment provider. Verify email delivery and required identity checks with the organizer's chosen providers.
+- [x] Run the [local payment recovery tests](docs/DEPLOYMENT.md#payment-recovery-tests) for cancelled checkouts, Auto-Buy, delayed refunds, disputes and repeated or out-of-order Stripe webhooks. Verify recovery after a process restart.
+- [ ] **Next** · Repeat the recovery tests in each enabled payment provider’s sandbox. Verify email delivery and required identity checks with the organizer’s chosen providers.
 - [ ] Verify Adyen and TapPay customer payment flows before enabling them for sales.
 - [ ] Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
 

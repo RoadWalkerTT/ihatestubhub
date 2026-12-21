@@ -277,6 +277,14 @@ export const ticketAuditEvents = pgTable("ticket_audit_events", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+export const pendingStripeDisputes = pgTable("pending_stripe_disputes", {
+  id: text("id").primaryKey(),
+  paymentIntentId: text("payment_intent_id").notNull(),
+  webhookEventId: text("webhook_event_id").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const pendingSettlements = pgTable("pending_settlements", {
   id: text("id").primaryKey(),
   listingId: text("listing_id")
