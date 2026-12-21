@@ -53,14 +53,28 @@ The trial used one VM with a two-hour deletion deadline. About 18 minutes 34 sec
 
 ## Try a separate host
 
-Use a disposable server with no previous installation, a test subdomain, a dedicated inbox and an authenticated HTTPS mail relay. Use synthetic event data and keep paid checkout disabled.
+Use a disposable server with no previous installation, a test subdomain you control, a dedicated inbox and an [authenticated HTTPS mail relay](ORGANIZER.md#configure-a-real-deployment). A regular mailbox can receive the code. The API also needs a service that accepts its authenticated JSON request and sends that email. Use synthetic event data and keep paid checkout disabled.
 
 1. Have a new operator follow the [server prerequisites and installer](SELF_HOSTING.md#1-prepare-the-server) from a fresh checkout. Record the revision, start time and any help required. Track infrastructure setup and DNS waiting time separately.
 2. Connect the [HTTPS reverse proxy](SELF_HOSTING.md#3-connect-the-https-hostname). From another network, check public DNS and open the organizer page without a certificate warning. Confirm that `/api-proxy/ready` returns `{"status":"ready"}`.
-3. On the server, run `npm run setup -- status` and then [`npm run setup -- verify`](SELF_HOSTING.md#4-sign-in-as-the-organizer). When prompted, request a fresh code in a private browser window on the second network. Confirm receipt in the dedicated inbox, sign in and confirm the result in the terminal.
+3. On the server, run `npm run setup -- status` and then [`npm run setup -- verify-public`](SELF_HOSTING.md#public-operator-check). When prompted, use a private browser window on the second network, for example a phone on mobile data with Wi-Fi off. Request a fresh code, read it in the dedicated inbox and enter it only on the site. Confirm in the terminal after the studio opens. An old session, passkey or test relay does not count.
 4. Publish a free test event and check its public page. With no other traffic, run `npm run setup -- stop` and then `npm run setup`. Recheck the event from the second network.
 5. [Restore a backup alongside the original](SELF_HOSTING.md#back-up-and-rehearse-a-restore). Verify the reported counts and that the original database remains selected.
 6. Record only the revision, elapsed and hands-on times, assistance, outcome of each check and any failure category. Omit hostnames, inboxes, credentials, codes, logs and personal details. Close test traffic and remove the test DNS record before releasing the address.
+
+### Record the operator result
+
+Start the timer when the new operator opens the guide. Stop after the original database is confirmed selected. Record any intervention by a developer or assistant. If someone else completed part of the installation, identify the assisted step. Keep incomplete checks open. The sign-in command cannot establish first-time status, event persistence or backup recovery by itself.
+
+| Record | What to enter |
+| --- | --- |
+| Revision and operator | Short commit ID, first installation yes or no |
+| Time | Total minutes, hands-on minutes, infrastructure and DNS wait |
+| Server checks | Public addresses, certificate trust, API readiness, new administrator code session |
+| Operator observations | Second network, real inbox receipt, studio access, free event visible after restart |
+| Recovery | Backup restored alongside the original, counts verified, original still selected |
+| Assistance or blockers | None, or step and category without identifying details |
+| Teardown | Test DNS removed, temporary infrastructure removed, temporary mail access revoked |
 
 ### Short Google Cloud trial
 

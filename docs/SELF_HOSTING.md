@@ -70,7 +70,19 @@ npm run setup -- verify
 3. Keep the studio open and type `yes` in the terminal within ten minutes. The check looks for a newly consumed code and a new active session for that administrator in the installation database. Existing sessions and passkey-only sign-ins do not qualify. Press Enter to cancel. Run the command again for a new attempt.
 4. Select **Get started** to [choose a template, publish a free event and invite gate staff](ORGANIZER.md#publish-your-first-free-event). Choose email-only access if appropriate for the event. Rehearse [venue scanning](VENUE_SCANNING.md) with a separate staff account.
 
-For a new server, also [test from another network and verify recovery](FRESH_INSTALL.md#try-a-separate-host). The interactive check only observes the server's DNS view and local sign-in records.
+### Public operator check
+
+For a [first installation with public HTTPS and real email](FRESH_INSTALL.md#try-a-separate-host), use this command in place of `verify` on the server.
+
+```sh
+npm run setup -- verify-public
+```
+
+It checks the hostname's A and AAAA records through the server's DNS resolver, skips the hosts file and requires public addresses. It connects to those addresses using the configured hostname and Node's bundled certificate authorities. A local test certificate, private address or redirect fails this check. For a site that intentionally uses private DNS or a private certificate authority, keep using `verify`.
+
+Open the printed link on a **second network** such as a phone on mobile data with Wi-Fi off. Stop on any browser certificate warning. Request a new code, check your real inbox, enter the code only on the website and keep the studio open. Type `yes` in the terminal only if all these steps succeeded. The server verifies a fresh code login in its own database. Inbox delivery and use of a second network are confirmed by the operator. Share only the outcome, never the terminal transcript.
+
+If DNS fails, check both record types, remove stale records for the test host and allow the DNS change to propagate. If TLS fails, check the certificate name and full chain on the proxy. If the message is missing, check the inbox spam folder and [relay configuration](ORGANIZER.md#configure-a-real-deployment). Fix the issue and restart `npm run setup -- verify-public` with a fresh private window.
 
 ## Read the readiness report
 
@@ -96,6 +108,7 @@ Run these commands as the same user with the same data directory.
 | --- | --- |
 | `npm run setup -- status` | Checks the local web proxy, API dependencies, launch settings and organizer session. Sends no email. |
 | `npm run setup -- verify` | Checks HTTPS and asks you to sign in with a new code from your inbox. The browser requests the code. |
+| `npm run setup -- verify-public` | Checks public DNS addresses and certificate trust, then verifies a fresh login with operator confirmation of email receipt on a second network. |
 | `npm run setup -- stop` | Stops the containers and retains their data. Schedule this outside sales and gate operations. |
 | `npm run setup` | Resumes the installation with saved settings and existing images. Retry an interrupted first build with this command. |
 | `npm run setup -- backup` | Takes a private snapshot and prints its backup ID. |

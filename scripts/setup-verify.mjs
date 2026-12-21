@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { sql } from "./company-stack.mjs";
 import { SetupError } from "./setup-recovery.mjs";
+import { publicSiteAgent } from "./setup-public.mjs";
 
 export function siteProbe(url, agent = false) {
   return new Promise((resolve, reject) => {
@@ -69,15 +70,21 @@ export async function verifyInstallation(
   state,
   compose,
   log,
-  { probe = siteProbe, confirm = confirmLogin } = {}
+  { probe = siteProbe, confirm = confirmLogin, publicSite = false, resolver } = {}
 ) {
   const origin = "https://" + state.host;
+  const agent = publicSite ? await publicSiteAgent(state.host, resolver) : false;
+  const check = (path) => probe(new URL(path, origin), agent);
   let fix = "Check DNS from this machine, the certificate chain, the proxy Host header and /organizer.";
   try {
-    if ((await probe(new URL("/organizer", origin))) !== true) throw new Error();
+    if (publicSite) {
+      log("[PASS] DNS returned public addresses for the configured hostname.");
+      fix = "Check the public certificate, full chain, hostname and HTTPS proxy for /organizer.";
+    }
+    if ((await check("/organizer")) !== true) throw new Error();
     log("[PASS] The configured HTTPS hostname serves the organizer page.");
     fix = "Forward /api-proxy requests to the same loopback port. Check the API and its dependencies.";
-    const health = await probe(new URL("/api-proxy/health", origin));
+    const health = await check("/api-proxy/health");
     if (
       health?.service !== "ihatestubhub-api" ||
       health.status !== "ok" ||
@@ -85,7 +92,7 @@ export async function verifyInstallation(
       health.coordinator !== "redis" ||
       health.demoSandboxMode !== false ||
       health.paymentProvider !== "mock-psp" ||
-      (await probe(new URL("/api-proxy/ready", origin)))?.status !== "ready"
+      (await check("/api-proxy/ready"))?.status !== "ready"
     )
       throw new Error();
     log("[PASS] The HTTPS proxy reached a ready private free-event API.");
@@ -93,12 +100,16 @@ export async function verifyInstallation(
     const query = (statement) => sql(compose, state.current, statement);
     const start = query("SELECT extract(epoch FROM clock_timestamp());");
     if (!/^\d{1,12}(\.\d{1,6})?$/.test(start)) throw new Error();
+    if (publicSite)
+      log("Use a second network such as mobile data with Wi-Fi off. Stop if the browser warns about HTTPS.");
     log(
       "Open " +
         origin +
         "/organizer in a new private window. Request a new code for the original organizer inbox."
     );
     log("Enter the code only in the browser. Confirm the studio opens and stay signed in.");
+    if (publicSite)
+      log("Only confirm if you received the email in a real inbox and signed in from the second network.");
     if (!(await confirm())) throw new SetupError("Inbox sign-in unconfirmed. Start again when ready.");
     // Filter inside PostgreSQL. Only a boolean leaves the database. Existing
     // logins, other administrators and passkey-only sign-ins cannot qualify.
@@ -119,8 +130,11 @@ export async function verifyInstallation(
         "No new organizer code sign-in on this installation. Check proxy routing, relay delivery and the original organizer inbox. Use a fresh private window."
       );
     log("[PASS] New organizer code sign-in confirmed on this installation.");
+    if (publicSite) log("[PASS] Operator confirmed real inbox delivery and access from a second network.");
   } catch (error) {
     if (error instanceof SetupError) throw error;
     throw new SetupError(fix);
+  } finally {
+    if (agent) agent.destroy();
   }
 }

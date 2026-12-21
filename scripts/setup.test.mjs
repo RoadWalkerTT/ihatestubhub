@@ -16,8 +16,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
+import { rootCertificates } from "node:tls";
 import { checkRelayCA, guidedEntry, installation, privateDirectory, setup } from "./setup.mjs";
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
+import { publicSiteAgent } from "./setup-public.mjs";
 import { confirmLogin, verifyInstallation } from "./setup-verify.mjs";
 import { maintenance } from "./setup-recovery.mjs";
 import { managedMail, nextStep, usageReport } from "./managed-hosting.mjs";
@@ -162,6 +164,78 @@ const health = {
   demoSandboxMode: false,
   paymentProvider: "mock-psp"
 };
+
+const publicHost = "tickets.example.org";
+const dnsAnswers = (v4, v6) => ({ resolve4: async () => v4, resolve6: async () => v6 });
+
+test("public installation checks reject private, missing or mixed DNS before login", async () => {
+  for (const host of ["localhost", "192.168.1.1", state.host, "hall.test", "server.local"])
+    await assert.rejects(publicSiteAgent(host, dnsAnswers(["1.1.1.1"], [])), /real DNS hostname/);
+  for (const resolver of [
+    dnsAnswers([], []),
+    dnsAnswers(["127.0.0.1"], []),
+    dnsAnswers(["1.1.1.1", "169.254.169.254"], []),
+    dnsAnswers(["192.168.1.1"], ["2606:4700:4700::1111"]),
+    dnsAnswers(["1.1.1.1"], ["::1"]),
+    dnsAnswers([], ["::ffff:127.0.0.1"]),
+    dnsAnswers([], ["2001:db8::1"]),
+    dnsAnswers([], ["fd00::123"]),
+    {
+      ...dnsAnswers([], []),
+      resolve4: async () => {
+        throw new Error(env.OTP_DELIVERY_TOKEN);
+      }
+    }
+  ]) {
+    let requests = 0;
+    await assert.rejects(
+      verifyInstallation({ ...state, host: publicHost }, null, () => {}, {
+        publicSite: true,
+        resolver,
+        probe: async () => requests++
+      }),
+      (error) => /A and AAAA/.test(error.message) && !error.message.includes(env.OTP_DELIVERY_TOKEN)
+    );
+    assert.equal(requests, 0);
+  }
+});
+
+test("public verification pins DNS, uses bundled roots and requires both login and confirmation", async () => {
+  for (const outcome of ["cancel", "stale", "success"]) {
+    const lines = [];
+    const compose = (_, { input }) =>
+      input.includes("clock_timestamp") ? "1800000000" : outcome === "success" ? "t" : "f";
+    const result = verifyInstallation({ ...state, host: publicHost }, compose, (line) => lines.push(line), {
+      publicSite: true,
+      resolver: {
+        resolve4: async () => ["1.1.1.1"],
+        resolve6: async () => {
+          throw Object.assign(new Error(), { code: "ENODATA" });
+        }
+      },
+      probe: async (url, agent) => {
+        assert.equal(url.hostname, publicHost);
+        assert.deepEqual(agent.options.ca, rootCertificates);
+        agent.options.lookup(publicHost, { all: true }, (error, addresses) => {
+          assert.ifError(error);
+          assert.deepEqual(addresses, [{ address: "1.1.1.1", family: 4 }]);
+        });
+        agent.options.lookup("other.example.org", {}, (error) => assert.ok(error));
+        if (url.pathname === "/organizer") return true;
+        return url.pathname.endsWith("health") ? health : { status: "ready" };
+      },
+      confirm: async () => outcome !== "cancel"
+    });
+    if (outcome === "success") await result;
+    else await assert.rejects(result, /unconfirmed|No new organizer/);
+    assert.ok(lines.some((line) => line.includes("mobile data")));
+    assert.equal(
+      lines.some((line) => line.includes("Operator confirmed")),
+      outcome === "success"
+    );
+    assert.ok(!lines.join("").includes(env.ORGANIZER_EMAIL));
+  }
+});
 
 test("the sign-in prompt only accepts yes, hides input and cancels on interrupt or EOF", async () => {
   for (const answer of ["yes\n", "\n", "private-input\n", "\x03", "\x04", ""]) {

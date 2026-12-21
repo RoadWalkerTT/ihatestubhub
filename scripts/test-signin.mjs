@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { administer, certificateExpiry, companyReady, runCertificateHook } from "./company-admin.mjs";
 import { verifyInbox } from "./provider-checks.mjs";
+import { publicSiteAgent } from "./setup-public.mjs";
+import { siteProbe } from "./setup-verify.mjs";
 import { teamRoles } from "@ihatestubhub/core";
 import { getRequestListener } from "@hono/node-server";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
@@ -91,6 +93,19 @@ async function exerciseSignIn(dir) {
     });
     assert.equal(await companyReady({ api: probe, id: "hall" }), true);
     await assert.rejects(companyReady({ api: probe, id: "wrong" }));
+    // The worker trusts the fixture through NODE_EXTRA_CA_CERTS. Public mode
+    // must reject that same chain even when the local trust store accepts it.
+    const publicAgent = await publicSiteAgent("hall.example.org", {
+      resolve4: async () => ["1.1.1.1"],
+      resolve6: async () => []
+    });
+    try {
+      await assert.rejects(siteProbe(new URL("/organizer", probe), publicAgent), {
+        code: "DEPTH_ZERO_SELF_SIGNED_CERT"
+      });
+    } finally {
+      publicAgent.destroy();
+    }
     const registry = join(dir, "companies.local.json");
     const domain = "hall.example.invalid";
     await administer(registry, ["init"]);

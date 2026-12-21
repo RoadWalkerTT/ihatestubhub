@@ -39,6 +39,7 @@ const stateName = "instance.private.json";
 const usage = [
   "Run npm run setup to install or resume. Use npm run setup -- status or npm run setup -- stop.",
   "After connecting your HTTPS hostname, use npm run setup -- verify for a fresh inbox sign-in.",
+  "For the public operator trial, use npm run setup -- verify-public and a second network.",
   "Use npm run setup -- backup, restore BACKUP_ID or databases. Restore creates an inactive copy.",
   "After stopping, run npm run setup -- upgrade or npm run setup -- switch DATABASE.",
   moveHelp,
@@ -272,7 +273,8 @@ export async function setup(args, env = process.env, log = console.log) {
   requireSetting(
     moving ||
       recovery ||
-      (args.length <= 1 && ["start", "status", "verify", "stop", "--help"].includes(command)),
+      (args.length <= 1 &&
+        ["start", "status", "verify", "verify-public", "stop", "--help"].includes(command)),
     usage
   );
   if (command === "--help") {
@@ -294,7 +296,8 @@ export async function setup(args, env = process.env, log = console.log) {
   }
   try {
     const names = readdirSync(dir);
-    if (["start", "status", "verify", "upgrade", "switch"].includes(command)) checkRelayCA(dir);
+    if (["start", "status", "verify", "verify-public", "upgrade", "switch"].includes(command))
+      checkRelayCA(dir);
     let state;
     if (names.includes(stateName)) {
       state = existing(dir);
@@ -349,8 +352,8 @@ export async function setup(args, env = process.env, log = console.log) {
     }
     const healthy = await diagnose(state, compose, envPlan, log);
     requireSetting(healthy, "Local checks failed. Resolve the items marked FIX.");
-    if (command === "verify") {
-      await verifyInstallation(state, compose, log);
+    if (command === "verify" || command === "verify-public") {
+      await verifyInstallation(state, compose, log, { publicSite: command === "verify-public" });
       log("HTTPS and organizer sign-in verified. See docs/SELF_HOSTING.md to rehearse backup and restore.");
       return;
     }
@@ -383,7 +386,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       const suffix = action === "restore" ? " BACKUP_ID" : action === "switch" ? " DATABASE" : "";
       console.error("After correcting the issue, retry with npm run setup -- " + action + suffix + ".");
     } else {
-      const retry = ["status", "verify", "stop"].includes(action) ? " -- " + action : "";
+      const retry = ["status", "verify", "verify-public", "stop"].includes(action) ? " -- " + action : "";
       console.error("After correcting the issue, retry with npm run setup" + retry + ".");
     }
     process.exitCode = 1;

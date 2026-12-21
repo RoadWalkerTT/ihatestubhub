@@ -102,7 +102,7 @@ function checkout(ref) {
 
 const state = () => JSON.parse(readFileSync(file, "utf8"));
 const script = (cwd, module) => import(pathToFileURL(join(cwd, "scripts", module)));
-function setup(cwd, args = [], fields = {}) {
+function setup(cwd, args = [], fields = {}, expectedStatus = 0) {
   const child = spawnSync("npm", ["run", "setup", "--", ...args], {
     cwd,
     env: { ...env, ...fields },
@@ -118,7 +118,7 @@ function setup(cwd, args = [], fields = {}) {
     ...Object.values(existsSync(file) ? state().credentials : {})
   ])
     assert.ok(!output.includes(value));
-  if (child.status !== 0) {
+  if (child.status !== expectedStatus) {
     const hint = output.split("\n").find((line) => line.startsWith("[FIX]"));
     if (hint) console.error(hint);
     throw new Error();
@@ -242,6 +242,11 @@ async function exercise() {
     assert.notEqual(state().current, original.current);
     await publicEvent();
   }
+  progress("Rejecting the private test site as public operator evidence");
+  const refused = setup(current, ["verify-public"], {}, 1);
+  assert.match(refused, /\[FIX\] Use a real DNS hostname/);
+  assert.match(refused, /retry with npm run setup -- verify-public/);
+  assert.ok(!existsSync(join(dir, "setup.lock")));
   progress("Checking the installed version, a stale login and a fresh organizer sign-in");
   assert.match(setup(current, ["status"]), /Local checks passed/);
   const { verifyInstallation, siteProbe } = await script(current, "setup-verify.mjs");
