@@ -33,9 +33,17 @@ test("only a separate hosting test configuration is accepted, without ticket cre
     HOSTING_STRIPE_WEBHOOK_SECRET: secret
   };
   assert.equal(sandboxProvider(env).accountId, env.HOSTING_STRIPE_ACCOUNT_ID);
+  const temporary = key.replace("sk_test_", "rkcs_test_");
+  assert.equal(
+    sandboxProvider({ ...env, HOSTING_STRIPE_TEST_KEY: temporary }).accountId,
+    env.HOSTING_STRIPE_ACCOUNT_ID
+  );
   assert.equal(callbackSecret(env), secret);
   for (const change of [
     { HOSTING_STRIPE_TEST_KEY: key.replace("_test_", "_live_") },
+    { HOSTING_STRIPE_TEST_KEY: temporary.replace("_test_", "_live_") },
+    { HOSTING_STRIPE_TEST_KEY: temporary, STRIPE_SECRET_KEY: temporary },
+    { HOSTING_STRIPE_TEST_KEY: key.replace("sk_test_", "pk_test_") },
     { STRIPE_SECRET_KEY: key },
     { PILOT_STRIPE_TEST_KEY: key },
     { HOSTING_STRIPE_ACCOUNT_ID: "wrong" },
@@ -57,12 +65,40 @@ test("normal companies, suspended routes, live mode and mismatched accounts cann
         if (scenario === "live") state.livemode = true;
         if (scenario === "mismatch") state.accountId = "acct_other";
         await assert.rejects(run("collection-on", "venue"), /Sandbox collection incomplete/);
-        assert.ok(state.requests.every((req) => ["account", "balance"].includes(req.path)));
+        assert.ok(
+          state.requests.every((req) => ["account", "payment_methods/pm_card_visa"].includes(req.path))
+        );
         assert.equal((await read("account", "venue")).sandboxCollection, undefined);
       },
       scenario === "normal" ? "venue.example.invalid" : "venue.sandbox.invalid"
     );
   }
+});
+
+test("sandbox preflight checks the unattached test method before writes without balance access", async () => {
+  const { provider, state } = simulator();
+  await fixture(provider, async ({ run }) => {
+    await run("subscribe", "venue", ...plan);
+    for (const invalid of [
+      { livemode: undefined },
+      { object: "customer" },
+      { type: "bank_account" },
+      { card: null },
+      { customer: "cus_other" }
+    ]) {
+      state.method = invalid;
+      await assert.rejects(run("collection-on", "venue"), /Sandbox collection incomplete/);
+    }
+    assert.ok(state.requests.every(({ path }) => ["account", "payment_methods/pm_card_visa"].includes(path)));
+    state.method = {};
+    await run("collection-on", "venue");
+    const setup = state.requests.find(({ path }) => path === "setup_intents").data;
+    assert.equal(setup.get("payment_method"), "pm_card_visa");
+    assert.equal(setup.get("automatic_payment_methods[enabled]"), "true");
+    assert.equal(setup.get("automatic_payment_methods[allow_redirects]"), "never");
+    assert.ok(![...setup.keys()].some((key) => key.startsWith("payment_method_types")));
+    assert.ok(state.requests.every(({ path }) => path !== "balance"));
+  });
 });
 
 test("automatic renewal collects only the current approved month, preserving private state and open arrears", async () => {

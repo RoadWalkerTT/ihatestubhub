@@ -66,7 +66,16 @@ export function simulator() {
       [...data].filter(([k]) => k.startsWith("metadata[")).map(([k, v]) => [k.slice(9, -1), v])
     );
     if (path === "account") return reply({ id: state.accountId });
-    if (path === "balance") return reply({ livemode: state.livemode });
+    if (path === "payment_methods/pm_card_visa")
+      return reply({
+        object: "payment_method",
+        id: "pm_synthetic",
+        type: "card",
+        card: { brand: "visa" },
+        customer: null,
+        livemode: state.livemode,
+        ...state.method
+      });
     if (path === "customers") {
       state.owner = { id: "cus_sandbox", livemode: false, metadata };
       return reply(state.owner);

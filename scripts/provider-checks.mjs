@@ -155,7 +155,7 @@ export async function verifyStripe(stripe, origin) {
     const setup = await stripe.setupIntents.create({
       customer: customer.id,
       payment_method: "pm_card_visa",
-      payment_method_types: ["card"],
+      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
       usage: "off_session",
       confirm: true,
       metadata: { checkoutId: consentId, maxAmount: String(price.amountCents), currency: price.currency }
@@ -190,7 +190,7 @@ export async function verifyStripe(stripe, origin) {
       currency: price.currency.toLowerCase(),
       confirm: true,
       payment_method: "pm_card_createDispute",
-      payment_method_types: ["card"],
+      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
       metadata: { pilotRun: price.id }
     },
     { idempotencyKey: "pilot-dispute:" + runId }

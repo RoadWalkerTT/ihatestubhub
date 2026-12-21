@@ -21,7 +21,7 @@ const FORBIDDEN_FILE_PATTERNS = [
   /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/,
   /(^|\/)service[-_]?account.*\.json$/i,
   /(^|\/)(?:application_default_)?credentials\.json$/i,
-  /(^|\/)(?:\.aws|\.azure|\.config\/gcloud|\.terraform)\//,
+  /(^|\/)(?:\.aws|\.azure|\.config\/(?:gcloud|stripe)|\.stripe|\.terraform)\//,
   /\.(?:tfstate(?:\..*)?|tfvars(?:\.json)?|tfplan|terraformrc|tfbackend)$/i
 ];
 
@@ -32,7 +32,8 @@ const IGNORED_PATH_PREFIXES = ["node_modules/", ".git/", "dist/", ".next/", ".pg
  */
 export const SECRET_RULES = [
   { name: "Password embedded in URL", regex: /\b(?:postgres(?:ql)?|rediss?|https?):\/\/[^\s/:@]*:[^\s$@/]+@/i },
-  { name: "Stripe Secret/Restricted Key", regex: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}\b/ },
+  { name: "Stripe Secret/Restricted Key", regex: /\b(?:[sr]k|rkcs)_(?:live|test)_[0-9A-Za-z]{16,}\b/ },
+  { name: "Stripe Sandbox Claim Link", regex: /\bdashboard\.stripe\.com\/onboard_sandbox\/[^\s"'<>]+/i },
   { name: "Stripe Live Publishable Key", regex: /\bpk_live_[0-9A-Za-z]{16,}\b/ },
   { name: "Stripe Webhook Signing Secret", regex: /\bwhsec_[0-9A-Za-z]{20,}\b/ },
   { name: "GitHub Personal/OAuth Token", regex: /\b(?:ghp|gho|ghu|ghs)_[0-9A-Za-z]{20,}\b/ },
@@ -76,7 +77,7 @@ function isTestFile(filePath) {
 
 const configPath = /(?:^|\/)(?:Dockerfile(?:\..+)?|\.env\.example|[^/]+\.(?:ya?ml|toml|json|tf|hcl|tfvars\.example|ini|conf|config\.[cm]?[jt]s))$/i;
 // Cover both direct assignments and name/value pairs in service definitions.
-const credentialField = /(?:^|[_-])(?:secret(?:_key)?|password|token|pepper|api_key|private_key|access_key|partner_key|access_key_id|account_key|authkey|_authToken)$/i;
+const credentialField = /(?:^|[_-])(?:secret(?:_key)?|password|token|pepper|api_key|stripe_test_key|private_key|access_key|partner_key|access_key_id|account_key|authkey|_authToken)$/i;
 const literalValue = /^["']?(?!\$\{|(?:var|local|module|data|env|secret)\.)[^\s"'#,$}\]]/i;
 
 function hasLiteralCredential(line, pendingField) {

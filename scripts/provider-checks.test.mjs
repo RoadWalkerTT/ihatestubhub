@@ -124,6 +124,8 @@ function sandbox({ live = false, endpoint = {}, refundAmount = 100 } = {}) {
         return json({ id: "cus_pilot" });
       case "POST /v1/setup_intents":
         assert.equal(form.payment_method, "pm_card_visa");
+        assert.equal(form["automatic_payment_methods[allow_redirects]"], "never");
+        assert.equal(form["automatic_payment_methods[enabled]"], "true");
         assert.equal(form.confirm, "true");
         setup = {
           id: "seti_pilot",
@@ -140,6 +142,8 @@ function sandbox({ live = false, endpoint = {}, refundAmount = 100 } = {}) {
         return json(disputed);
       case "POST /v1/payment_intents":
         if (form.payment_method === "pm_card_createDispute") {
+          assert.equal(form["automatic_payment_methods[allow_redirects]"], "never");
+          assert.equal(form["automatic_payment_methods[enabled]"], "true");
           assert.equal(form.confirm, "true");
           assert.equal(form.amount, "100");
           assert.equal(metadata.pilotRun, session.client_reference_id);

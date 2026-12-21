@@ -22,6 +22,8 @@ apps/web/public/branding/
 .aws/
 .azure/
 .config/gcloud/
+.config/stripe/
+.stripe/
 *.pem
 *.key
 *.p12

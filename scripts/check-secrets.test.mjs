@@ -23,6 +23,23 @@ test("detects real-shaped Stripe, GitHub, AWS, and PEM secret patterns", () => {
   assert.equal(scanContent("src/d.ts", fakePem)[0]?.rule, "PEM Private Key Block");
 });
 
+test("keeps temporary Stripe sandbox keys, claim links and CLI profiles out of source control", () => {
+  const key = "rkcs_" + "test_" + "x".repeat(32);
+  const claim = "https://dashboard.stripe.com/" + "onboard_sandbox/" + "x".repeat(32);
+  for (const [value, rule] of [
+    [key, "Stripe Secret/Restricted Key"],
+    [claim, "Stripe Sandbox Claim Link"]
+  ]) {
+    assert.deepEqual(scanContent("trial.md", value), [{ file: "trial.md", line: 1, rule }]);
+  }
+  for (const path of [".config/stripe/config.toml", "tmp/.stripe/state"]) {
+    assert.equal(scanContent(path, "")[0]?.rule, "Forbidden Secret/Credential File");
+  }
+  assert.equal(scanContent("deploy.yml", "HOSTING_STRIPE_TEST_KEY: fixture")[0]?.rule,
+    "Literal credential in configuration");
+  assert.deepEqual(scanContent("deploy.yml", "HOSTING_STRIPE_TEST_KEY: ${HOSTING_STRIPE_TEST_KEY}"), []);
+});
+
 test("blocks CWE-798 hardcoded fallback secrets in production source but allows explicit test vectors", () => {
   const prodFinding = scanContent(
     "apps/api/src/config.ts",

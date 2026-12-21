@@ -4,6 +4,7 @@ import { followingMonth, hostingMonth, planFor } from "@ihatestubhub/core";
 import { loadAccount, saveBook } from "./billing-store.mjs";
 
 const purpose = "fairfirst-hosting-sandbox";
+const testCard = "pm_card_visa";
 function check(ok) {
   if (!ok) throw new Error("Unverified hosting collection.");
 }
@@ -14,7 +15,7 @@ export function sandboxProvider(env = process.env) {
   const key = env.HOSTING_STRIPE_TEST_KEY;
   const accountId = env.HOSTING_STRIPE_ACCOUNT_ID;
   check(
-    /^sk_test_[A-Za-z0-9]{16,}$/.test(key ?? "") &&
+    /^(?:sk|rkcs)_test_[A-Za-z0-9]{16,}$/.test(key ?? "") &&
       /^acct_[A-Za-z0-9]+$/.test(accountId ?? "") &&
       ![env.STRIPE_SECRET_KEY, env.PILOT_STRIPE_TEST_KEY].includes(key)
   );
@@ -23,7 +24,17 @@ export function sandboxProvider(env = process.env) {
 
 export async function verifyProvider({ stripe, accountId }) {
   const account = await stripe.accounts.retrieve();
-  check(account.id === accountId && (await stripe.balance.retrieve()).livemode === false);
+  check(account.id === accountId);
+  // Claimable sandbox keys cannot read balances. Verify the same test method
+  // we use for setup. Stripe resolves its alias to a generated method ID.
+  const method = await stripe.paymentMethods.retrieve(testCard);
+  check(
+    method.object === "payment_method" &&
+      method.livemode === false &&
+      method.type === "card" &&
+      method.card?.brand === "visa" &&
+      method.customer === null
+  );
 }
 
 function scope({ account }) {
@@ -152,8 +163,8 @@ export function collector(file, id, locked, provider, clock = Date.now) {
       const setup = await stripe.setupIntents.create(
         {
           customer,
-          payment_method: "pm_card_visa",
-          payment_method_types: ["card"],
+          payment_method: testCard,
+          automatic_payment_methods: { enabled: true, allow_redirects: "never" },
           usage: "off_session",
           confirm: true,
           metadata
