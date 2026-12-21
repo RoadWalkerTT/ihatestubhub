@@ -416,7 +416,7 @@ export async function backup(compose, state, dir) {
   return key;
 }
 
-async function loadArchive(compose, state, dir, key) {
+async function loadArchive(compose, state, dir, key, prepare) {
   if (!/^[a-f0-9]{24}$/.test(key)) throw new Error("Invalid backup ID.");
   const file = join(dir, key + ".dump");
   const manifest = readPrivate(file + ".json");
@@ -436,6 +436,8 @@ async function loadArchive(compose, state, dir, key) {
     (await checksum(file)) !== manifest.digest
   )
     throw new StackError("Backup does not match this company or checksum.");
+  // Only initialize replacement storage after validating the archive.
+  if (prepare) prepare(manifest);
   return { database: restoreDump(compose, state.id, file), manifest };
 }
 
@@ -480,14 +482,14 @@ function rememberDatabase(state, database, pepper) {
     state.identityPeppers = { ...state.identityPeppers, [database]: pepper };
 }
 
-export async function restore(compose, state, dir, key, { upgrade = false, verify } = {}) {
-  const { database, manifest } = await loadArchive(compose, state, dir, key);
+export async function restore(compose, state, dir, key, { upgrade = false, verify, prepare } = {}) {
+  const { database, manifest } = await loadArchive(compose, state, dir, key, prepare);
   if (verify) verify(database);
   rememberDatabase(state, database, state.identityPeppers?.[manifest.identitySource]);
   if (state.selfHost && (upgrade || manifest.build))
     state.builds = { ...state.builds, [database]: upgrade ? database : manifest.build };
-  // During upgrade, startStack persists the candidate only after verification.
-  if (!upgrade) writePrivate(join(dir, privateFile), state);
+  // Upgrades and host recovery persist only the verified final selection.
+  if (!upgrade && !prepare) writePrivate(join(dir, privateFile), state);
   return database;
 }
 

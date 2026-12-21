@@ -28,6 +28,7 @@ const usage = [
   "Batch: plan | apply (reads provision.private.json from COMPANY_STATE_DIR)",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
+  "Host loss: checkpoint ID | recover-registry PRIVATE_BACKUP_PATH | recover-host ID BACKUP",
   "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
   "Plans: subscribe ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS | change-plan ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS",
   "Stripe sandbox: collection-on ID | collection-off ID | collection-sync ID | collection-retry ID INVOICE_UUID | collection-release ID INVOICE_UUID | collection-listen ID | collection-refund ID INVOICE_UUID | collection-studio ID",
@@ -255,6 +256,9 @@ export async function administer(file, args, checks = liveChecks) {
     start: 2,
     stop: 2,
     backup: 2,
+    checkpoint: 2,
+    "recover-registry": 2,
+    "recover-host": 3,
     restore: 3,
     databases: 2,
     switch: 3,
@@ -347,6 +351,10 @@ export async function administer(file, args, checks = liveChecks) {
   // successful check to a changed or suspended route.
   const release = acquire(lock);
   try {
+    if (command === "recover-registry") {
+      const { recoverRegistry } = await import("./operator-recovery.mjs");
+      return recoverRegistry(file, id);
+    }
     if (command === "init") {
       const initial = openSync(file, "wx", 0o600);
       try {
@@ -396,6 +404,10 @@ export async function administer(file, args, checks = liveChecks) {
     const barrier = file + "." + id + ".move";
     if (["verify", "issue", "resume"].includes(command) && existsSync(barrier))
       throw new Error("Finish or roll back the migration before enabling this route.");
+    if (command === "checkpoint" || command === "recover-host") {
+      const { recoverCompany } = await import("./operator-recovery.mjs");
+      return await recoverCompany(file, current, command, host);
+    }
     if (moveCommands.includes(command)) {
       const { moveCompany } = await import("./server-migration.mjs");
       return await moveCompany(file, current, command, host, checks.ready, barrier);

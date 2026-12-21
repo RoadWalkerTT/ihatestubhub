@@ -94,3 +94,7 @@ jobs:
           npm run test:setup
       - name: Check two-company sales, admission and registry recovery under a small burst
         run: npm run trial:load
+      - name: Rebuild two managed companies on fresh volumes and check for lost writes
+        run: |
+          npm run trial:disaster
+          npm run trial:disaster -- --gap
