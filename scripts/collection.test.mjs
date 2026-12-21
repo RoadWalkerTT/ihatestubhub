@@ -656,3 +656,35 @@ test("the first sync after a lost payment reply also finds disputes and blocks a
     assert.equal(payments().length, 1);
   });
 });
+
+test("a signed late refund failure clears the confirmed total without replaying the refund or debit", async () => {
+  await organizer(async ({ enroll, run, invoice, payments, state, provider, file, locked, view }) => {
+    await enroll();
+    await run("billing-run");
+    await run("collection-refund", "venue", invoice.id);
+    const [refund] = state.refunds;
+    const summary = () => view().invoices[invoice.id];
+    assert.equal(summary().refundedMinor, 1900);
+    const secret = testSecret();
+    const receive = callbacks(file, "venue", locked, provider, secret);
+    const failure = signedEvent(provider, secret, { ...refund, status: "failed" }, "refund.failed");
+    const notify = () => receive(Buffer.from(failure.body), failure.signature);
+    // A callback alone is insufficient, including a valid but premature one.
+    assert.equal(await notify(), 204);
+    assert.equal(summary().refund, "refunded");
+    refund.status = "failed";
+    refund.amount = 100;
+    assert.equal(await notify(), 503);
+    assert.equal(summary().refundedMinor, 1900);
+    refund.amount = 1900;
+    assert.equal(await notify(), 204);
+    assert.equal(await notify(), 204);
+    assert.equal(summary().refund, "failed");
+    assert.equal(summary().refundedMinor, undefined);
+    assert.equal(summary().collection, "paid");
+    await run("collection-refund", "venue", invoice.id);
+    await run("billing-run");
+    assert.equal(payments().length, 1);
+    assert.equal(state.refunds.length, 1);
+  });
+});

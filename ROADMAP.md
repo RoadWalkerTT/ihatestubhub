@@ -70,7 +70,9 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.5 · Local collection rehearsal** · Rehearse [optional automatic hosting payments](docs/HOSTING_COLLECTION.md) for a disposable company. Check duplicate and delayed callbacks, ambiguous responses, declines, explicit retry, cancellation and return to manual billing. Keep ticket payments separate.
 - [x] **P4.5 · External sandbox verification** · The [dedicated Stripe sandbox trial](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one USD 19 test payment, a signed callback, repeat billing without a duplicate, cancellation and customer cleanup.
 - [x] **P4.6 · Organizer consent and payment recovery** · [Rehearse in Chromium](docs/HOSTING_COLLECTION.md#rehearse-organizer-consent-locally) with simulated Stripe pages. Verify administrator approval and withdrawal, card changes, bank authentication, operator-reviewed refunds and dispute handling. Keep finance read-only and preserve manual payments and ticket access.
-- [ ] **Next · P4.6 · Hosted verification** · Complete the [organizer walkthrough](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) with a dedicated Stripe sandbox, including hosted card setup, a bank challenge, refund and dispute notifications. Confirm withdrawal prevents a new debit. Keep live collection disabled.
+- [x] **P4.6 · Recovery rehearsal** · `npm run trial:recovery` exercises four disposable scenarios locally. Cover a delayed bank rejection of a previously confirmed refund in regression tests.
+- [ ] **Next · P4.6 · External callback verification** · Run the [recovery checks](docs/HOSTING_COLLECTION.md#verify-recovery-callbacks) with dedicated Stripe test credentials and signed forwarding. Verify cleanup and record any missing events.
+- [ ] **P4.6 · Hosted verification** · Complete the [organizer walkthrough](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) with a dedicated Stripe sandbox, including hosted card setup, a bank challenge, refund and dispute notifications. Confirm withdrawal prevents a new debit. Keep live collection disabled.
 
 ## Available in v0.6.0
 

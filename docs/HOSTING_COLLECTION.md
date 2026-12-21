@@ -68,6 +68,27 @@ A failure is inconclusive. Inspect sandbox activity for the test customer, invoi
 
 The decline, retry, lost response and out-of-order callback cases ran locally. The external trial covered successful collection on a synthetic hosting account. Organizer ticket payments and live hosting collection were outside this check.
 
+## Verify recovery callbacks
+
+`npm run trial:recovery` runs four disposable scenarios against the simulated SDK transport. It ignores provider credentials. To run the same checks against Stripe, use the [dedicated test profile and forwarding session](#verify-a-separate-stripe-sandbox) with the full event list above. Stop any other loopback receiver on port 4525 first.
+
+```sh
+npm run trial:recovery -- --stripe-sandbox
+```
+
+This opt-in command creates test records and submits test evidence. It uses separate temporary companies and [Stripe test methods](https://docs.stripe.com/testing). It never reads a deployed registry. Expect the following outcomes before recording a pass.
+
+| Scenario | Required evidence |
+| --- | --- |
+| Checkout | Create an open setup session, reject incomplete approval, expire the session, withdraw and verify zero invoices. |
+| Replacement and refund | Observe a signed decline, substitute the operator fixture’s saved test method, retry on the same invoice and verify a signed payment. Request a refund, confirm operator approval is required and verify one USD 19 refund after repeating the command. Require `refund.created`. |
+| Dispute | Verify a signed opening, collection pause and blocked refund. Submit Stripe’s test evidence, verify signed closure and check that a win leaves collection disabled through the next simulated renewal. |
+| Authentication | Verify the signed challenge and hosted invoice link, turn off collection, reject further authentication and leave the invoice unpaid. |
+
+The trial allows 60 seconds for each required event. It attempts to expire pending sessions, void open test invoices and delete only its own verified customers. If a check fails, inspect the provider and forwarding log privately before rerunning. Store only a redacted result. Test payment and dispute history can remain at Stripe.
+
+This check uses the operator’s synthetic authorization and a test method substitution. Follow the [organizer walkthrough](#rehearse-with-an-organizer) separately to verify card entry, consent, replacement and completion of a bank challenge on hosted pages. Stripe describes the limitations of [browser automation](https://docs.stripe.com/automated-testing).
+
 ## Rehearse with an organizer
 
 Use an isolated test registry, state directory and Stripe profile. Follow [company provisioning](COMPANY_OPERATIONS.md#provision-a-persistent-company) through `init`. Configure [private sign-in](COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) for `venue` with a test administrator and an approved code relay. Leave invoice delivery and ticket payment credentials unset. Keep the route pending. Use the three private hosting variables and the forwarding session described above.
@@ -143,7 +164,7 @@ npm run company -- collection-sync venue
 npm run company -- account venue
 ```
 
-The operator command can also initiate a full test refund directly. It verifies the paid invoice and original payment, checks existing [refunds](https://docs.stripe.com/api/refunds/list) and [disputes](https://docs.stripe.com/api/disputes/list), then uses a stable key to [submit the refund](https://docs.stripe.com/api/refunds/create). After a lost reply, sync first. Only repeat the same command if Stripe has no refund and the state remains `submitting`. The scheduler checks pending outcomes without submitting another refund. Review partial or failed refunds with the operator. The command does not top up partial refunds.
+The operator command can also initiate a full test refund directly. It verifies the paid invoice and original payment, checks existing [refunds](https://docs.stripe.com/api/refunds/list) and [disputes](https://docs.stripe.com/api/disputes/list), then uses a stable key to [submit the refund](https://docs.stripe.com/api/refunds/create). After a lost reply, sync first. Only repeat the same command if Stripe has no refund and the state remains `submitting`. The scheduler checks pending outcomes without submitting another refund. If Stripe [later reports a failed refund](https://docs.stripe.com/testing#refunds), sync the invoice and review the corrected amount before contacting the organizer. Review partial or failed refunds with the operator. The command does not top up partial refunds.
 
 A signed callback or explicit sync can discover a dispute. Review the evidence deadline and respond in the Stripe sandbox. The app shows the decision and blocks conflicting refunds. An open or lost dispute stops automatic collection. A win or closure never resumes it. Review the result and obtain fresh approval before resuming. Use `collection-sync` after any gap in callback delivery to check historical paid invoices. A refund or dispute leaves the paid invoice closed and creates no new balance. Ticket access and ticket revenue are unchanged.
 

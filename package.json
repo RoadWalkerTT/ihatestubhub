@@ -22,6 +22,7 @@
     "test:company": "node scripts/test-company-stack.mjs",
     "test:containers": "node scripts/test-containers.mjs",
     "test:e2e": "playwright test",
+    "trial:recovery": "node scripts/trial-recovery.mjs",
     "trial:consent": "node scripts/trial-consent.mjs",
     "trial:collection": "node scripts/trial-collection.mjs",
     "trial:billing": "node scripts/trial-billing.mjs",

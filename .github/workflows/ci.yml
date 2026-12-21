@@ -43,7 +43,9 @@ jobs:
         run: npm run trial:billing
 
       - name: Rehearse optional hosting collection and signed callbacks locally
-        run: npm run trial:collection
+        run: |
+          npm run trial:collection
+          npm run trial:recovery
 
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium

@@ -88,7 +88,17 @@ export function simulator() {
       state.owner = { id: "cus_sandbox", livemode: false, metadata };
       return reply(state.owner);
     }
-    if (path === "customers/cus_sandbox") return reply(state.owner);
+    if (path === "customers/cus_sandbox") {
+      if (options.method === "DELETE") state.owner = { id: state.owner.id, deleted: true };
+      return reply(state.owner);
+    }
+    if (path.startsWith("payment_methods/") && path.endsWith("/attach"))
+      return reply({ id: "pm_trial", livemode: false, type: "card", customer: data.get("customer") });
+    if (path.startsWith("checkout/sessions/") && path.endsWith("/expire")) {
+      const session = state.sessions.find((item) => item.id === path.split("/")[2]);
+      session.status = "expired";
+      return reply(session);
+    }
     if (path === "checkout/sessions") {
       const session = {
         id: "cs_test_session" + state.sessions.length,
@@ -106,6 +116,10 @@ export function simulator() {
     }
     if (path.startsWith("checkout/sessions/"))
       return reply(state.sessions.find((row) => path.endsWith("/" + row.id)));
+    if (path === "disputes/dp_trial" && data.get("evidence[uncategorized_text]") === "winning_evidence") {
+      state.disputes[0].status = "won";
+      return reply(state.disputes[0]);
+    }
     if (path === "disputes" || path === "refunds") {
       if (path === "refunds" && options.method === "POST") {
         const intent = state.intents.get(data.get("payment_intent"));

@@ -199,6 +199,7 @@ export function consentService(file, id, locked, provider, origin, clock = Date.
         owner.livemode === false &&
         Object.entries(metadata).every(([k, v]) => owner.metadata?.[k] === v)
     );
+    if (!studio.customer) provider.onTestCustomer?.(customer);
     const persist = async (action) => {
       await recheck();
       read((next) => {

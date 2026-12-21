@@ -27,6 +27,7 @@ async function adjustments(stripe, intent, plan, previous) {
     row.amount <= intent.amount_received;
   if (refunds.data.length) {
     let sum = 0,
+      failed = 0,
       pending = false;
     const ids = new Set();
     for (const row of refunds.data) {
@@ -34,11 +35,19 @@ async function adjustments(stripe, intent, plan, previous) {
       ids.add(row.id);
       if (row.status === "succeeded") sum += row.amount;
       else if (["pending", "requires_action"].includes(row.status)) pending = true;
-      else check(["failed", "canceled"].includes(row.status));
+      else if (row.status === "failed") failed += row.amount;
+      else check(row.status === "canceled");
     }
     const scale = plan.currency === "TWD" ? 100 : 1;
-    check(sum <= intent.amount_received && sum % scale === 0 && sum / scale >= (previous.refundedMinor ?? 0));
+    // Stripe can report success before a bank rejects the refund. Allow the
+    // total to fall only when the provider also returns the failed amount.
+    check(
+      sum <= intent.amount_received &&
+        sum % scale === 0 &&
+        sum + failed >= (previous.refundedMinor ?? 0) * scale
+    );
     if (sum) result.refundedMinor = sum / scale;
+    else delete result.refundedMinor;
     result.refund = pending
       ? "pending"
       : sum === intent.amount_received
