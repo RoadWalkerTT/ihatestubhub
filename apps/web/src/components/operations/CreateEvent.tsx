@@ -21,12 +21,16 @@ function suggestSlug(name: string, taken: Set<string>) {
 
 export function CreateEvent({
   expanded = false,
+  directOnly = false,
+  directAvailable = true,
   free = false,
   existingEvents,
   onCreated,
   initialCurrency
 }: {
   expanded?: boolean;
+  directOnly?: boolean;
+  directAvailable?: boolean;
   free?: boolean;
   existingEvents?: EventRecord[];
   onCreated: (event: EventRecord) => Promise<void>;
@@ -66,6 +70,8 @@ export function CreateEvent({
         venueName: text("venue"),
         slug: text("slug"),
         startsAt: startsAt.toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        allocation: text("allocation"),
         currency,
         policyConfig:
           policyConfig.identityVerificationLevel === "SMS_CARRIER_VERIFIED" && data.has("emailOnly")
@@ -205,6 +211,13 @@ export function CreateEvent({
               <input type="checkbox" name="emailOnly" /> {t.emailOnly}
             </label>
           )}
+          <label>
+            {t.allocation}
+            <select name="allocation" defaultValue={directOnly ? "DIRECT" : "LOTTERY"}>
+              {!directOnly && <option value="LOTTERY">{t.lottery}</option>}
+              {directAvailable && <option value="DIRECT">{t.directSale}</option>}
+            </select>
+          </label>
           {!free && ticketFields}
         </div>
         {free && (

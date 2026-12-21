@@ -75,6 +75,8 @@ export const events = pgTable("events", {
   ed25519PrivateKeyHex: text("ed25519_private_key_hex").notNull(),
   lotteryCommitmentHash: text("lottery_commitment_hash").notNull(),
   lotterySecretSeedHex: text("lottery_secret_seed_hex").notNull(),
+  allocation: text("allocation").$type<"LOTTERY" | "DIRECT">().notNull().default("LOTTERY"),
+  timeZone: text("time_zone"),
   lotteryStatus: text("lottery_status").notNull().default("OPEN"),
   lotteryBeacon: text("lottery_beacon"),
   externalIssuerWebhookUrl: text("external_issuer_webhook_url"),
@@ -89,6 +91,7 @@ export const ticketTiers = pgTable("ticket_tiers", {
   name: text("name").notNull(),
   faceValueCents: integer("face_value_cents").notNull(),
   totalCapacity: integer("total_capacity").notNull(),
+  displayOrder: integer("display_order").notNull().default(0),
   allocatedCount: integer("allocated_count").notNull().default(0)
 });
 
@@ -131,6 +134,24 @@ export const orders = pgTable("orders", {
   paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
   status: text("status").notNull().default("PAID")
 });
+
+export const directSales = pgTable("direct_sales", {
+  id: text("id").primaryKey(),
+  requestId: text("request_id").notNull(),
+  eventId: text("event_id").notNull().references(() => events.id),
+  tierId: text("tier_id").notNull().references(() => ticketTiers.id),
+  identityId: text("identity_id").notNull().references(() => identities.id),
+  quantity: integer("quantity").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  sessionId: text("session_id").unique(),
+  paymentIntentId: text("payment_intent_id").unique(),
+  refundId: text("refund_id").unique(),
+  orderId: text("order_id").unique().references(() => orders.id),
+  status: text("status").notNull().default("PENDING")
+}, t => [uniqueIndex("direct_request_idx").on(t.identityId, t.requestId)]);
 
 export const hostedCheckouts = pgTable("hosted_checkouts", {
   id: text("id").primaryKey(),

@@ -159,6 +159,8 @@ test("guided setup previews privately, publishes a free event and invites its ga
   const form = page.locator(".work-create");
   await expect(form.locator("[name=price]")).toHaveValue("0");
   await expect(form.locator("[name=price]")).not.toBeEditable();
+  await expect(form.locator("[name=allocation]")).toHaveValue("LOTTERY");
+  await form.locator("[name=allocation]").selectOption("DIRECT");
   await form.getByLabel(t.eventName).fill("Community performance");
   await form.getByLabel(t.slug).fill("community-performance");
   await form.getByLabel(t.city, { exact: true }).fill("London");
@@ -174,6 +176,7 @@ test("guided setup previews privately, publishes a free event and invites its ga
   await button(t.publishEvent).click();
   const { event, tiers } = await (await response).json();
   expect(tiers[0].faceValueCents).toBe(0);
+  expect(event.allocation).toBe("DIRECT");
   expect(event.policyConfig.identityVerificationLevel).toBe("EMAIL_ONLY");
   await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
   await page.reload();

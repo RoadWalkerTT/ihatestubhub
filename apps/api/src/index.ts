@@ -123,6 +123,7 @@ async function main() {
   // Background maintenance worker: recycles expired 15-min manual waitlist holds & releases due post-event refunds
   const maintenanceTimer = setInterval(async () => {
     try {
+      await services.direct.sweep();
       const expired = await services.exchange.expireStaleOffers();
       const settled = await services.exchange.processDueSettlements();
       if (expired.expiredCount > 0 || settled.releasedCount > 0) {

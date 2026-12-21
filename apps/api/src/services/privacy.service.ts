@@ -5,6 +5,7 @@ import {
   authChallenges,
   authSessions,
   identityChecks,
+  directSales,
   hostedCheckouts,
   exchangePayments,
   waitlistEntries,
@@ -71,7 +72,10 @@ export class PrivacyService {
         .select({ id: hostedCheckouts.id })
         .from(hostedCheckouts)
         .where(and(eq(hostedCheckouts.identityId, ident.id), eq(hostedCheckouts.status, "PENDING")));
-      if (pending) throw new Error("Erasure deferred while payment is pending.");
+      const [direct] = await tx.select({ id: directSales.id }).from(directSales).where(and(
+        eq(directSales.identityId, ident.id), inArray(directSales.status, ["PENDING", "REFUND_PENDING", "REFUND_REVIEW"])
+      )).limit(1);
+      if (pending || direct) throw new Error("Erasure deferred while payment is pending.");
       const [exchange] = await tx
         .select({ id: exchangePayments.id })
         .from(exchangePayments)

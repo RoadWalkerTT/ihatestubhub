@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { formatMinorUnits } from "@ihatestubhub/core";
 import { ChevronRightIcon, TicketIcon } from "@/components/Icons";
 import { requestedLocale, type SearchParams } from "@/lib/catalog";
+import { messagesFor } from "@/lib/operations-messages";
 import { LOCALES } from "@/lib/i18n";
 import { catalogQuery, publicEvents } from "@/lib/public-events";
 import { getSiteConfig } from "@/lib/site";
@@ -54,7 +55,7 @@ export default async function EmbedPage({ searchParams }: { searchParams: Promis
                   <EventDate startsAt={event.startsAt} locale={t.intlLocale} />
                   {event.artwork && <img className={styles.art} alt="" src={event.artwork} referrerPolicy="no-referrer" />}
                   <div className={styles.details}>
-                    <span className={styles.entry}>{t[event.entry]}</span>
+                    <span className={styles.entry}>{event.entry === "direct" ? messagesFor(locale).directSale : t[event.entry]}</span>
                     <h2>{event.name}</h2>
                     <div className={styles.place}>{event.venueName} · {event.city}</div>
                   </div>

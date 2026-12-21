@@ -169,6 +169,33 @@ export const OPENAPI_SPEC = {
         security: [{ bearerAuth: [] }]
       }
     },
+    "/api/events/{eventId}/purchase": {
+      post: {
+        summary: "Reserve a direct purchase at the quoted total. Reuse the request ID on retry.",
+        parameters: [{ in: "path", name: "eventId", required: true, schema: { type: "string" } }],
+        security: [{ bearerAuth: [] }],
+        requestBody: { required: true, content: { "application/json": { schema: {
+          type: "object", required: ["tierId", "quantity", "amountCents", "currency", "requestId"],
+          properties: {
+            tierId: { type: "string" }, quantity: { type: "integer", minimum: 1 },
+            amountCents: { type: "integer", minimum: 0 }, currency: { type: "string" },
+            requestId: { type: "string", format: "uuid" }
+          }
+        } } } },
+        responses: {
+          "200": { description: "Issued order or terminal purchase status" },
+          "202": { description: "Reservation with checkoutId, expiresAt and optional checkoutUrl" }
+        }
+      }
+    },
+    "/api/checkout/{id}/cancel": {
+      post: {
+        summary: "Request cancellation of a direct reservation and reconcile racing payments",
+        parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
+        security: [{ bearerAuth: [] }],
+        responses: { "200": { description: "Reconciled purchase status" } }
+      }
+    },
     "/api/events/{eventId}/lottery/entries": {
       post: {
         summary: "Submit verified fan entry into Commit-Reveal lottery",
@@ -197,7 +224,7 @@ export const OPENAPI_SPEC = {
         summary: "Recheck the signed-in customer's payment and issue confirmed tickets once",
         parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
         security: [{ bearerAuth: [] }],
-        responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED, CANCELLED, READY for setup or PAID for issuance" } }
+        responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED, CANCELLED, READY for setup, PAID for issuance, REFUND_PENDING, REFUND_REVIEW or REFUNDED" } }
       }
     },
     "/api/exchange/listings": {

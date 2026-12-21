@@ -14,6 +14,7 @@ import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { TapPayPaymentAdapter } from "../adapters/tappay.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import {
+  directSales,
   authChallenges,
   identities,
   lotteryEntries,
@@ -60,8 +61,9 @@ async function venue(company = "venue", pgliteDataDir?: string) {
       ...changes
     };
   });
+  const expire = vi.fn(async () => { if (changes.status === "open" || !changes.status) changes.status = "expired"; });
   const paymentAdapter = new StripePaymentAdapter(
-    { checkout: { sessions: { create, retrieve } } } as unknown as Stripe,
+    { checkout: { sessions: { create, retrieve, expire } } } as unknown as Stripe,
     "https://tickets.example.invalid"
   );
   const { app, services } = createApp({
@@ -657,5 +659,126 @@ describe("Hosted primary checkout", () => {
     expect((await claim()).status).toBe(201);
     expect(create).not.toHaveBeenCalled();
     await expect(paymentAdapter.createPrimaryCharge()).rejects.toThrow(/hosted checkout/);
+  });
+});
+
+async function directVenue(price = 17600) {
+  const v = await venue();
+  const { event, tiers } = await v.services.ticketing.createEvent({
+    name: "Cup final", slug: "final", city: "Tokyo", venueName: "Stadium", allocation: "DIRECT",
+    startsAt: new Date(Date.now() + 86400000), timeZone: "Asia/Tokyo", currency: "JPY",
+    policyConfig: { ...POLICY_PRESETS.JP_ANTI_SCALP_ACT, maxTicketsPerIdentity: 1, identityVerificationLevel: "EMAIL_ONLY" },
+    tiers: [{ name: "Stand", totalCapacity: 1, faceValueCents: price }, { name: "Field", totalCapacity: 3, faceValueCents: price }]
+  });
+  const login = () => v.login(randomUUID() + "@example.invalid");
+  const one = await login(), two = await login();
+  const body = { tierId: tiers[0]!.id, quantity: 1, currency: "JPY", amountCents: price, requestId: randomUUID() };
+  const purchase = (token = one.sessionToken, overrides = {}) =>
+    v.post("events/" + event.id + "/purchase", { ...body, ...overrides }, token);
+  return { ...v, one, two, event, body, tiers, purchase };
+}
+
+describe("Direct admission", () => {
+  it("locks the last ticket, rejects stale prices and lottery bypass, and replays a paid request exactly once", async () => {
+    const v = await directVenue();
+    const { purchase, one, two, body, tiers, event } = v;
+    expect((await purchase(undefined, { amountCents: 1 })).ok).toBe(false);
+    expect((await purchase(undefined, { quantity: 2 })).ok).toBe(false);
+    expect((await v.post("events/" + event.id + "/lottery/entries",
+      { tierId: body.tierId, requestedQuantity: 1 }, one.sessionToken)).ok).toBe(false);
+    await expect(v.services.ticketing.runLotteryDraw({ eventId: event.id, publicBeacon: "beacon" })).rejects.toThrow();
+    const attempts = await Promise.all([purchase(), purchase(two.sessionToken)]);
+    expect(attempts.filter(r => r.ok)).toHaveLength(1);
+    const first = attempts.findIndex(r => r.ok);
+    const buyer = [one, two][first]!, other = [two, one][first]!;
+    const { checkoutId } = await attempts[first]!.json();
+    expect(checkoutId).toBeTruthy();
+    expect((await v.services.ticketing.listEvents())[0]!.tiers[0]).toMatchObject({ heldCount: 1 });
+    expect((await v.post("checkout/" + checkoutId + "/cancel", {}, other.sessionToken)).ok).toBe(false);
+    expect((await purchase(buyer.sessionToken, { tierId: tiers[1]!.id })).ok).toBe(false);
+    expect(await (await purchase(buyer.sessionToken)).json()).toMatchObject({ checkoutId, status: "PENDING" });
+    expect(v.create).toHaveBeenCalledTimes(1);
+    const join = () => v.post("events/" + event.id + "/waitlist", { tierId: body.tierId }, other.sessionToken);
+    expect((await join()).ok).toBe(false);
+    v.paid(checkoutId);
+    const results = await Promise.all([v.webhook(checkoutId), v.webhook(checkoutId), purchase(buyer.sessionToken)]);
+    expect(results.every(r => r.ok)).toBe(true);
+    expect((await join()).ok).toBe(true);
+    expect((await purchase(buyer.sessionToken, { requestId: randomUUID(), tierId: tiers[1]!.id })).ok).toBe(false);
+    expect(await v.db.select().from(orders)).toHaveLength(1);
+    expect(await v.db.select().from(tickets)).toHaveLength(1);
+    const catalog = await v.services.ticketing.listEvents();
+    expect(catalog[0]!.tiers.map(t => t.id)).toEqual(tiers.map(t => t.id));
+  });
+
+  it("releases cancelled and failed checkouts, expires inventory before the worker runs and refunds a late charge", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    const cancel = await v.post("checkout/" + checkoutId + "/cancel", {}, v.one.sessionToken);
+    expect(await cancel.json()).toMatchObject({ status: "CANCELLED" });
+    v.changes.status = "open";
+    const failure = await (await v.purchase(undefined, { requestId: randomUUID() })).json();
+    v.changes.status = "complete";
+    expect((await v.webhook(failure.checkoutId, "async_payment_failed")).ok).toBe(true);
+    v.changes.status = "open";
+    const late = await (await v.purchase(undefined, { requestId: randomUUID() })).json();
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(directSales.id, late.checkoutId));
+    const next = await (await v.purchase(v.two.sessionToken)).json();
+    expect(next.status).toBe("PENDING");
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockResolvedValueOnce({ status: "PENDING", refundId: randomUUID(), amountCents: 17600 })
+      .mockResolvedValue({ status: "SUCCEEDED", refundId: randomUUID(), amountCents: 17600 });
+    v.paid(late.checkoutId);
+    expect((await v.webhook(late.checkoutId)).ok).toBe(true);
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+    await v.services.direct.sweep();
+    await v.webhook(late.checkoutId);
+    expect(refund).toHaveBeenCalledTimes(2);
+    expect(refund.mock.calls[1]![0].existingRefundId).toBeTruthy();
+    expect(await v.services.direct.status(late.checkoutId, v.one.identity.id)).toMatchObject({ status: "REFUNDED" });
+    v.paid(next.checkoutId);
+    expect((await v.webhook(next.checkoutId)).ok).toBe(true);
+    expect(await v.db.select().from(tickets)).toMatchObject([{ ownerIdentityId: v.two.identity.id }]);
+  });
+
+  it("recovers an unbound session, expires it in the worker and accepts a fresh attempt by the same buyer", async () => {
+    const v = await directVenue();
+    v.create.mockRejectedValueOnce(new Error("Connection lost"));
+    expect((await v.purchase()).ok).toBe(false);
+    const [hold] = await v.db.select().from(directSales);
+    expect(hold?.sessionId).toBeNull();
+    const retry = await (await v.purchase()).json();
+    expect(retry.checkoutId).toBe(hold?.id);
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    await v.services.direct.sweep();
+    expect(await (await v.purchase()).json()).toMatchObject({ status: "EXPIRED" });
+    v.changes.status = "open";
+    const fresh = await (await v.purchase(undefined, { requestId: randomUUID() })).json();
+    expect(fresh.status).toBe("PENDING");
+    expect(fresh.checkoutId).not.toBe(hold?.id);
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+  });
+
+  it("rechecks fan eligibility after checkout and flags an unsuccessful refund for review", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    await v.db.update(identities).set({ isBanned: true }).where(eq(identities.id, v.one.identity.id));
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockResolvedValue({ status: "FAILED", amountCents: 17600, refundId: randomUUID() });
+    v.paid(checkoutId);
+    expect((await v.webhook(checkoutId)).ok).toBe(true);
+    expect((await v.webhook(checkoutId)).ok).toBe(true);
+    expect(refund).toHaveBeenCalledTimes(1);
+    expect(await v.db.select().from(directSales)).toMatchObject([{ status: "REFUND_REVIEW" }]);
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+  });
+
+  it("issues a free ticket once without contacting a provider", async () => {
+    const v = await directVenue(0);
+    const a = await (await v.purchase()).json();
+    expect(a).toMatchObject({ status: "PAID", orderId: expect.any(String) });
+    expect(await (await v.purchase()).json()).toEqual(a);
+    expect(v.create).not.toHaveBeenCalled();
+    expect(await v.db.select().from(tickets)).toHaveLength(1);
   });
 });

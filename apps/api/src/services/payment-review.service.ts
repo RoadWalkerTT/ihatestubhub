@@ -9,7 +9,8 @@ import {
 } from "@ihatestubhub/core";
 import { z } from "zod";
 import type { AppDb } from "../db/client.js";
-import { hostedCheckouts, exchangePayments, paymentRechecks, pendingSettlements } from "../db/schema.js";
+import type { DirectSalesService } from "./direct-sales.service.js";
+import { directSales, hostedCheckouts, exchangePayments, paymentRechecks, pendingSettlements } from "../db/schema.js";
 import type { CheckoutService } from "./checkout.service.js";
 import type { ExchangeService } from "./exchange.service.js";
 
@@ -30,6 +31,11 @@ const records = sql`
     CASE WHEN h.fulfillment_failed AND h.status = 'PENDING' THEN 'FULFILLMENT_FAILED' ELSE h.status END AS status,
     h.status = 'PENDING' AND h.session_id IS NOT NULL AS bound
   FROM hosted_checkouts h JOIN lottery_entries l ON h.entry_id = l.id
+  UNION ALL
+  SELECT id, 'PRIMARY', event_id, amount_cents, currency, created_at,
+    CASE WHEN status = 'REFUNDED' THEN 'RELEASED' ELSE status END,
+    (status = 'PENDING' AND session_id IS NOT NULL) OR (status = 'REFUND_PENDING' AND refund_id IS NOT NULL)
+  FROM direct_sales WHERE amount_cents > 0
   UNION ALL
   SELECT x.id, x.kind, w.event_id, x.amount_cents, x.currency, x.created_at,
     CASE WHEN x.fulfillment_failed AND x.status = 'PENDING' THEN 'FULFILLMENT_FAILED' ELSE x.status END,
@@ -59,7 +65,8 @@ export class PaymentReviewService {
   constructor(
     private readonly db: AppDb,
     private readonly checkout: CheckoutService | undefined,
-    private readonly exchange: ExchangeService
+    private readonly exchange: ExchangeService,
+    private readonly direct: DirectSalesService
   ) {}
 
   async list(
@@ -134,8 +141,12 @@ export class PaymentReviewService {
         await this.exchange.reconcileRefund(id, item.settlementRefId);
       } else if (kind === "PRIMARY") {
         const [item] = await this.db.select().from(hostedCheckouts).where(eq(hostedCheckouts.id, id));
-        if (!item?.sessionId) throw new Error("Checkout unavailable.");
-        await this.checkout.status(id, item.identityId);
+        if (item?.sessionId) await this.checkout.status(id, item.identityId);
+        else {
+          const [sale] = await this.db.select().from(directSales).where(eq(directSales.id, id));
+          if (!sale) throw new Error("Checkout unavailable.");
+          await this.direct.recheck(sale);
+        }
       } else {
         const [item] = await this.db
           .select()

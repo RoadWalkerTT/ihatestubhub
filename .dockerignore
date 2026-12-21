@@ -8,6 +8,7 @@
 !packages/core/tsconfig.json
 !packages/core/src/**/*.ts
 !packages/bridge-pretix/package.json
+!packages/react/package.json
 !apps/api/package.json
 !apps/api/tsconfig.json
 !apps/api/src/**/*.ts

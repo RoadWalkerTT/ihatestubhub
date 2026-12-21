@@ -156,21 +156,26 @@ export function FirstEvent({
   onStep: (step: GuideStep) => void;
 }) {
   const { t } = useOperations();
+  const [useDirect, setUseDirect] = useState(false);
+  const canSell = live.features.marketplace && live.features.wallet;
   const missing = (["marketplace", "lottery"] as const)
     .filter((feature) => !live.features[feature])
     .map((feature) => t[feature]);
   return (
     <main className="guide">
       <Steps step="event" />
-      {missing.length ? (
+      {missing.length && !(useDirect && canSell) ? (
         <section className="work-card">
           <h2>{t.hiddenListing}</h2>
           <p>{t.enableListing.replace("{region}", t.region).replace("{features}", missing.join(" · "))}</p>
+          {canSell && <button onClick={() => setUseDirect(true)}>{t.directSale}</button>}
         </section>
       ) : (
         <CreateEvent
           free
           expanded
+          directAvailable={canSell}
+          directOnly={useDirect && canSell}
           existingEvents={events}
           initialCurrency={live.site.currency}
           onCreated={async (event) => onCreated(event)}

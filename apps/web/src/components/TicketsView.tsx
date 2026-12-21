@@ -33,8 +33,10 @@ export type TicketsSubMode = "pass" | "manage";
 interface TicketsViewProps {
   t: UiStrings;
   subMode: TicketsSubMode;
-  exchangeText:OperationsText;
+  exchangeText: OperationsText;
+  locale: string;
   onCheckPayment:(id:string)=>void;
+  onCancelPurchase: (id: string) => void;
   onCancelAuto:(id:string)=>void;
   onChangeSubMode: (mode: TicketsSubMode) => void;
   events: EventRecord[];
@@ -58,7 +60,9 @@ export function TicketsView({
   t,
   subMode,
   exchangeText,
+  locale,
   onCheckPayment,
+  onCancelPurchase,
   onCancelAuto,
   onChangeSubMode,
   events,
@@ -141,6 +145,10 @@ export function TicketsView({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
+  function canList(ticket: TicketRecord) {
+    return features.marketplace && (ticket.faceValueCents > 0 || eventMap.get(ticket.eventId)?.allocation !== "DIRECT");
+  }
+
   function openSellModal(ticket: TicketRecord) {
     const ev = eventMap.get(ticket.eventId);
     setSellModalTicket(ticket);
@@ -221,6 +229,49 @@ export function TicketsView({
       </div>
 
       {wallet && <WalletClaims wallet={wallet} events={eventMap} t={t} now={nowMs} busy={busy} onClaim={onClaim} />}
+
+      {wallet?.direct?.map(item => {
+        const event = eventMap.get(item.eventId);
+        const tier = event?.tiers.find(tier => tier.id === item.tierId);
+        if (!event || !tier) return null;
+        const ticketIndex = activeTickets.findIndex(ticket => ticket.orderId === item.orderId);
+        const retry = ["CANCELLED", "FAILED", "EXPIRED"].includes(item.status);
+        const pending = item.status === "PENDING";
+        const expires = Date.parse(item.expiresAt);
+        if (item.status === "PAID" && ticketIndex < 0) return null;
+        return (
+          <section key={item.id} className="card card-padded stack-sm purchase-receipt">
+            <strong>{event.name} · {tier.name} × {item.quantity} · {formatCents(item.amountCents, item.currency, t.intlLocale)}</strong>
+            <p>
+              {item.status === "PAID" ? t.claimSuccess : exchangeText[item.status]}
+              {pending && expires > nowMs && <> · {exchangeText.heldUntil} {new Date(expires).toLocaleTimeString(t.intlLocale)}</>}
+              {!pending && item.status !== "PAID" && <> · {exchangeText.noTicket}</>}
+            </p>
+            <div className="row-wrap">
+              {ticketIndex >= 0 && (
+                <button className="pill-btn navy sm" onClick={() => {
+                  setPassIndex(ticketIndex);
+                  onChangeSubMode("pass");
+                  requestAnimationFrame(() => document.querySelector(".gameday-pass-card")?.scrollIntoView({ block: "center" }));
+                }}>{exchangeText.showTicket}</button>
+              )}
+              {pending && <>
+                <button className="pill-btn navy sm" disabled={busy} onClick={() => onCheckPayment(item.id)}>
+                  {exchangeText.resumePayment}
+                </button>
+                {expires > nowMs && <button className="pill-btn white sm" disabled={busy}
+                  onClick={() => onCancelPurchase(item.id)}>{exchangeText.releaseHold}</button>}
+              </>}
+              {retry && Date.parse(event.startsAt) > nowMs && (
+                <a className="pill-btn navy sm" href={"/events/" + encodeURIComponent(event.slug) + "?" +
+                  new URLSearchParams({ tier: item.tierId, quantity: String(item.quantity), locale })}>
+                  {t.retry}
+                </a>
+              )}
+            </div>
+          </section>
+        );
+      })}
 
       {wallet?.exchange?.map((item) => {
         const ev = eventMap.get(item.eventId);
@@ -393,7 +444,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
+                  onIssued={onPassTokenIssued} onSell={canList(currentPassTicket) ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -600,7 +651,7 @@ export function TicketsView({
                           <div className="row-wrap">
                             {isActive && (
                               <>
-                                {features.marketplace && (
+                                {canList(tkt) && (
                                   <button
                                     type="button"
                                     className="pill-btn gold sm"
@@ -651,7 +702,7 @@ export function TicketsView({
                 <button
                   type="button"
                   className="pill-btn gold sm"
-                  disabled={!selected.length || busy}
+                  disabled={!selected.length || busy || selected.some(id => !canList(activeById.get(id)!))}
                   onClick={() => startReview("sell")}
                 >
                   {t.sellMarketplaceBtn}

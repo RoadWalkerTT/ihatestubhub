@@ -123,6 +123,8 @@ Inside the API image use `node scripts/check-readiness.mjs` with the same option
 
 **Local regression** · Build the workspaces and install Chromium and OpenSSL. Run `npm run test:e2e -- e2e/admission.spec.mts`. This also runs as part of the full browser suite. It uses a temporary HTTPS certificate, a disposable PGlite database, in-memory mail and simulated Stripe responses. The scanner decodes the wallet’s QR image using a simulated camera. The test checks the receipt signature and compares the wallet, Finance and attendance records after retries.
 
+Repeat the deployment rehearsal with a separate **First come, first served** event. Open its `/events/<slug>` link in a signed-out browser, choose one ticket and sign in. Use **Buy tickets** and skip the lottery draw. Return before paying and choose **Tickets → Check payment**. Complete the remaining payment, admission and replay checks below. Use a fresh reservation for a cancellation and expiry rehearsal.
+
 **Deployment rehearsal** · Use a private HTTPS rehearsal site with a dedicated Stripe sandbox and separate organizer, customer and staff accounts. Use synthetic event data and a fresh browser profile for each role. Keep the rehearsal environment separate from live sales. Complete the [provider checks](#provider-sandbox-checks) first. Those synthetic callbacks do not exercise the ticket ledger.
 
 | Who | Action | What to verify |
@@ -140,6 +142,14 @@ Record the release revision, date, environment, results and unresolved failures 
 A paid lottery claim starts or resumes Checkout. The server calculates the amount from the winning quantity and tier. A browser return or signed notification triggers a provider lookup. Issuance requires a matching reservation, amount, currency and successful payment. Both paths share one database transaction for the order, tickets and claim status.
 
 For a pending payment, revisit the wallet and select the winning claim again. A still-open session can resume. A delayed payment waits for confirmation. An expired or failed attempt permits a new checkout. If the provider has collected payment but the wallet stays empty, verify the destination, signing secret and company routing. Resend the original event after correcting the cause. Keep the reservation intact and reconcile the provider charge before attempting another sale. Unresolved attempts block account erasure.
+
+### Direct checkout recovery
+
+The authenticated buyer submits the event, tier, quantity, expected total in minor units, currency and a fresh UUID to `POST /api/events/{eventId}/purchase`. Retry a lost response with the same request ID and selection. The server locks the buyer and tier, validates eligibility and price, and counts other unexpired holds. It stores the attempt before contacting hosted checkout. Free orders and local simulations complete in the same transaction. Paid direct sales require hosted checkout outside local simulation.
+
+Use **Tickets → Check payment** to resume an open session. Leaving the payment page preserves the reservation. **Cancel reservation** asks the provider to expire it and checks for a concurrent payment. A delayed payment can remain pending. Check again before starting another purchase. Use **Retry** after an expired, cancelled or failed attempt. Confirm the new price and availability.
+
+The API excludes expired holds from inventory immediately. A maintenance pass checks expired attempts and outstanding refunds. If payment is first confirmed after the hold expires, or the buyer or price no longer qualifies, the service records a refund obligation and issues no ticket. Refund attempts reuse one key per purchase, then look up the known refund ID. A failed refund or an unknown ID after the retry window requires operator review in **Finance**. Check the original payment and refund with the provider before any manual action. Include a late successful callback and a replay in the isolated pilot.
 
 ### Stripe exchange and refund recovery
 

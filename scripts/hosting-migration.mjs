@@ -30,6 +30,7 @@ const portable = `SELECT
   NOT EXISTS (SELECT 1 FROM ticket_tiers WHERE face_value_cents <> 0)
   AND NOT EXISTS (SELECT 1 FROM orders WHERE total_charged_cents <> 0)
   AND NOT EXISTS (SELECT 1 FROM events WHERE external_issuer_webhook_url IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM direct_sales WHERE amount_cents <> 0)
   AND NOT EXISTS (SELECT 1 FROM hosted_checkouts)
   AND NOT EXISTS (SELECT 1 FROM exchange_payments)
   AND NOT EXISTS (SELECT 1 FROM payment_rechecks)
@@ -45,6 +46,7 @@ const tables = [
   "ticket_tiers",
   "lottery_entries",
   "orders",
+  "direct_sales",
   "tickets",
   "exchange_listings",
   "waitlist_entries",

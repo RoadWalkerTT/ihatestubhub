@@ -28,7 +28,7 @@ import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { messagesFor, type OperationsText } from "@/lib/operations-messages";
 import { VenueOpsView } from "./VenueOpsView";
 
-export function FairTicketingConsole({ config, initialEvent, initialLocale, lane }: {
+export function FairTicketingConsole({ config, initialEvent, initialLocale, initialSelection, lane }: {
   lane?: {
     id: string;
     event: EventRecord;
@@ -39,6 +39,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   };
   config: SiteConfig;
   initialEvent: string | null;
+  initialSelection?: { tierId: string; quantity: number };
   initialLocale: LocaleKey;
 }) {
   const { features } = config;
@@ -65,6 +66,9 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   const [activeView, setActiveView] = useState<AppView>(lane ? "ops" : initialEvent ? "marketplace" : "home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
   const [marketSlug, setMarketSlug] = useState(initialEvent);
+  const [selection, setSelection] = useState(initialSelection);
+  const [returnToMarket, setReturnToMarket] = useState(false);
+  const work = useMemo(() => messagesFor(locale), [locale]);
   const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>(lane?.event.id ?? "");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -106,6 +110,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   }, [identities]);
 
   const afterSignIn = useRef<AppView>("account");
+  function signInForPurchase() {
+    afterSignIn.current = "marketplace";
+    setReturnToMarket(true);
+    setActiveView("account");
+    window.scrollTo(0, 0);
+  }
   const changeCustomer = useCallback((identity: IdentityRecord | null) => {
     // Private sessions use the company's HttpOnly cookie.
     setSessionToken(null);
@@ -119,6 +129,18 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
     setOnlineReceipt(null);
     setNotice(null);
     setSessionIdentity(identity);
+    setReturnToMarket(false);
+    if (identity && afterSignIn.current === "marketplace") {
+      setLoadingEvents(true);
+      void api.listEvents().then(({ events }) => setEvents(events)).catch(() => {
+        setEvents([]);
+        setNotice({ type: "err", text: strings.current.refreshFailed });
+      }).finally(() => setLoadingEvents(false));
+      window.scrollTo(0, 0);
+    } else {
+      setSelection(undefined);
+      setMarketSlug(null);
+    }
     setActiveView(identity ? afterSignIn.current : "account");
     afterSignIn.current = "account";
   }, []);
@@ -200,15 +222,20 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   // Keep refresh and copy-link behavior aligned with the selected event.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (activeView === "marketplace" && marketSlug) {
-      url.searchParams.set("event", marketSlug);
+    if (staffLane) return;
+    url.searchParams.delete("tier");
+    url.searchParams.delete("quantity");
+    if ((activeView === "marketplace" || returnToMarket) && marketSlug) {
+      if (url.pathname.startsWith("/events/")) url.pathname = "/events/" + encodeURIComponent(marketSlug);
+      else url.searchParams.set("event", marketSlug);
       url.searchParams.set("locale", locale);
     } else {
+      if (url.pathname.startsWith("/events/")) url.pathname = "/";
       url.searchParams.delete("event");
       url.searchParams.delete("locale");
     }
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
-  }, [activeView, marketSlug, locale]);
+  }, [activeView, marketSlug, locale, returnToMarket, staffLane]);
 
   // A return URL identifies an attempt. Only the API can confirm payment.
   useEffect(() => {
@@ -229,8 +256,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
       const ready = result.status === "READY";
       const work = messagesFor(locale);
       const pending = result.status === "PENDING" && !result.checkoutUrl;
+      const refund = result.status === "REFUND_PENDING" || result.status === "REFUND_REVIEW" || result.status === "REFUNDED"
+        ? work[result.status] : undefined;
       setNotice({ type: paid || pending || ready ? "ok" : "err",
-        text: paid ? t.claimSuccess : ready ? work.setupReady : pending ? work.paymentPending : work.paymentRetry });
+        text: paid ? t.claimSuccess : ready ? work.setupReady : pending ? work.paymentPending : refund ?? work.paymentRetry });
       url.searchParams.delete("checkout");
       url.searchParams.delete("cancelled");
       window.history.replaceState(null, "", url);
@@ -333,13 +362,18 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   }
 
   function handleCheckout(result: CheckoutStatus) {
-    const work = messagesFor(locale);
     if (result.status === "PAID") return t.claimSuccess;
     if (result.status === "READY") return work.setupReady;
-    if (result.status !== "PENDING") throw new Error(work.paymentRetry);
+    if (result.status === "REFUND_PENDING" || result.status === "REFUND_REVIEW" || result.status === "REFUNDED")
+      return work[result.status];
+    if (result.status === "CANCELLED") return work.CANCELLED;
+    if (result.status !== "PENDING") {
+      if ("orderId" in result) return work.paymentRetry;
+      throw new Error(work.paymentRetry);
+    }
     if (!result.checkoutUrl) return work.paymentPending;
     const destination = new URL(result.checkoutUrl);
-    if (destination.protocol !== "https:") throw new Error(t.actionFailed);
+    if (destination.protocol !== "https:" || destination.username || destination.password) throw new Error(t.actionFailed);
     window.location.assign(destination.href);
   }
 
@@ -381,6 +415,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
   const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
   const myTickets = wallet?.tickets ?? [];
   const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
+  const ownedByEvent = new Map<string, number>();
+  for (const ticket of myTickets) {
+    if (["RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"].includes(ticket.status))
+      ownedByEvent.set(ticket.eventId, (ownedByEvent.get(ticket.eventId) ?? 0) + 1);
+  }
 
   useEffect(() => {
     if (!retired && !retiring) return;
@@ -414,6 +453,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         sessionIdentity={sessionIdentity}
         activeTicketsCount={activeMyTickets.length}
         onSelectView={(v) => {
+          if (v === "account" && marketSlug && !sessionIdentity) return signInForPurchase();
+          afterSignIn.current = "account";
+          setReturnToMarket(false);
+          setSelection(undefined);
           setActiveView(v);
           if (v !== "marketplace") setMarketSlug(null);
         }}
@@ -436,7 +479,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         </div>
       )}
 
-      {health && !health.demoSandboxMode && !sessionIdentity && (activeView === "marketplace" || activeView === "tickets") && (
+      {health && !health.demoSandboxMode && !sessionIdentity && ((activeView === "marketplace" && !marketSlug) || activeView === "tickets") && (
         <div className="page-container">
           <button type="button" className="pill-btn navy" onClick={() => {
             afterSignIn.current = activeView;
@@ -447,6 +490,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
 
       {activeView === "home" && (
         <HomeView
+          directSale={work.directSale}
           t={t}
           events={visibleEvents}
           activeTickets={activeMyTickets}
@@ -463,9 +507,30 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
         />
       )}
 
-      {features.marketplace && activeView === "marketplace" && (
+      {features.marketplace && (activeView === "marketplace" || returnToMarket) && (
+        <div hidden={returnToMarket}>
         <MarketplaceView
           t={t}
+          work={work}
+          ownedByEvent={ownedByEvent}
+          initialSelection={selection}
+          onSignIn={signInForPurchase}
+          onPurchase={(event, tierId, quantity, amountCents, requestId) => runAction(async () => {
+            try {
+              const result = await api.purchase(event.id, {
+                tierId, quantity, amountCents, requestId, currency: event.currency
+              });
+              setSelection(undefined);
+              setMarketSlug(null);
+              setTicketsSubMode("pass");
+              setActiveView("tickets");
+              window.scrollTo(0, 0);
+              return handleCheckout(result);
+            } catch (error) {
+              await refreshAfterAction();
+              throw error;
+            }
+          })}
           events={visibleEvents}
           selectedSlug={marketSlug}
           exchangeWarning={messagesFor(locale).exchangeUnavailable}
@@ -474,7 +539,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
           sessionIdentity={sessionIdentity}
           busy={busy}
           onVerificationChange={health?.hostedVerification ? setSessionIdentity : undefined}
-          onSelectEventForFlow={setMarketSlug}
+          onSelectEventForFlow={slug => { setSelection(undefined); setMarketSlug(slug); }}
           onJoinWaitlist={(eventId, tierId, quantity, autoBuy, total) =>
             runAction(async () => {
               const res = await api.joinWaitlist(eventId, {
@@ -505,13 +570,16 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, lane
             setActiveView("home");
           }}
         />
+        </div>
       )}
 
       {features.wallet && activeView === "tickets" && (
         <TicketsView
+          locale={locale}
           t={t}
           subMode={ticketsSubMode}
           exchangeText={messagesFor(locale)}
+          onCancelPurchase={id => void runAction(async () => handleCheckout(await api.cancelPurchase(id)))}
           onCheckPayment={id => void runAction(async () => handleCheckout(await api.checkoutStatus(id)))}
           onCancelAuto={id => void runAction(async () => {
             await api.cancelWaitlist(id);

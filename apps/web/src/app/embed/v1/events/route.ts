@@ -16,12 +16,13 @@ export async function GET(request: NextRequest) {
     limit: params.get("limit") ?? undefined,
     offset: params.get("offset") ?? undefined
   });
-  if (!query || ["event", "limit", "offset"].some(key => params.getAll(key).length > 1)) {
+  const tiers = params.get("tiers");
+  if (!query || (tiers !== null && tiers !== "1") || ["event", "limit", "offset", "tiers"].some(key => params.getAll(key).length > 1)) {
     return Response.json({ error: "Invalid catalog query" }, { headers, status: 400 });
   }
 
   try {
-    const events = await publicEvents(query);
+    const events = await publicEvents(query, tiers === "1");
     return Response.json({ events }, { headers });
   } catch {
     return Response.json({ error: "Catalog unavailable" }, { headers, status: 502 });

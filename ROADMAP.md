@@ -8,8 +8,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 **Development order**
 
-1. [P2.4 · Fan experience](#p24-fan-experience). Start with mobile sign-in and selection recovery. Build and rehearse the full purchase flow before load testing.
-2. [v0.8 · Company isolation](#company-isolation-checks). Test exports and scanner retirement with two companies.
+1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
+2. **Next** · [v0.8 · Company isolation](#company-isolation-checks). Test exports and scanner retirement with two companies.
 3. [P5.2 · Load testing](docs/plans/BETA.md#load-and-recovery). Exercise direct sales, lottery entry, admission and registry outages across replicas.
 4. [P5.3 · Disaster recovery](#p5-scaling-and-cloud-operations). Restore an operator host and reconcile inventory, orders and admissions.
 5. [P5.4 · Cloud deployments](#p54-deployment-checks). Verify each authorized cloud target separately.
@@ -19,7 +19,7 @@ Run the following work in parallel as the required people, devices and services 
 | Workstream | What to do next | What it establishes |
 | --- | --- | --- |
 | Public v0.7 Beta | [Verify the intended email service and rehearse entry at a venue](#remaining-before-a-public-v07-release). | Staff can sign in, scan and reconcile an outage on the actual equipment. |
-| Small teams | Arrange [first-time installation and publishing trials](docs/plans/BETA.md#first-time-users) for P1.4 and P2.3. Schedule the [P2.4 fan trial](docs/plans/BETA.md#first-purchase-trial) once direct checkout and the payment pilot are ready. | Measure installation assistance, time to publish and time to buy separately. All three human results are pending. |
+| Small teams | Arrange [first-time installation and publishing trials](docs/plans/BETA.md#first-time-users) for P1.4 and P2.3. Schedule the [P2.4 fan trial](docs/plans/BETA.md#first-purchase-trial) once the payment pilot is ready. | Measure installation assistance, time to publish and time to buy separately. All three human results are pending. |
 | Paid ticket sales | Prepare the [P1 self-hosted payment pilot](docs/plans/BETA.md#paid-ticket-sales). Finish [P0.4 customer, Stripe and recovery checks](#p0-launch-checks), then P0.5 on the intended deployment. | One single-ticket payment produces one ticket and one admission, even after retries. |
 | Optional hosting | Schedule P3.5 field migration and P4.4 invoice delivery separately. | Operators have evidence for the hosting features they enable. Free self-hosting stays independent. |
 
@@ -59,7 +59,7 @@ The completed checks below use local simulations. The P1.4 organizer inbox test 
 - [ ] **P0.4 · Ticket payment sandbox** · Verify signed [Stripe expiry, refund and dispute callbacks](docs/DEPLOYMENT.md#stripe-test-account) for the ticketing API.
 - [ ] **P0.4 · Order recovery** · Rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) on actual sandbox orders. Check provider redelivery against payment, ticket, refund and dispute records.
 - [x] **P0.5 · Local regression** · [Rehearse a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
-- [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Repeat for direct sales once implemented. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
+- [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Repeat for direct sales. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
 
 #### Checks for optional providers
 
@@ -93,14 +93,15 @@ The [single-team installer](docs/SELF_HOSTING.md) supports free events. Paid tic
 
 #### P2.4 Fan experience
 
-The Beta already supports lottery entry, waitlists, winner checkout and a mobile ticket wallet. [Existing widgets](docs/EMBEDDING.md) show listings and link to ticket selection. The following [fan purchase work](docs/plans/BETA.md#fan-purchase-flow) is planned in order.
+The Beta supports [lottery and direct sales](docs/ORGANIZER.md#choose-how-to-sell-tickets), resale waitlists and the mobile wallet. The [local regression suite](docs/plans/BETA.md#fan-purchase-flow) uses simulated email and payments. Real customer and admission checks remain under P0.4 and P0.5.
 
-- [ ] **P2.4.1 · Mobile sign-in** · Preserve the event, ticket tier and quantity through sign-in. Recheck price, eligibility and availability before confirmation.
-- [ ] **P2.4.2 · Event details** · Give each event a shareable page with venue, local start time, pricing, availability, entry rules and the correct purchase or registration action.
-- [ ] **P2.4.3 · Direct sales** · Let organizers opt into first-come, first-served sales per event. Keep the lottery as the default. Enforce purchase limits and prevent overselling when holds expire or buyers retry.
-- [ ] **P2.4.4 · Payment and tickets** · Show how to recover a cancelled, failed or pending payment. After confirmed payment, link to the issued ticket and explain when its QR code becomes available.
-- [ ] **P2.4.5 · React components** · Package reusable listings, event details and ticket selection for team websites. Hand off sign-in and payment to the ticketing site.
-- [ ] **P2.4.6 · First purchase** · Rehearse locally, then [time first-time fans](docs/plans/BETA.md#first-purchase-trial) on the P0.4 pilot. Target one direct purchase within 3 minutes from the event page to an issued ticket in the wallet.
+- [x] **P2.4.1 · Mobile sign-in** · Preserve the event, ticket tier and quantity through sign-in. Recheck price, eligibility and availability before confirmation.
+- [x] **P2.4.2 · Event details** · Give each event a shareable page with venue, local start time, pricing, availability, entry rules and the correct purchase or registration action.
+- [x] **P2.4.3 · Direct sales** · Let organizers opt into first-come, first-served sales per event. Keep the lottery as the default. Enforce purchase limits and prevent overselling when holds expire or buyers retry.
+- [x] **P2.4.4 · Payment and tickets** · Show how to recover a cancelled, failed or pending payment. After confirmed payment, link to the issued ticket and explain when its QR code becomes available.
+- [x] **P2.4.5 · React components** · Package [reusable listings, event details and ticket selection](packages/react/README.md) for team websites. Hand off sign-in and payment to the ticketing site.
+- [x] **P2.4.6 · Local rehearsal** · [Run the mobile and desktop simulations](docs/FAN_TRIAL.md#rehearse-locally). Check unpaid returns, incorrect tickets, callback replay and the exact three-minute boundary.
+- [ ] **P2.4.6 · First-time fans** · [Run local participant trials](docs/FAN_TRIAL.md#run-one-local-participant-trial), then [time first-time fans](docs/plans/BETA.md#first-purchase-trial) on the P0.4 pilot. Target one direct purchase within 3 minutes from the event page to an issued ticket in the wallet.
 
 ### P3 · Optional managed hosting
 

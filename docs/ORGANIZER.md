@@ -21,13 +21,21 @@ Sign in as a company administrator at `/organizer` and choose **Get started**. O
 
 1. Select a template, enter the website name and choose **Open in site editor**. Review the banner, text and colors in both previews. **Undo** reverses the change before saving. To reuse your site, select **Keep current design**. Entering a new name with that option changes only the name.
 2. The guide shows one primary action at a time. Choose **Save draft** for a private preview. Review the changes, then choose **Publish** and **Confirm publish** to update the public site. Select **Continue to event**. Keeping the live design unchanged skips this step. Import, export and rollback remain available in **Site editor**.
-3. If the guide reports hidden events, return to **Site editor → Features & region**. Enable **Marketplace** and **Lottery**, save and publish the changes, then continue. Both features are needed for a new lottery to appear on the homepage.
+3. If the guide reports hidden events, return to **Site editor → Features & region**. Enable **Marketplace** and **Lottery**, save and publish the changes, then continue. Both features are needed for a new lottery to appear on the homepage. If Lottery is disabled and Marketplace and Wallet are enabled, the guide also offers **First come, first served**.
 4. Enter the event name, city, venue, start time in your device’s time zone and capacity. The guide suggests a website slug based on the name and known event addresses. Edit it if needed. A custom slug stays fixed when you rename the event. **Use suggested address** restores automatic suggestions.
-5. Choose the policy and check any required [identity services](IDENTITY.md). Email-only entry requires an explicit choice where available. **Ticket options** lets you change the ticket tier and currency. Admission is free. **Publish event** immediately opens the lottery. Rolling back the website leaves the event in place.
+5. Choose the policy and check any required [identity services](IDENTITY.md). Email-only entry requires an explicit choice where available. **Ticket options** lets you change the ticket tier and currency. Admission is free. **Publish event** immediately opens registration or direct sales according to **Ticket sales**. Rolling back the website leaves the event in place.
 6. Select **View live site** to see the homepage in a new tab. To check what visitors see, open the homepage in a signed-out browser.
 7. Invite staff now or later from **Gate team**. Check the selected event, enter the staff member’s dedicated work address and gate ID, then choose **Create invitation**. Share the **Staff sign-in link** privately. The system sends no invitation email. The staff member signs in at `/staff` and accepts within 48 hours. [Rehearse a scan](VENUE_SCANNING.md) before opening the gate.
 
 To resume, open **Get started**. A saved design draft reopens in the editor. After event publication, reloading the same tab can return you to the invitation step. The guide stores only the public event ID in tab storage. If the event is already live, choose **Use an existing event** or open **Gate team** to avoid creating a duplicate.
+
+## Choose how to sell tickets
+
+When creating an event, use **Ticket sales** to choose the allocation method. Existing events retain **Lottery**. Choose **First come, first served** for direct sales with Marketplace and Wallet enabled. The choice applies to the whole event. Use the venue’s time zone on your device when entering the local start. The event page shows that time with its UTC offset. Older events without a stored zone show the visitor’s local time and offset.
+
+Share `/events/<slug>` on the company's web origin. The event manager can open the link from **Company events**. Fans review the price, quantity, availability and identity requirement before confirming. Free direct tickets are issued immediately. Paid direct orders use hosted checkout. A reservation lasts up to ten minutes and always ends by showtime. A buyer can hold one pending purchase per event and buy again within the event’s ownership limit. The event form creates one tier. The event API accepts multiple tiers.
+
+Sold-out paid tiers offer the one-ticket resale waitlist once all seats have been issued. A temporary hold does not open that queue. Free direct tickets cannot be resold. See [payment recovery](DEPLOYMENT.md#recover-an-interrupted-checkout) for pending or late confirmations.
 
 For paid events, complete the [payment rehearsal](DEPLOYMENT.md#purchase-through-admission) first. Administrators can then use **Gate team → Create an event**. Event managers can use **Company events**.
 
@@ -66,7 +74,7 @@ After a decline, update the card and choose **Retry payment**. For a bank challe
 
 Before selling paid tickets, [rehearse one purchase through admission](DEPLOYMENT.md#purchase-through-admission). Use an actual test order for the Finance check. The automated provider probes create no customer orders.
 
-Open **Organizer studio → Finance**. The activity list covers this company's hosted lottery purchases, resale checkouts, Auto-Buy and native Stripe seller refunds. Event totals remain below the list. A setup amount is the customer's Auto-Buy limit. Only paid orders count toward gross charges.
+Open **Organizer studio → Finance**. The activity list covers this company's paid direct purchases, hosted lottery purchases, resale checkouts, Auto-Buy and native Stripe seller refunds. Event totals remain below the list. A setup amount is the customer's Auto-Buy limit. Only paid orders count toward gross charges.
 
 1. Start with **Unresolved**. **Issuance failed** isolates verified payments that could not produce a ticket. **Open refunds** includes pending, disputed and flagged refunds. These two filters are subsets of the unresolved count. **All activity** also includes completed attempts and future scheduled refunds.
 2. Search by event name or part of the local reference. Expand a row for its full reference and up to five recent administrator checks. Use **Refresh** to reload activity and totals. Amounts use each event's currency.
@@ -74,7 +82,7 @@ Open **Organizer studio → Finance**. The activity list covers this company's h
 4. For a refund marked **Needs review**, recheck the existing refund if available. If the provider reference is missing, follow [refund recovery](DEPLOYMENT.md#stripe-exchange-and-refund-recovery). A dispute hold blocks rechecks. Leave a missing checkout binding or pending Auto-Buy setup to the customer, signed callbacks or the recovery worker.
 5. After a successful recovery, find the record under **All activity**. Check history shows the time, operator ID, outcome and change in status. **Started** without a result can indicate an interrupted check. Refresh the record before retrying. **Recheck failed** leaves the item available for investigation.
 
-The list shows the current checkout attempt for each lottery entry. If a buyer starts again after expiry or failure, the new attempt replaces the old one in the list. The database retains prior operator checks in `payment_rechecks` independently of the attempt. Avoid sharing financial activity outside the company.
+The list retains each paid direct checkout attempt and shows the current checkout attempt for each lottery entry. If a buyer starts again after expiry or failure, the new attempt replaces the old one in the list. The database retains prior operator checks in `payment_rechecks` independently of the attempt. Avoid sharing financial activity outside the company.
 
 ## Choose your workspace language
 

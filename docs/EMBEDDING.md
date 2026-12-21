@@ -4,6 +4,12 @@ The ticket server can display events inside an organizer's website. A visitor wh
 
 Replace `https://tickets.example.invalid` with the **web** origin of your deployment. Use a reachable HTTPS origin in production. To try the [working example](../examples/tickets.html) locally, first start both services from the [quickstart](../README.md#quickstart-zero-docker-local-development). In a separate terminal run `python3 -m http.server 3431 --bind 127.0.0.1 --directory examples` and open [the example](http://127.0.0.1:3431/tickets.html).
 
+## React components
+
+The [React package and example](../packages/react/README.md) provide `EventList`, `EventDetails`, `TicketSelection` and `loadEvents`. Run `npm pack -w @ihatestubhub/react` in a checkout with dependencies installed. Install the resulting tarball in your team site. The package has not been published to the registry.
+
+A selection opens `/events/<slug>?locale=en&tier=<tier-id>&quantity=2` on the configured ticket origin. The ticketing site loads its own catalog, validates the choice and clears the selection parameters from the address bar. Changing the URL cannot reserve tickets, set prices or authorize a payment. The legacy `/?event=<slug>` links still work.
+
 ## Paste an iframe
 
 Use this option when your CMS allows HTML embeds. The frame scrolls if the event list exceeds the chosen height.
@@ -79,10 +85,12 @@ renderLineup();
 
 ## Public catalog and hosting
 
-`GET /embed/v1/events?limit=6&offset=0` returns `{ "events": [...] }` with upcoming events in start-time order. `event` filters by slug. An unknown event or a disabled marketplace gives an empty list. Disabling lotteries limits the list to drawn events. Invalid filters return HTTP 400. An unavailable API returns HTTP 502 and the widget offers a retry.
+`GET /embed/v1/events?limit=6&offset=0` returns `{ "events": [...] }` with upcoming events in start-time order. `event` filters by slug. An unknown event or a disabled marketplace gives an empty list. Disabling lotteries hides open lotteries. Direct sales require Marketplace and Wallet. Invalid filters return HTTP 400. An unavailable API returns HTTP 502 and the widget offers a retry.
 
-Each item contains `slug`, `name`, `venueName`, `city`, `startsAt`, `entry` (`lottery` or `waitlist`), optional artwork as `artwork` or `null`, `currency`, `priceFromMinor` and `decimals`. Divide the lowest face value by `10 ** decimals` to get major units. It does not guarantee inventory or the final checkout amount. The SDK resolves artwork paths and adds an absolute ticket selection `url`.
+Each item contains `slug`, `name`, `venueName`, `city`, `startsAt`, `entry` (`lottery`, `waitlist` or `direct`), optional artwork as `artwork` or `null`, `currency`, `priceFromMinor` and `decimals`. Divide the lowest face value by `10 ** decimals` to get major units. It does not guarantee inventory or the final checkout amount. The SDK resolves artwork paths and adds an absolute ticket selection `url`.
+
+Add `tiers=1` to include `timeZone`, the per-selection `limit` and public `tiers`. Each tier includes `id`, `name`, `priceMinor` and `available`. Availability excludes current holds for direct sales. It is `null` for lotteries and waitlists. The default feed retains its original fields.
 
 The public feed supports cross-origin reads without credentials. The SDK uses its script origin for all destinations. Keep it on the ticketing origin. An iframe can send its height to the host for resizing. The host checks the frame and origin before using it. No ticket keys, session tokens or payment details are needed on the partner site.
 
-If the host site uses a content security policy, allow the ticket origin in `frame-src` for frames, `script-src` for the SDK and `connect-src` for `listEvents`. Ensure your reverse proxy serves `/embed`, `/embed/v1/events`, `/tickets.js`, `/_next/*` and any public assets. Keep the full ticketing page outside frames. The supplied cloud templates retain private ingress until you configure an appropriate entry point.
+If the host site uses a content security policy, allow the ticket origin in `frame-src` for frames, `script-src` for the SDK and `connect-src` for `listEvents`. Ensure your reverse proxy serves `/events/*`, `/embed`, `/embed/v1/events`, `/tickets.js`, `/_next/*` and any public assets. Keep the full ticketing page outside frames. The supplied cloud templates retain private ingress until you configure an appropriate entry point.

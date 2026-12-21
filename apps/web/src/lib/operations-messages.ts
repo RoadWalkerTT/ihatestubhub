@@ -3,6 +3,39 @@ import type { LocaleKey } from "./i18n";
 // Columns follow this fixed order so missing translations fail type checking.
 const column = { en: 0, "zh-TW": 1, fr: 2, de: 3, ja: 4 } as const satisfies Record<LocaleKey, number>;
 const translations = {
+  joinQueue: ["Join waitlist", "加入候補", "Rejoindre la liste", "Auf die Warteliste", "キャンセル待ちに登録"],
+  resaleWaitlist: [
+    "Join the waitlist for one ticket if a fan returns a seat.",
+    "如有球迷退回座位，可候補一張門票。",
+    "Inscrivez-vous pour une place si un billet est remis en vente.",
+    "Lass dich für eine zurückgegebene Karte vormerken.",
+    "再販売されるチケット1枚のキャンセル待ちに登録できます。"
+  ],
+  available: ["Available", "餘票", "Places libres", "Verfügbar", "残席"],
+  limit: ["You can buy up to", "尚可購買", "Votre limite", "Dein Limit", "購入上限"],
+  allocation: ["Ticket sales", "售票方式", "Vente de billets", "Ticketvergabe", "販売方法"],
+  directSale: ["First come, first served", "先到先得", "Premier arrivé, premier servi", "Direktverkauf", "先着順"],
+  buyTickets: ["Buy tickets", "立即購票", "Acheter", "Tickets kaufen", "チケット購入"],
+  getTickets: ["Get free tickets", "免費領票", "Billets gratuits", "Gratis sichern", "無料で取得"],
+  holdInfo: [
+    "At checkout we hold tickets for up to 10 minutes or until the event starts. Late payments are refunded.",
+    "結帳時最多留票 10 分鐘，開場即截止。逾時付款將退款。",
+    "Réservation pendant 10 minutes maximum, jusqu’au début. Les paiements tardifs sont remboursés.",
+    "Wir reservieren bis zu 10 Minuten, längstens bis zum Beginn. Verspätete Zahlungen werden erstattet.",
+    "確保は決済開始から最長10分、開演までです。期限後の支払いは返金されます。"
+  ],
+  soldOut: ["Sold out", "已售罄", "Complet", "Ausverkauft", "完売"],
+  selectionChanged: [
+    "The price or availability changed. Check the selection again.",
+    "票價或可購數量已變更，請重新確認。", "Le prix ou les disponibilités ont changé. Vérifiez votre choix.",
+    "Preis oder Verfügbarkeit geändert. Bitte prüfe deine Auswahl.", "価格または残席が変わりました。選び直してください。"
+  ],
+  signInContinue: ["Sign in to continue", "登入並繼續", "Se connecter pour continuer", "Anmelden und weiter", "ログインして続く"],
+  heldUntil: ["Held until", "留票至", "Réservé jusqu’à", "Reserviert bis", "確保期限"],
+  releaseHold: ["Cancel reservation", "取消留票", "Annuler la réservation", "Reservierung stornieren", "予約を取り消す"],
+  showTicket: ["View ticket", "查看票券", "Voir le billet", "Ticket anzeigen", "チケットを表示"],
+  noTicket: ["No ticket issued", "未有出票", "Aucun billet émis", "Kein Ticket ausgestellt", "未発券"],
+  REFUNDED: ["Refunded", "已退款", "Remboursé", "Erstattet", "返金済み"],
   eventLive: ["Event published", "活動已發布", "Événement publié", "Veranstaltung veröffentlicht", "イベントを公開しました"],
   getStarted: ["Get started", "開始設定", "Premiers pas", "Erste Schritte", "初期設定"],
   websiteStep: ["Website", "網站", "Site web", "Website", "サイト"],

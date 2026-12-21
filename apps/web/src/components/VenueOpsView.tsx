@@ -438,7 +438,7 @@ export function VenueOpsView({
             <div className="row-between" style={{ flexWrap: "wrap" }}>
               <div>
                 <strong style={{ fontSize: 15, color: "var(--navy-900)" }}>{t.opsWorkersTitle}</strong>
-                {features.lottery && selectedEvent.lotteryStatus === "OPEN" && (
+                {features.lottery && selectedEvent.allocation !== "DIRECT" && selectedEvent.lotteryStatus === "OPEN" && (
                   <div className="row-wrap" style={{ marginTop: 10 }}>
                     <input
                       className="field-input"

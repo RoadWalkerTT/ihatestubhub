@@ -25,6 +25,7 @@ import { ExchangeService } from "./services/exchange.service.js";
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
+import { DirectSalesService } from "./services/direct-sales.service.js";
 import { CheckoutService } from "./services/checkout.service.js";
 import { receiptQuery, type ProviderPilot } from "./services/provider-pilot.js";
 import { WebhookService } from "./services/webhook.service.js";
@@ -84,6 +85,7 @@ export function createApp(deps: AppDependencies) {
     allowSandboxOtpPreview: demoSandboxMode,
     deliverCode: deps.deliverCode
   });
+  const direct = new DirectSalesService(deps.db, deps.paymentAdapter, deps.identityAdapter);
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
     deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
   );
@@ -92,6 +94,7 @@ export function createApp(deps: AppDependencies) {
     deps.webhookSecret,
     checkout &&
       (async (sessionId, reference, failed) => {
+        if (await direct.webhook(sessionId, reference, failed)) return;
         if (!(await exchange.checkout?.webhook(sessionId, reference, failed))) {
           await checkout.webhook(sessionId, reference, failed);
         }
@@ -170,7 +173,7 @@ export function createApp(deps: AppDependencies) {
     return c.json({ hosting });
   });
 
-  const payments = new PaymentReviewService(deps.db, checkout, exchange);
+  const payments = new PaymentReviewService(deps.db, checkout, exchange, direct);
   app.get("/api/organizer/payments", async (c) => {
     const actor = await requireRole(c, permissions.finance);
     return c.json(await payments.list(paymentQuery.parse(c.req.query()), can(actor.role, "recheck")));
@@ -449,6 +452,11 @@ export function createApp(deps: AppDependencies) {
         venueName: z.string().min(2),
         city: z.string().min(2),
         startsAt: z.string().datetime(),
+        allocation: z.enum(["LOTTERY", "DIRECT"]).default("LOTTERY"),
+        timeZone: z.string().max(80).refine(zone => {
+          try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; }
+          catch { return false; }
+        }).optional(),
         currency: z.string().default((await publishedConfig(deps.db))?.site.currency ?? deps.defaultCurrency ?? "USD"),
         policyConfig: PolicyConfigSchema.partial(),
         externalIssuerWebhookUrl: z.string().url().optional(),
@@ -522,10 +530,29 @@ export function createApp(deps: AppDependencies) {
     return c.json(result, 201);
   });
 
+  app.post("/api/events/:eventId/purchase", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    const body = z.object({
+      tierId: z.string().min(1), quantity: z.number().int().positive(), requestId: z.string().uuid(),
+      amountCents: z.number().int().nonnegative(), currency: z.string().min(1)
+    }).strict().parse(await c.req.json());
+    const result = await direct.start({ ...body, eventId: c.req.param("eventId"), identityId: actor.id });
+    return c.json(result, result.status === "PENDING" ? 202 : 200);
+  });
+
+  app.post("/api/checkout/:id/cancel", async c => {
+    const actor = await requireAuth(c);
+    const result = await direct.status(c.req.param("id"), actor.id, true);
+    if (!result) throw new HttpError(404, "Purchase unavailable.");
+    return c.json(result);
+  });
+
   app.post("/api/checkout/:id/status", async (c) => {
     const actor = await requireAuth(c);
-    if (!checkout) throw new HttpError(404, "Hosted checkout unavailable.");
     const id = c.req.param("id");
+    const sale = await direct.status(id, actor.id);
+    if (sale) return c.json(sale);
+    if (!checkout) throw new HttpError(404, "Hosted checkout unavailable.");
     return c.json(await exchange.checkout?.status(id, actor.id) ?? await checkout.status(id, actor.id));
   });
 
@@ -739,6 +766,7 @@ export function createApp(deps: AppDependencies) {
   // --- Admin Maintenance Workers & Stripe Webhooks ---
   app.post("/api/admin/jobs/expire-offers", async (c) => {
     await requireRole(c, ["ORGANIZER_ADMIN"]);
+    await direct.sweep();
     const result = await exchange.expireStaleOffers();
     return c.json(result);
   });
@@ -773,7 +801,7 @@ export function createApp(deps: AppDependencies) {
 
   // Scope every business route (including webhooks) to the database identity.
   // A mismatched gateway route never reaches the other company's handlers.
-  const services = { ticketing, exchange, gate, privacy, analytics, auth, webhooks };
+  const services = { ticketing, direct, exchange, gate, privacy, analytics, auth, webhooks };
   if (!company) return { app, services };
   const scoped = new Hono();
   scoped.get("/health", () => app.request("/health"));

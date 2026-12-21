@@ -107,6 +107,31 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL DEFAULT 'PAID'
 );
 
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS allocation TEXT NOT NULL DEFAULT 'LOTTERY'
+  CHECK (allocation IN ('LOTTERY', 'DIRECT'));
+ALTER TABLE events ADD COLUMN IF NOT EXISTS time_zone TEXT;
+CREATE TABLE IF NOT EXISTS direct_sales (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+  identity_id TEXT NOT NULL REFERENCES identities(id),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+  currency TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  session_id TEXT UNIQUE, payment_intent_id TEXT UNIQUE, refund_id TEXT UNIQUE,
+  order_id TEXT UNIQUE REFERENCES orders(id),
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN
+    ('PENDING','PAID','EXPIRED','FAILED','CANCELLED','REFUND_PENDING','REFUND_REVIEW','REFUNDED')),
+  CHECK ((status = 'PAID') = (order_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS direct_request_idx ON direct_sales(identity_id, request_id);
+CREATE INDEX IF NOT EXISTS direct_hold_idx ON direct_sales(tier_id, expires_at) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS direct_worker_idx ON direct_sales(status, expires_at);
+
 CREATE TABLE IF NOT EXISTS hosted_checkouts (
   id TEXT PRIMARY KEY,
   entry_id TEXT NOT NULL UNIQUE REFERENCES lottery_entries(id) ON DELETE CASCADE,

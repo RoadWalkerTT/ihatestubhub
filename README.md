@@ -64,7 +64,7 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 
 | Dimension | Traditional Secondary (StubHub) | Existing FOSS (`pretix`, `Hi.Events`, `alf.io`) | `ihatestubhub` |
 | :--- | :--- | :--- | :--- |
-| Primary allocation | Separate monopoly / FCFS bot race | FCFS checkout + waiting lists for expired orders | Commit-Reveal verifiable fair lottery + identity dedup |
+| Primary allocation | Separate monopoly / FCFS bot race | FCFS checkout + waiting lists for expired orders | Commit-Reveal lottery by default, optional direct sales and identity limits |
 | Secondary price cap | Uncapped speculative markup | Plugin / manual workflows | Ledger-locked face value (`<= 100%` original paid price) |
 | Settlement model | P2P payout (KYC + 1099-K + high fees) | Manual cancel/refund | Atomic Refund-and-Reissue (< 170d native refund, >= 170d credit/payout fallback) |
 | Anti-bot resale sniping | Open FCFS listing boards | N/A | Anonymous FIFO Waitlist Auto-Buy (`SetupIntent`) |
@@ -224,7 +224,7 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-The next development priority is [P2.4 · Fan experience](ROADMAP.md#p24-fan-experience), starting with mobile sign-in that preserves ticket selections. Direct sales and reusable React components are planned. The [Beta execution plan](docs/plans/BETA.md#first-purchase-trial) sets a three-minute target for a first direct purchase.
+[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The next engineering checks cover [company isolation](docs/plans/BETA.md#company-isolation).
 
 The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 

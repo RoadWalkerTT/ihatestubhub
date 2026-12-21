@@ -16,7 +16,7 @@ export interface PublicEvent {
   currency: string;
   priceFromMinor: number;
   decimals: number;
-  entry: "lottery" | "waitlist";
+  entry: "lottery" | "waitlist" | "direct";
   artwork: string | null;
   url: string;
 }

@@ -15,6 +15,7 @@ import {
 
 interface HomeViewProps {
   t: UiStrings;
+  directSale: string;
   events: EventRecord[];
   activeTickets: TicketRecord[];
   ticketEvent?: EventRecord;
@@ -35,6 +36,7 @@ function posterThemeClass(code: string): string {
 
 export function HomeView({
   t,
+  directSale,
   events,
   activeTickets,
   ticketEvent,
@@ -288,7 +290,7 @@ export function HomeView({
                       {ev.policyConfig.jurisdictionCode}
                     </div>
                     <span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.85 }}>
-                      {ev.lotteryStatus === "DRAWN" ? t.waitlist : t.lottery}
+                      {ev.allocation === "DIRECT" ? directSale : ev.lotteryStatus === "DRAWN" ? t.waitlist : t.lottery}
                     </span>
                   </PosterArt>
 

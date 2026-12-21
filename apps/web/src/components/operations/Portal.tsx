@@ -292,7 +292,7 @@ export function Portal({
             {organizer && active === "access" && <CompanyAccess />}
             {organizer && active === "hosting" && <Hosting {...hosting} />}
             {organizer && active === "finance" && <Finance canRecheck={can(role, "recheck")} />}
-            {organizer && active === "events" && <EventWorkspace initialCurrency={config.site.currency} />}
+            {organizer && active === "events" && <EventWorkspace config={config} />}
           </>
         )}
       </div>

@@ -9,7 +9,8 @@ import {
   type EventRecord,
   type IdentityRecord
 } from "@/lib/api";
-import type { UiStrings } from "@/lib/i18n";
+import type { OperationsText } from "@/lib/operations-messages";
+import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
@@ -21,6 +22,11 @@ import {
 
 interface MarketplaceViewProps {
   t: UiStrings;
+  work: OperationsText;
+  ownedByEvent: Map<string, number>;
+  initialSelection?: { tierId: string; quantity: number };
+  onSignIn: () => void;
+  onPurchase: (event: EventRecord, tierId: string, quantity: number, amount: number, requestId: string) => Promise<boolean>;
   events: EventRecord[];
   selectedSlug: string | null;
   autoConsent: string;
@@ -57,6 +63,11 @@ function matchesRegion(code: string, region: RegionFilter): boolean {
 
 export function MarketplaceView({
   t,
+  work,
+  ownedByEvent,
+  initialSelection,
+  onSignIn,
+  onPurchase,
   events,
   selectedSlug,
   exchangeWarning,
@@ -77,8 +88,9 @@ export function MarketplaceView({
 
   // 4-step selection state
   const [step, setStep] = useState<2 | 3 | 4>(2);
-  const [chosenTierId, setChosenTierId] = useState<string>("");
-  const [quantity, setQuantity] = useState<number>(1);
+  const [chosenTierId, setChosenTierId] = useState(initialSelection?.tierId ?? "");
+  const [quantity, setQuantity] = useState(initialSelection?.quantity ?? 1);
+  const [review, setReview] = useState<{ key: string; requestId: string }>();
   const [consent, setConsent] = useState("");
   const [auditVerifiedEventId, setAuditVerifiedEventId] = useState<string | null>(null);
 
@@ -119,17 +131,23 @@ export function MarketplaceView({
   // ========================================================
   if (loading) return <div className="page-container" role="status">{t.loadingEvents}</div>;
   if (selectedEvent) {
-    const activeTier =
-      selectedEvent.tiers.find((tier) => tier.id === chosenTierId) ?? selectedEvent.tiers[0]!;
-    const isDrawn = selectedEvent.lotteryStatus === "DRAWN";
+    const directEvent = selectedEvent.allocation === "DIRECT";
+    const chosenTier = selectedEvent.tiers.find(tier => tier.id === chosenTierId);
+    const activeTier = chosenTier ?? selectedEvent.tiers[0]!;
+    // Pending holds can expire. Only issued inventory opens the resale queue.
+    const resale = directEvent && activeTier.faceValueCents > 0 && activeTier.allocatedCount >= activeTier.totalCapacity;
+    const direct = directEvent && !resale;
+    const waitlist = resale || selectedEvent.lotteryStatus === "DRAWN";
     const required = selectedEvent.policyConfig.identityVerificationLevel;
-    const needsVerification = onVerificationChange && sessionIdentity?.role === "FAN" &&
+    const needsVerification = sessionIdentity?.role === "FAN" &&
       !meetsVerificationLevel(sessionIdentity.verificationLevel, required);
-    const maxLimit = isDrawn ? 1 : selectedEvent.policyConfig.maxTicketsPerIdentity;
-    const count = Math.min(quantity, maxLimit);
-    const remainingSeats = Math.max(0, activeTier.totalCapacity - activeTier.allocatedCount);
+    const maxLimit = waitlist ? 1 : selectedEvent.policyConfig.maxTicketsPerIdentity;
+    const count = chosenTierId && !chosenTier ? 1 : Math.min(quantity, maxLimit);
+    const remainingSeats = Math.max(0, activeTier.totalCapacity - activeTier.allocatedCount - (activeTier.heldCount ?? 0));
+    const allowance = Math.max(0, maxLimit - (ownedByEvent.get(selectedEvent.id) ?? 0));
+    const unavailable = direct && (remainingSeats < count || allowance < count);
     const primaryTotal = activeTier.faceValueCents * count;
-    const breakdown = isDrawn && primaryTotal > 0 ? calculateResaleBreakdown(
+    const breakdown = waitlist && primaryTotal > 0 ? calculateResaleBreakdown(
       primaryTotal,
       selectedEvent.policyConfig.feeAbsorptionPolicy,
       undefined,
@@ -137,11 +155,19 @@ export function MarketplaceView({
       selectedEvent.currency
     ) : null;
     const buyerTotal = breakdown?.buyerPaysCents ?? primaryTotal;
-    const offerKey = JSON.stringify([selectedEvent.id, activeTier.id, buyerTotal, selectedEvent.currency]);
+    const offerKey = JSON.stringify([
+      selectedEvent.id, activeTier.id, count, buyerTotal, selectedEvent.currency, waitlist, direct, required
+    ]);
+    const changed = review?.key !== offerKey || unavailable;
     const autoBuy = consent === offerKey;
 
     async function handleConfirmOrder() {
-      const ok = isDrawn
+      if (changed || !review || !sessionIdentity) return;
+      if (direct) {
+        await onPurchase(selectedEvent!, activeTier.id, count, buyerTotal, review.requestId);
+        return;
+      }
+      const ok = waitlist
         ? await onJoinWaitlist(selectedEvent!.id, activeTier.id, 1, autoBuy, buyerTotal)
         : await onEnterLottery(selectedEvent!.id, activeTier.id, count);
       if (ok) setStep(4);
@@ -149,7 +175,7 @@ export function MarketplaceView({
 
     return (
       <div className="page-container">
-        <div className="stepper-shell">
+        <div className="stepper-shell purchase-flow">
           <div className="stepper-subbar">
             <button
               type="button"
@@ -175,7 +201,7 @@ export function MarketplaceView({
             </button>
           </div>
 
-          <div className="stepper-progress-band">
+          {!directEvent && <div className="stepper-progress-band">
             <div className="stepper-dots" aria-label={t.ticketSelectionTitle}>
               <span className="step-node done">1</span>
               <span className="step-line done" />
@@ -191,7 +217,7 @@ export function MarketplaceView({
             <div style={{ fontSize: 13.5, color: "var(--text-secondary)", marginTop: 2 }}>
               {step === 2 ? t.stepAddTicketsSub : step === 3 ? t.stepReviewSub : t.stepDoneSub}
             </div>
-          </div>
+          </div>}
 
           <div className="selection-navy-stage">
             <div className="selection-white-card">
@@ -202,11 +228,11 @@ export function MarketplaceView({
 
               {step === 2 && (
                 <div className="stack-md">
-                  <div className="row-wrap">
-                    <span className="tag-pill gold">{selectedEvent.policyConfig.jurisdictionCode}</span>
+                  <div className="row-wrap" style={{ paddingRight: 50, gap: 6 }}>
+                    {!directEvent && <span className="tag-pill gold">{selectedEvent.policyConfig.jurisdictionCode}</span>}
                     <span className="tag-pill navy">{selectedEvent.currency}</span>
-                    <span className={`tag-pill ${isDrawn ? "green" : "navy"}`}>
-                      {isDrawn ? t.waitlist : t.lottery}
+                    <span className={`tag-pill ${waitlist ? "green" : "navy"}`}>
+                      {direct ? work.directSale : waitlist ? t.waitlist : t.lottery}
                     </span>
                   </div>
 
@@ -221,11 +247,16 @@ export function MarketplaceView({
                         day: "numeric",
                         year: "numeric",
                         hour: "2-digit",
-                        minute: "2-digit"
+                        minute: "2-digit",
+                        timeZone: selectedEvent.timeZone ?? undefined,
+                        timeZoneName: "shortOffset"
                       })}
                     </div>
                   </div>
 
+                  <div className="purchase-rules">
+                    <ShieldIcon size={16} /> {t.kycTierLabel} · {verificationLabel(required, t)}
+                  </div>
                   {selectedEvent.policyConfig.mandatoryAntiScalpNotice && (
                     <div
                       style={{
@@ -245,7 +276,7 @@ export function MarketplaceView({
                   )}
 
                   <div>
-                    <label
+                    <label htmlFor="selected-ticket-tier"
                       style={{
                         display: "block",
                         fontSize: 12.5,
@@ -258,8 +289,13 @@ export function MarketplaceView({
                     </label>
                     <select
                       className="field-select"
+                      id="selected-ticket-tier"
                       value={activeTier.id}
-                      onChange={(e) => {setConsent("");setChosenTierId(e.target.value);}}
+                      onChange={e => {
+                        setConsent("");
+                        setQuantity(count);
+                        setChosenTierId(e.target.value);
+                      }}
                     >
                       {selectedEvent.tiers.map((tier) => (
                         <option key={tier.id} value={tier.id}>
@@ -269,14 +305,22 @@ export function MarketplaceView({
                     </select>
                   </div>
 
+                  {resale && <p role="status">{work.soldOut} · {work.resaleWaitlist}</p>}
+                  {((chosenTierId && !chosenTier) || quantity > maxLimit || unavailable) &&
+                    <p role="alert">{unavailable && !remainingSeats ? work.soldOut : work.selectionChanged}</p>}
                   <div className="row-between" style={{ paddingTop: 4 }}>
-                    <div>
+                    <div style={{ flex: "1 1 120px" }}>
                       <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
                         {t.qtyLabel}
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                        {t.maxLimitNotePrefix} <strong>{maxLimit}</strong> ·{" "}
-                        {t.availableSeatsPrefix} <strong>{remainingSeats}</strong>
+                        {direct ? <>
+                          {work.available} <strong>{remainingSeats}</strong><br />
+                          {work.limit} <strong>{Math.min(remainingSeats, allowance)}</strong>
+                        </> : <>
+                          {t.maxLimitNotePrefix} <strong>{maxLimit}</strong> ·{" "}
+                          {t.availableSeatsPrefix} <strong>{remainingSeats}</strong>
+                        </>}
                       </div>
                     </div>
 
@@ -284,8 +328,8 @@ export function MarketplaceView({
                       <button
                         type="button"
                         className="qty-btn"
-                        disabled={quantity <= 1}
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        disabled={count <= 1}
+                        onClick={() => { setChosenTierId(activeTier.id); setQuantity(count - 1); }}
                       >
                         -
                       </button>
@@ -295,21 +339,22 @@ export function MarketplaceView({
                       <button
                         type="button"
                         className="qty-btn"
-                        disabled={quantity >= maxLimit}
-                        onClick={() => setQuantity((q) => Math.min(maxLimit, q + 1))}
+                        disabled={count >= maxLimit || (direct && count >= Math.min(allowance, remainingSeats))}
+                        onClick={() => { setChosenTierId(activeTier.id); setQuantity(count + 1); }}
                       >
                         +
                       </button>
                     </div>
                   </div>
 
-                  {features.lottery && (
+                  {direct && buyerTotal > 0 && <p className="purchase-rules">{work.holdInfo}</p>}
+                  {!directEvent && features.lottery && (
                     <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                      {isDrawn ? t.lotteryDrawnInfo : t.lotteryOpenInfo}
+                      {waitlist ? t.lotteryDrawnInfo : t.lotteryOpenInfo}
                     </div>
                   )}
 
-                  {features.lottery && isDrawn && selectedEvent.revealedSeedHex && (
+                  {features.lottery && waitlist && selectedEvent.revealedSeedHex && (
                     <div>
                       <button
                         type="button"
@@ -352,9 +397,15 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn navy"
-                      onClick={() => setStep(3)}
+                      disabled={unavailable}
+                      onClick={() => {
+                        setChosenTierId(activeTier.id);
+                        setQuantity(count);
+                        setReview({ key: offerKey, requestId: crypto.randomUUID() });
+                        setStep(3);
+                      }}
                     >
-                      <span>{t.continueBtn}</span>
+                      <span>{direct ? buyerTotal ? work.buyTickets : work.getTickets : resale ? work.joinQueue : t.continueBtn}</span>
                       <ChevronRightIcon size={16} />
                     </button>
                   </div>
@@ -418,8 +469,8 @@ export function MarketplaceView({
                     )}
                   </div>
 
-                  {isDrawn && !breakdown && <p role="status">{exchangeWarning}</p>}
-                  {isDrawn && breakdown && (
+                  {waitlist && !breakdown && <p role="status">{exchangeWarning}</p>}
+                  {waitlist && breakdown && (
                     <label
                       style={{
                         display: "flex",
@@ -439,7 +490,10 @@ export function MarketplaceView({
                     </label>
                   )}
 
-                  {needsVerification && (
+                  {changed && <p role="alert">{direct && count > allowance ? work.limit + " " + allowance : work.selectionChanged}</p>}
+                  {direct && buyerTotal > 0 && <p className="purchase-rules">{work.holdInfo}</p>}
+                  {needsVerification && !onVerificationChange && <p role="alert">{t.verificationUnavailable}</p>}
+                  {needsVerification && onVerificationChange && (
                     <IdentityVerification
                       key={sessionIdentity.id}
                       identity={sessionIdentity}
@@ -459,10 +513,14 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn green"
-                      disabled={busy || !sessionIdentity || needsVerification || (isDrawn && !breakdown)}
-                      onClick={() => void handleConfirmOrder()}
+                      disabled={busy || changed || needsVerification || (waitlist && !breakdown) ||
+                        (!!sessionIdentity && sessionIdentity.role !== "FAN")}
+                      onClick={() => sessionIdentity ? void handleConfirmOrder() : onSignIn()}
                     >
-                      {t.confirmOrderBtn}
+                      {!sessionIdentity ? work.signInContinue : direct
+                        ? buyerTotal ? work.buyTickets + " · " + formatCents(buyerTotal, selectedEvent.currency, t.intlLocale)
+                          : work.getTickets
+                        : resale ? work.joinQueue : t.confirmOrderBtn}
                     </button>
                   </div>
                 </div>

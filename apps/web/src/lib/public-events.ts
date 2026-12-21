@@ -11,7 +11,7 @@ export function catalogQuery({ event, limit, offset }: SearchParams) {
   return { slug, limit: Number(limit ?? 6), offset: Number(offset ?? 0) };
 }
 
-export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQuery>>) {
+export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQuery>>, withTiers = false) {
   const { features, eventArtwork } = await getSiteConfig();
   if (!features.marketplace) return [];
 
@@ -40,7 +40,16 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
       currency: event.currency.toUpperCase(),
       priceFromMinor: Math.min(...event.tiers.map(tier => tier.faceValueCents)),
       decimals: getCurrencySpec(event.currency).decimals,
-      entry: event.lotteryStatus === "DRAWN" ? "waitlist" as const : "lottery" as const,
+      entry: event.allocation === "DIRECT" ? "direct" as const : event.lotteryStatus === "DRAWN" ? "waitlist" as const : "lottery" as const,
+      ...(withTiers && {
+        timeZone: event.timeZone ?? null,
+        limit: event.lotteryStatus === "DRAWN" ? 1 : event.policyConfig.maxTicketsPerIdentity,
+        tiers: event.tiers.map(tier => ({
+          id: tier.id, name: tier.name, priceMinor: tier.faceValueCents,
+          available: event.allocation === "DIRECT"
+            ? Math.max(0, tier.totalCapacity - tier.allocatedCount - (tier.heldCount ?? 0)) : null
+        }))
+      }),
       artwork: Object.hasOwn(eventArtwork, event.slug) ? eventArtwork[event.slug] : null
     }));
 }

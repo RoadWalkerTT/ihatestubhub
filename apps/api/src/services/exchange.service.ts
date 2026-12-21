@@ -17,6 +17,7 @@ import {
   pendingSettlements,
   ticketAuditEvents,
   tickets,
+  ticketTiers,
   ticketTransfers,
   waitlistEntries
 } from "../db/schema.js";
@@ -76,6 +77,8 @@ export class ExchangeService {
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
     if (!ev) throw new Error("Event not found.");
 
+    if (ev.allocation === "DIRECT" && !tkt.faceValueCents)
+      throw new Error("Free direct tickets cannot be resold.");
     if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) {
       throw new Error("Official face-value exchange window is currently closed for this event.");
     }
@@ -219,6 +222,13 @@ export class ExchangeService {
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
     if (!ev) throw new Error("Event not found.");
 
+    if (ev.allocation === "DIRECT") {
+      const [tier] = await this.db.select().from(ticketTiers).where(and(
+        eq(ticketTiers.eventId, ev.id), eq(ticketTiers.id, input.tierId)
+      ));
+      if (!tier?.faceValueCents || tier.allocatedCount < tier.totalCapacity)
+        throw new Error("Waitlist unavailable.");
+    }
     const [ident] = await this.db
       .select()
       .from(identities)

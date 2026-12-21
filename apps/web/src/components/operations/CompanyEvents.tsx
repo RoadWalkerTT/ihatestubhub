@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { EventFinance } from "@ihatestubhub/core";
+import type { EventFinance, SiteConfig } from "@ihatestubhub/core";
 import { api, request, formatCents } from "@/lib/api";
 import { PaymentActivity } from "./PaymentActivity";
 import { CreateEvent } from "./CreateEvent";
@@ -80,7 +80,7 @@ export function Finance({ canRecheck }: { canRecheck: boolean }) {
   );
 }
 
-export function EventWorkspace({ initialCurrency }: { initialCurrency: string }) {
+export function EventWorkspace({ config }: { config: SiteConfig }) {
   const { locale, t } = useOperations();
   const { events, busy, error, refresh } = useEvents(api.listEvents);
   return (
@@ -92,7 +92,8 @@ export function EventWorkspace({ initialCurrency }: { initialCurrency: string })
         </button>
       </div>
       <p>{t.eventHelp}</p>
-      <CreateEvent expanded initialCurrency={initialCurrency} onCreated={refresh} />
+      <CreateEvent expanded initialCurrency={config.site.currency}
+        directAvailable={config.features.marketplace && config.features.wallet} onCreated={refresh} />
       {!!error && (
         <div role="alert" className="work-error">
           {displayError(t, error)}
@@ -109,6 +110,10 @@ export function EventWorkspace({ initialCurrency }: { initialCurrency: string })
             {event.venueName} · {event.city} ·{" "}
             <time dateTime={event.startsAt}>{new Date(event.startsAt).toLocaleString(locale)}</time>
           </p>
+          <div className="work-row">
+            <span>{event.allocation === "DIRECT" ? t.directSale : t.lottery}</span>
+            <a href={"/events/" + encodeURIComponent(event.slug)} target="_blank" rel="noreferrer">{t.viewLive}</a>
+          </div>
         </section>
       ))}
     </main>

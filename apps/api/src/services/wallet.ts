@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
+  directSales,
   exchangePayments,
   pendingSettlements,
   exchangeListings,
@@ -12,7 +13,7 @@ import {
 
 // The number of queries is independent of the size of the public event catalogue.
 export async function readWallet(db: AppDb, actor: { id: string; email: string }) {
-  const [owned, listings, transfers, entries, offers, exchange, refunds] = await Promise.all([
+  const [owned, listings, transfers, entries, offers, exchange, refunds, direct] = await Promise.all([
     db
       .select()
       .from(tickets)
@@ -86,9 +87,18 @@ export async function readWallet(db: AppDb, actor: { id: string; email: string }
       .from(pendingSettlements)
       .where(eq(pendingSettlements.sellerIdentityId, actor.id))
       .orderBy(desc(pendingSettlements.createdAt))
-      .limit(50)
+      .limit(50),
+    db.select({
+      id: directSales.id, eventId: directSales.eventId, tierId: directSales.tierId,
+      quantity: directSales.quantity, amountCents: directSales.amountCents, currency: directSales.currency,
+      expiresAt: directSales.expiresAt, status: directSales.status, orderId: directSales.orderId
+    }).from(directSales).where(and(eq(directSales.identityId, actor.id), or(
+      inArray(directSales.status, ["PENDING", "REFUND_PENDING", "REFUND_REVIEW"]),
+      gt(directSales.createdAt, new Date(Date.now() - 86400000))
+    ))).orderBy(desc(directSales.createdAt))
   ]);
   return {
+    ...(direct.length ? { direct } : {}),
     tickets: owned,
     listings,
     entries,

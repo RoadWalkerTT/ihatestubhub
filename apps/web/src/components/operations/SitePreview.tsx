@@ -8,6 +8,7 @@ import { AppShellNav } from "../AppShellNav";
 import { themeStyles } from "@/lib/theme";
 import type { EventRecord } from "@/lib/api";
 import { marketEvents } from "@/lib/catalog";
+import { messagesFor } from "@/lib/operations-messages";
 import { LOCALES } from "@/lib/i18n";
 
 const noop = () => {};
@@ -87,6 +88,7 @@ export function SitePreview({
                 onChangeLocale={noop}
               />
               <HomeView
+                directSale={messagesFor(locale).directSale}
                 t={t}
                 events={marketEvents(events, config.features)}
                 activeTickets={[]}

@@ -133,7 +133,7 @@ export function Team({
         </div>
       </div>
       {admin && can(identity.role, "events") && (
-        <CreateEvent initialCurrency={config.site.currency} onCreated={reload} />
+        <CreateEvent directAvailable={config.features.marketplace && config.features.wallet} initialCurrency={config.site.currency} onCreated={reload} />
       )}
       {admin && (
         <GateInvite events={events} busy={busy} invite={(body) => void change(route, body, t.invited)} />

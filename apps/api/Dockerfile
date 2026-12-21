@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json ./packages/core/
 COPY packages/bridge-pretix/package.json ./packages/bridge-pretix/
+COPY packages/react/package.json ./packages/react/
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 RUN npm ci --workspace=@ihatestubhub/core --workspace=@ihatestubhub/api --no-audit

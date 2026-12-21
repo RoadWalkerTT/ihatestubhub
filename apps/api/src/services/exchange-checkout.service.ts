@@ -67,7 +67,7 @@ export class ExchangeCheckout {
       const [ev] = await tx.select().from(events).where(eq(events.id, eventId));
       if (
         !ev ||
-        ev.lotteryStatus !== "DRAWN" ||
+        (ev.allocation !== "DIRECT" && ev.lotteryStatus !== "DRAWN") ||
         ev.externalIssuerWebhookUrl ||
         now.getTime() > ev.startsAt.getTime() + ev.policyConfig.exchangeCloseMinutesAfterStart * 60000
       )
@@ -79,6 +79,8 @@ export class ExchangeCheckout {
         .where(and(eq(ticketTiers.id, tierId), eq(ticketTiers.eventId, eventId)))
         .for("update");
       if (!tier || !tier.faceValueCents) throw new Error("Paid ticket tier required.");
+      if (ev.allocation === "DIRECT" && tier.allocatedCount < tier.totalCapacity)
+        throw new Error("Direct tickets are still available.");
       if (limit !== undefined && limit !== total(ev, tier.faceValueCents))
         throw new Error("Review the current Auto-Buy maximum.");
       const [current] = await tx

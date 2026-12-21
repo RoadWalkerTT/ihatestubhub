@@ -1682,3 +1682,44 @@ a:focus-visible {
   .site-footer > div { align-items: start; flex-direction: column; }
   .site-footer ul:first-of-type { margin-left: 0; }
 }
+
+.purchase-flow {
+  max-width: 860px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.purchase-rules {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.purchase-receipt {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+.purchase-flow .row-between {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.purchase-flow .pill-btn {
+  min-height: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 520px) {
+  .purchase-flow .selection-navy-stage { padding: 16px 8px 8px; }
+  .purchase-flow .selection-white-card { padding: 16px; }
+  .purchase-flow .stepper-progress-band { padding: 12px; }
+  .purchase-flow .stepper-subbar { padding: 10px; }
+  .purchase-flow .field-select { min-width: 0; width: 100%; font-size: 16px; }
+  .purchase-flow .pill-btn { flex-grow: 1; }
+  .purchase-flow .qty-stepper { padding: 2px 4px; gap: 5px; }
+  .purchase-flow .qty-btn { width: 40px; height: 40px; }
+}

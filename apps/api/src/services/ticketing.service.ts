@@ -11,6 +11,7 @@ import {
 import { databaseCompany, type AppDb } from "../db/client.js";
 import { checkEventAllowance, type HostingSource } from "../hosting.js";
 import {
+  directSales,
   events,
   identities,
   lotteryEntries,
@@ -92,6 +93,8 @@ export class TicketingService {
     venueName: string;
     city: string;
     startsAt: Date;
+    allocation?: "LOTTERY" | "DIRECT";
+    timeZone?: string;
     currency?: string;
     policyConfig: Partial<PolicyConfig>;
     externalIssuerWebhookUrl?: string;
@@ -123,6 +126,8 @@ export class TicketingService {
           venueName: input.venueName,
           city: input.city,
           startsAt: input.startsAt,
+          allocation: input.allocation,
+          timeZone: input.timeZone,
           currency: input.currency ?? "USD",
           policyConfig: policy,
           ed25519PublicKeyHex: keys.publicKeyHex,
@@ -135,7 +140,7 @@ export class TicketingService {
         .returning();
 
       const createdTiers = [];
-      for (const tier of input.tiers) {
+      for (const [displayOrder, tier] of input.tiers.entries()) {
         const [row] = await tx
           .insert(ticketTiers)
           .values({
@@ -144,6 +149,7 @@ export class TicketingService {
             name: tier.name,
             faceValueCents: tier.faceValueCents,
             totalCapacity: tier.totalCapacity,
+            displayOrder,
             allocatedCount: 0
           })
           .returning();
@@ -174,7 +180,11 @@ export class TicketingService {
 
   async listEvents() {
     const allEvents = await this.db.select().from(events).orderBy(events.startsAt);
-    const allTiers = await this.db.select().from(ticketTiers);
+    const allTiers = await this.db.select({
+      tier: ticketTiers,
+      held: sql<number>`(select coalesce(sum(quantity), 0)::int from ${directSales}
+        where tier_id = ticket_tiers.id and status = 'PENDING' and expires_at > now())`
+    }).from(ticketTiers).orderBy(ticketTiers.displayOrder, ticketTiers.id);
     // The catalog needs totals only. Avoid loading every fan's entry for
     // each public event list or embedded widget.
     const counts = await this.db
@@ -185,7 +195,8 @@ export class TicketingService {
 
     return allEvents.map((ev) => ({
       ...this.sanitizeEvent(ev),
-      tiers: allTiers.filter((t) => t.eventId === ev.id),
+      tiers: allTiers.filter(({ tier }) => tier.eventId === ev.id).map(({ tier, held }) =>
+        ev.allocation === "DIRECT" ? { ...tier, heldCount: held } : tier),
       lotteryEntryCount: entryCounts.get(ev.id) ?? 0
     }));
   }
@@ -203,7 +214,7 @@ export class TicketingService {
     requestedQuantity: number;
   }) {
     const ev = await this.getEventOrThrow(input.eventId);
-    if (ev.lotteryStatus !== "OPEN") {
+    if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
       throw new Error("Lottery registration window is already closed for this event.");
     }
 
@@ -263,7 +274,7 @@ export class TicketingService {
 
   async runLotteryDraw(input: { eventId: string; publicBeacon: string }) {
     const ev = await this.getEventOrThrow(input.eventId);
-    if (ev.lotteryStatus !== "OPEN") {
+    if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
       throw new Error("Lottery has already been drawn.");
     }
 
@@ -420,7 +431,7 @@ export class TicketingService {
     );
   }
 
-  private async primaryQuote(input: PrimaryOrderInput) {
+  async primaryQuote(input: PrimaryOrderInput, settling = false) {
     const ev = await this.getEventOrThrow(input.eventId);
     const [tier] = await this.db
       .select()
@@ -440,18 +451,22 @@ export class TicketingService {
         )
       );
     const currentCount = activeHeld[0]?.count ?? 0;
-    if (currentCount + input.quantity > ev.policyConfig.maxTicketsPerIdentity) {
+    const withinLimit = currentCount + input.quantity <= ev.policyConfig.maxTicketsPerIdentity;
+    if (!withinLimit && !settling) {
       throw new Error(
         `Per-identity ticket limit exceeded (${ev.policyConfig.maxTicketsPerIdentity} max per event).`
       );
     }
 
     const subtotalCents = tier.faceValueCents * input.quantity;
-    return { ev, tier, subtotalCents };
+    return { ev, tier, subtotalCents, withinLimit };
   }
 
-  async issuePrimaryOrder(input: PrimaryOrderInput) {
-    return this.mintPrimaryOrder(input, await this.primaryQuote(input));
+  async issuePrimaryOrder(input: PrimaryOrderInput, confirmedCharge?: ChargeResult) {
+    const quote = await this.primaryQuote(input);
+    if (quote.tier.allocatedCount + input.quantity > quote.tier.totalCapacity)
+      throw new Error("Not enough tickets available.");
+    return this.mintPrimaryOrder(input, quote, confirmedCharge);
   }
 
   private async mintPrimaryOrder(
@@ -597,6 +612,8 @@ export class TicketingService {
       venueName: ev.venueName,
       city: ev.city,
       startsAt: ev.startsAt,
+      allocation: ev.allocation,
+      timeZone: ev.timeZone,
       currency: ev.currency,
       policyConfig: ev.policyConfig,
       ed25519PublicKeyHex: ev.ed25519PublicKeyHex,

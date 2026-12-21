@@ -52,7 +52,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface CheckoutStatus {
   checkoutId: string;
-  status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "READY" | "CANCELLED";
+  status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "READY" | "CANCELLED" | "REFUND_PENDING" | "REFUND_REVIEW" | "REFUNDED";
+  orderId?: string | null;
   kind?: "SETUP" | "AUTO" | "MANUAL";
   checkoutUrl?: string;
 }
@@ -96,6 +97,7 @@ export interface TicketTierRecord {
   faceValueCents: number;
   totalCapacity: number;
   allocatedCount: number;
+  heldCount?: number;
 }
 
 export interface EventRecord {
@@ -109,6 +111,8 @@ export interface EventRecord {
   policyConfig: PolicyConfig;
   ed25519PublicKeyHex: string;
   lotteryCommitmentHash: string;
+  allocation?: "LOTTERY" | "DIRECT";
+  timeZone?: string | null;
   lotteryStatus: "OPEN" | "DRAWN";
   lotteryBeacon: string | null;
   revealedSeedHex: string | null;
@@ -174,6 +178,17 @@ export interface TransferRecord {
 }
 
 export interface Wallet {
+  direct?: {
+    id: string;
+    eventId: string;
+    tierId: string;
+    quantity: number;
+    amountCents: number;
+    currency: string;
+    status: Exclude<CheckoutStatus["status"], "READY">;
+    expiresAt: string;
+    orderId: string | null;
+  }[];
   exchange?: {
     id: string;
     kind: "SETUP" | "MANUAL" | "AUTO";
@@ -308,6 +323,13 @@ export const api = {
         body: JSON.stringify({ publicBeacon })
       }
     ),
+  purchase: (eventId: string, selection: {
+    tierId: string; quantity: number; amountCents: number; currency: string; requestId: string
+  }) => request<CheckoutStatus>(`/api/events/${encodeURIComponent(eventId)}/purchase`, {
+    method: "POST", body: JSON.stringify(selection)
+  }),
+  cancelPurchase: (id: string) =>
+    request<CheckoutStatus>(`/api/checkout/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   checkoutStatus: (checkoutId: string) =>
     request<CheckoutStatus>(`/api/checkout/${encodeURIComponent(checkoutId)}/status`, { method: "POST" }),
   claimLotteryWin: (entryId: string) =>

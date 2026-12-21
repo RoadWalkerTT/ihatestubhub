@@ -4,13 +4,15 @@ Use the [roadmap](../../ROADMAP.md#beta-delivery-plan) for status. This plan ord
 
 ## Fan purchase flow
 
-Start with [P2.4](../../ROADMAP.md#p24-fan-experience). Extend the existing fan site and keep lottery, waitlist, resale and wallet behavior covered. These are the current regression suites to run from a built checkout with Chromium installed.
+The [P2.4 implementation](../../ROADMAP.md#p24-fan-experience) has passed local scripted checks. Repeat these suites from a built checkout with Chromium and OpenSSL installed. Run the [participant trial](../FAN_TRIAL.md) separately.
 
 ```sh
+npm run test:payments
+npm run test:fan
 npm run test:e2e -- e2e/customer.spec.ts e2e/tickets.spec.ts e2e/widgets.spec.ts e2e/admission.spec.mts
 ```
 
-| Order | Implementation | Evidence to collect |
+| Order | Implementation | Regression checks |
 | --- | --- | --- |
 | P2.4.1 | Keep the fan's selection through email sign-in on mobile. | Choose a non-default tier and multiple tickets. Retry an invalid code, sign in and verify the same selection. Show changes in price or availability before submission. Clear selections on sign-out or company change. |
 | P2.4.2 | Add a standalone event page that works from a shared link. | Open it signed out on a phone. Verify the event, venue, time zone, price and next action. Check sold-out, unavailable and wrong-company links. Preserve existing `/?event=` links. |
@@ -21,7 +23,7 @@ npm run test:e2e -- e2e/customer.spec.ts e2e/tickets.spec.ts e2e/widgets.spec.ts
 
 ## First purchase trial
 
-After the [P0.4 ticket payment pilot](#paid-ticket-sales) and direct checkout are ready, give a first-time fan a mobile event link, a working test inbox and sandbox payment instructions. Use an available direct-sale ticket. Run without a real charge.
+After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first-time fan a mobile event link, a working test inbox and sandbox payment instructions. Use an available direct-sale ticket. Run without a real charge.
 
 1. Start when the signed-out fan sees the event page. Include ticket selection, sign-in, required verification, checkout and any retries. Keep the clock running across redirects and reloads.
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
@@ -31,7 +33,7 @@ Continue with company isolation while arranging participants. Before enabling li
 
 ## Company isolation
 
-After the local fan rehearsal, run the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks) before increasing load. Establish a baseline with the existing browser tests.
+The next engineering task is to run the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks) before increasing load. Establish a baseline with the existing browser tests.
 
 ```sh
 npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.ts
