@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { writePrivate } from "./company-stack.mjs";
 import { callbackSecret, callbacks } from "./hosting-callbacks.mjs";
+import { consentService } from "./hosting-consent.mjs";
+import { loadAccount } from "./billing-store.mjs";
 import { sandboxProvider } from "./hosting-stripe.mjs";
 import { fixture, signedEvent, simulator, testSecret } from "./collection-fixture.mjs";
 
@@ -353,6 +355,304 @@ test("recheck a previous decline before retrying or releasing an in-flight payme
     await run("billing-run");
     assert.equal((await report()).invoices[0].collection, "paid");
     assert.equal((await report()).sandboxCollection, "disabled");
+    assert.equal(payments().length, 1);
+  });
+});
+
+async function organizer(action) {
+  const mock = simulator();
+  await fixture(mock.provider, async (ctx) => {
+    const { run, read, file, locked, clock, set } = ctx;
+    set(start);
+    const {
+      invoices: [invoice],
+      plan: terms,
+      period
+    } = await read("subscribe", "venue", ...plan);
+    const service = consentService(file, "venue", locked, mock.provider, "http://127.0.0.1:4526", clock);
+    service.initialize();
+    const actor = randomUUID();
+    const view = () => service.view(actor);
+    const send = (action, details = {}, id = actor, recheck = async () => {}) =>
+      service.perform({ action, revision: view().revision, ...details }, id, recheck);
+    const approve = { accepted: true, plan: terms, period };
+    const enroll = async (last4) => {
+      await send("setup");
+      mock.state.completeSetup(last4);
+      await send("approve", approve);
+    };
+    const book = () => locked("venue", (entry) => loadAccount(file, entry).book);
+    await action({ ...mock, ...ctx, invoice, actor, view, send, approve, enroll, book });
+  });
+}
+test("organizer consent requires verified card setup, same admin and exact terms, then survives restart and withdrawal", async () => {
+  await organizer(async ({ send, view, approve, actor, state, run, book, payments, ledger }) => {
+    await assert.rejects(run("collection-on", "venue"));
+    const { redirect } = await send("setup");
+    assert.equal(new URL(redirect).origin, "https://checkout.stripe.com");
+    const revision = view().revision;
+    assert.equal(view().enabled, false);
+    await assert.rejects(send("approve", approve));
+    state.completeSetup();
+    for (const invalid of [
+      { accepted: false },
+      { period: "2028-01" },
+      { plan: { ...approve.plan, amountMinor: 2000 } },
+      { customer: "cus_unknown" }
+    ])
+      await assert.rejects(send("approve", { ...approve, ...invalid }));
+    await assert.rejects(send("approve", approve, randomUUID()));
+    await assert.rejects(
+      send("approve", approve, actor, async () => {
+        throw Error("revoked");
+      })
+    );
+    const session = state.sessions[0];
+    const valid = structuredClone(session);
+    for (const change of [
+      { customer: "cus_other" },
+      { livemode: true },
+      { client_reference_id: randomUUID() },
+      { setup_intent: { ...valid.setup_intent, usage: "on_session" } },
+      {
+        setup_intent: {
+          ...valid.setup_intent,
+          payment_method: { ...valid.setup_intent.payment_method, customer: "cus_other" }
+        }
+      }
+    ]) {
+      Object.assign(session, valid, change);
+      await assert.rejects(send("approve", approve));
+    }
+    Object.assign(session, valid);
+    await run("billing-run");
+    assert.equal(payments().length, 0);
+    await send("approve", approve);
+    assert.equal(view().last4, "4242");
+    assert.equal(view().enabled, true);
+    await assert.rejects(send("approve", { ...approve, revision }));
+    assert.doesNotMatch(
+      JSON.stringify(view()) + readFileSync(ledger, "utf8"),
+      /cus_|pm_|cs_test_|acct_|whsec_/
+    );
+    assert.ok(!JSON.stringify(book()).includes(actor));
+    unlinkSync(ledger);
+    await run("billing-restore", "venue");
+    assert.ok(view().enabled);
+    await send("setup");
+    state.completeSetup("0005");
+    await send("withdraw");
+    await assert.rejects(send("approve", approve));
+    await run("billing-run");
+    assert.equal(payments().length, 0);
+    assert.deepEqual(
+      book().studio.history.map((h) => h.action),
+      ["grant", "withdraw"]
+    );
+  });
+});
+test("expired Checkout, plan changes and withdrawal during confirmation invalidate approval", async () => {
+  await organizer(async ({ send, approve, actor, state, run, view, set }) => {
+    await send("setup");
+    state.completeSetup();
+    set(start + 3600001);
+    await assert.rejects(send("approve", approve));
+    await send("discard");
+    await send("setup");
+    state.completeSetup();
+    await assert.rejects(send("approve", approve, actor, () => send("withdraw")));
+    await send("setup");
+    state.completeSetup();
+    await run("cancel-plan", "venue");
+    assert.equal(view().pending, false);
+    await assert.rejects(send("approve", approve));
+    await assert.rejects(send("setup"));
+  });
+});
+test("replacement method applies to a confirmed decline on the original invoice and preserves older payments", async () => {
+  await organizer(async ({ send, enroll, approve, view, run, state, invoice, payments, set, read }) => {
+    await enroll();
+    await run("billing-run");
+    set(month(1));
+    state.outcome = "failed";
+    await run("billing-run");
+    const second = (await read("account", "venue")).invoices[1];
+    await send("setup");
+    state.completeSetup("0005");
+    await send("approve", { ...approve, period: "2029-02" });
+    state.outcome = "paid";
+    await send("retry", { invoice: second.id });
+    await send("sync");
+    assert.equal(view().invoices[invoice.id].collection, "paid");
+    assert.equal(view().invoices[second.id].collection, "paid");
+    assert.deepEqual(
+      payments().map((row) => row.data.get("payment_method")),
+      ["pm_card1", "pm_card1", "pm_card2"]
+    );
+    assert.equal(state.invoices.length, 2);
+    assert.equal(view().last4, "0005");
+  });
+});
+test("authentication uses the provider invoice page and requires verified payment before settlement", async () => {
+  await organizer(async ({ send, enroll, view, run, state, invoice, payments }) => {
+    await enroll();
+    state.outcome = "action";
+    await run("billing-run");
+    assert.equal(view().invoices[invoice.id].collection, "action_required");
+    const row = state.invoices[0];
+    const link = row.hosted_invoice_url;
+    row.hosted_invoice_url = "https://invoice.stripe.com.example.invalid/";
+    await assert.rejects(send("authenticate", { invoice: invoice.id }));
+    row.hosted_invoice_url = link;
+    assert.equal((await send("authenticate", { invoice: invoice.id })).redirect, link);
+    await run("billing-run");
+    assert.equal(view().invoices[invoice.id].collection, "action_required");
+    state.finish(row, "paid");
+    await send("sync");
+    assert.equal(view().invoices[invoice.id].collection, "paid");
+    assert.equal(payments().length, 1);
+  });
+});
+test("refund requests require an operator, recover a lost response and never reopen or rebill", async () => {
+  await organizer(async ({ send, enroll, view, run, state, invoice, payments, read }) => {
+    await enroll();
+    await assert.rejects(run("collection-refund", "venue", invoice.id));
+    await run("billing-run");
+    await assert.rejects(send("refund", { invoice: invoice.id }));
+    await send("request-refund", { invoice: invoice.id });
+    assert.equal(view().invoices[invoice.id].refund, "requested");
+    assert.equal(state.refunds.length, 0);
+    state.lostRefund = true;
+    await assert.rejects(run("collection-refund", "venue", invoice.id));
+    assert.equal(view().invoices[invoice.id].refund, "submitting");
+    await send("sync");
+    await run("collection-refund", "venue", invoice.id);
+    await run("billing-run");
+    assert.equal(state.refunds.length, 1);
+    assert.equal(view().invoices[invoice.id].refund, "refunded");
+    assert.equal(view().invoices[invoice.id].refundedMinor, 1900);
+    assert.equal((await read("account", "venue")).invoices[0].status, "paid");
+    assert.equal(payments().length, 1);
+  });
+});
+test("signed dispute notifications recheck provider state, pause collection and never auto-resume or allow a conflicting refund", async () => {
+  await organizer(
+    async ({ send, enroll, view, run, state, invoice, payments, file, locked, provider, set }) => {
+      await enroll();
+      await run("billing-run");
+      const row = {
+        id: "dp_sandbox",
+        object: "dispute",
+        livemode: false,
+        amount: 1900,
+        currency: "usd",
+        payment_intent: "pi_" + state.invoices[0].id,
+        status: "needs_response"
+      };
+      const secret = testSecret();
+      const receive = callbacks(file, "venue", locked, provider, secret);
+      const notify = async (payload, type = "charge.dispute.created") => {
+        const event = signedEvent(provider, secret, payload, type);
+        return receive(Buffer.from(event.body), event.signature);
+      };
+      await notify(row);
+      assert.equal(view().enabled, true);
+      state.disputes.push({ ...row, currency: "eur" });
+      assert.equal(await notify(row), 503);
+      state.disputes[0].currency = "usd";
+      await notify({ ...row, payment_intent: "pi_other" });
+      assert.equal(view().enabled, true);
+      assert.equal(await notify(row), 204);
+      assert.equal(view().invoices[invoice.id].dispute, "needs_response");
+      assert.equal(view().enabled, false);
+      await assert.rejects(run("collection-refund", "venue", invoice.id));
+      await assert.rejects(send("setup"));
+      state.disputes[0].status = "won";
+      await notify(row, "charge.dispute.closed");
+      await notify(row);
+      assert.equal(view().invoices[invoice.id].dispute, "won");
+      const refund = {
+        id: "re_sandbox",
+        object: "refund",
+        amount: 100,
+        currency: "usd",
+        payment_intent: row.payment_intent,
+        status: "succeeded"
+      };
+      state.refunds.push(refund);
+      await notify(refund, "refund.updated");
+      assert.equal(view().invoices[invoice.id].refund, "partial");
+      assert.equal(view().invoices[invoice.id].refundedMinor, 100);
+      set(month(1));
+      await run("billing-run");
+      assert.equal(payments().length, 1);
+      assert.equal(view().enabled, false);
+    }
+  );
+});
+
+test("a replacement cannot resubmit an ambiguous debit or authenticate a previous card", async () => {
+  for (const outcome of ["unknown", "action"]) {
+    await organizer(async ({ send, enroll, run, state, invoice, payments, view }) => {
+      await enroll();
+      state.beforeSubmission = outcome === "unknown";
+      state.outcome = outcome;
+      await run("billing-run");
+      state.beforeSubmission = false;
+      await enroll("0005");
+      if (outcome === "action") {
+        assert.equal(view().invoices[invoice.id].canAuthenticate, false);
+        await assert.rejects(send("authenticate", { invoice: invoice.id }));
+      } else {
+        await assert.rejects(run("collection-retry", "venue", invoice.id));
+      }
+      await run("billing-run");
+      assert.equal(payments().length, 1);
+    });
+  }
+});
+
+test("loss of organizer access during a retry prevents a new payment submission", async () => {
+  await organizer(async ({ actor, enroll, send, run, payments, state, invoice, view }) => {
+    await enroll();
+    state.outcome = "failed";
+    await run("billing-run");
+    state.outcome = "paid";
+    await assert.rejects(
+      send("retry", { invoice: invoice.id }, actor, async () => {
+        throw new Error("Session revoked");
+      })
+    );
+    assert.equal(payments().length, 1);
+    assert.equal(view().invoices[invoice.id].collection, "failed");
+  });
+});
+
+test("the first sync after a lost payment reply also finds disputes and blocks a second reimbursement", async () => {
+  await organizer(async ({ enroll, send, run, state, view, invoice, payments, set }) => {
+    await enroll();
+    state.disconnect = true;
+    await assert.rejects(run("billing-run"));
+    state.unavailable = false;
+    state.disputes.push({
+      object: "dispute",
+      id: "dp_sandbox",
+      livemode: false,
+      amount: 1900,
+      currency: "usd",
+      payment_intent: "pi_" + state.invoices[0].id,
+      status: "under_review"
+    });
+    await send("sync");
+    assert.equal(view().invoices[invoice.id].dispute, "under_review");
+    assert.equal(view().enabled, false);
+    state.disputes[0].status = "lost";
+    set(month(1));
+    await run("billing-run");
+    assert.equal(view().invoices[invoice.id].dispute, "lost");
+    await assert.rejects(send("request-refund", { invoice: invoice.id }));
+    await assert.rejects(run("collection-refund", "venue", invoice.id));
+    assert.equal(state.refunds.length, 0);
     assert.equal(payments().length, 1);
   });
 });

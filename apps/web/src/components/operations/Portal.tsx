@@ -87,6 +87,7 @@ export function Portal({
     }
     let live = true;
     if (organizer) {
+      if (new URLSearchParams(window.location.search).get("hosting") === "return") setTab("hosting");
       void api
         .getHealth()
         .then(async (health) => {

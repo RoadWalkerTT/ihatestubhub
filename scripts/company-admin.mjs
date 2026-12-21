@@ -29,7 +29,7 @@ const usage = [
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
   "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
   "Plans: subscribe ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS | change-plan ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS",
-  "Stripe sandbox: collection-on ID | collection-off ID | collection-sync ID | collection-retry ID INVOICE_UUID | collection-release ID INVOICE_UUID | collection-listen ID",
+  "Stripe sandbox: collection-on ID | collection-off ID | collection-sync ID | collection-retry ID INVOICE_UUID | collection-release ID INVOICE_UUID | collection-listen ID | collection-refund ID INVOICE_UUID | collection-studio ID",
   "Schedule: billing-run | deliver ID | reconcile ID INVOICE_UUID | billing-backup ID | billing-restore ID",
   "Invoices: settle ID INVOICE_UUID | void-invoice ID INVOICE_UUID (see docs/SUBSCRIPTIONS.md)",
   moveHelp,
@@ -209,7 +209,7 @@ export function lockedCompany(file, company, action) {
   }
 }
 
-function acquire(lock) {
+export function acquire(lock) {
   let fd;
   try {
     fd = openSync(lock, "wx", 0o600);
@@ -232,6 +232,8 @@ export async function administer(file, args, checks = liveChecks) {
     "collection-retry": 3,
     "collection-release": 3,
     "collection-listen": 2,
+    "collection-refund": 3,
+    "collection-studio": 2,
     "billing-run": 1,
     deliver: 2,
     "enable-hosting": 2,
@@ -275,6 +277,14 @@ export async function administer(file, args, checks = liveChecks) {
     const registry = readRegistry(file);
     const scheduled = command === "billing-run";
     const ids = scheduled ? registry.companies.map((entry) => entry.id) : [find(registry, id).id];
+    if (command === "collection-studio") {
+      try {
+        const { startStudio } = await import("./collection-studio.mjs");
+        return await startStudio(file, id, locked);
+      } catch {
+        throw new Error("Check the private sandbox route, organizer login, build and loopback port.");
+      }
+    }
     if (command === "collection-listen") {
       const { listen } = await import("./hosting-callbacks.mjs");
       try {

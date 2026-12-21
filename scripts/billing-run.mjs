@@ -5,6 +5,7 @@ import { formatMinorUnits } from "@ihatestubhub/core";
 import { directoryFor, readPrivate, stateRoot } from "./company-stack.mjs";
 import { loadAccount, saveBook } from "./billing-store.mjs";
 import { collector, sandboxProvider } from "./hosting-stripe.mjs";
+import { needsReview } from "./hosting-adjustments.mjs";
 import { renewAccount } from "./subscriptions.mjs";
 
 const settings = z.strictObject({
@@ -97,7 +98,9 @@ export async function runBilling(file, ids, scheduled, locked, clock = Date.now,
           pilot &&
           auth &&
           (auth.enabled ||
-            Object.values(auth.attempts).some((row) => !["paid", "released"].includes(row.status)));
+            Object.values(auth.attempts).some(
+              (row) => needsReview(row) || !["paid", "released"].includes(row.status)
+            ));
         if (!mail && !checkPayment) return null;
         if (scheduled && (mail || auth?.enabled)) result.issued = renewAccount(loaded, clock());
         return { send: mail ? pending(loaded).map((row) => row.id) : [], checkPayment };

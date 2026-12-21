@@ -4,7 +4,7 @@ An operator can issue monthly hosting invoices, send them through an optional HT
 
 ## Before the first invoice
 
-Use the private operator account and the same `COMPANY_ROUTES_FILE` and `COMPANY_STATE_DIR` as [company operations](COMPANY_OPERATIONS.md). Run from the checkout after building the workspaces. Keep the state, command output and downloads outside the public website and repository. Only the operator CLI writes subscription records. Organizers and finance staff have [read-only access](ORGANIZER.md#review-hosting-invoices) to their own company.
+Use the private operator account and the same `COMPANY_ROUTES_FILE` and `COMPANY_STATE_DIR` as [company operations](COMPANY_OPERATIONS.md). Run from the checkout after building the workspaces. Keep the state, command output and downloads outside the public website and repository. Only the operator changes plan terms. Organizers and finance staff have [read-only access](ORGANIZER.md#review-hosting-invoices) on the shared website. In a [private sandbox rehearsal](HOSTING_COLLECTION.md#rehearse-with-an-organizer), administrators can also approve or withdraw payments, update cards, complete authentication and request a test refund.
 
 ```sh
 npm run --silent company -- accounts

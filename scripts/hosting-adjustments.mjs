@@ -1,0 +1,107 @@
+// The original paid invoice remains closed. Refunds and bank disputes are
+// recorded against its verified payment, never converted to a new obligation.
+import { isDeepStrictEqual as same } from "node:util";
+import { saveBook, stopCollection } from "./billing-store.mjs";
+
+function check(ok) {
+  if (!ok) throw new Error("Hosting payment review required.");
+}
+
+export function contested(row) {
+  return ["needs_response", "under_review"].includes(row?.dispute);
+}
+export function needsReview(row) {
+  return contested(row) || ["submitting", "pending"].includes(row?.refund);
+}
+
+async function adjustments(stripe, intent, plan, previous) {
+  const query = { payment_intent: intent.id, limit: 100 };
+  const [refunds, disputes] = await Promise.all([stripe.refunds.list(query), stripe.disputes.list(query)]);
+  const result = { ...previous, intent: intent.id };
+  check(!refunds.has_more && !disputes.has_more && disputes.data.length <= 1);
+  const matches = (row) =>
+    row.payment_intent === intent.id &&
+    row.currency === intent.currency &&
+    Number.isSafeInteger(row.amount) &&
+    row.amount > 0 &&
+    row.amount <= intent.amount_received;
+  if (refunds.data.length) {
+    let sum = 0,
+      pending = false;
+    const ids = new Set();
+    for (const row of refunds.data) {
+      check(matches(row) && row.object === "refund" && row.livemode !== true && row.id && !ids.has(row.id));
+      ids.add(row.id);
+      if (row.status === "succeeded") sum += row.amount;
+      else if (["pending", "requires_action"].includes(row.status)) pending = true;
+      else check(["failed", "canceled"].includes(row.status));
+    }
+    const scale = plan.currency === "TWD" ? 100 : 1;
+    check(sum <= intent.amount_received && sum % scale === 0 && sum / scale >= (previous.refundedMinor ?? 0));
+    if (sum) result.refundedMinor = sum / scale;
+    result.refund = pending
+      ? "pending"
+      : sum === intent.amount_received
+        ? "refunded"
+        : sum
+          ? "partial"
+          : "failed";
+  }
+  const [dispute] = disputes.data;
+  if (dispute) {
+    check(matches(dispute) && dispute.object === "dispute" && dispute.livemode === false);
+    const status = dispute.status.replace(/^(warning_|appeal_)/, "");
+    check(["won", "lost", "prevented", "closed", "needs_response", "under_review"].includes(status));
+    result.dispute = status === "prevented" ? "closed" : status;
+  }
+  return result;
+}
+
+export async function reviewPaid({
+  stripe,
+  auth,
+  attempt,
+  invoice,
+  intent,
+  access,
+  clock,
+  refund,
+  metadata,
+  key
+}) {
+  check(!attempt.intent || attempt.intent === intent.id);
+  let current = attempt;
+  function store(next) {
+    if (same(current, next)) return;
+    access((loaded) => {
+      const book = loaded.book;
+      const active = book.collection;
+      check(
+        active?.accountId === auth.accountId &&
+          active.customer === auth.customer &&
+          loaded.account.project === metadata.project &&
+          same(active.attempts[invoice.id], current)
+      );
+      active.attempts[invoice.id] = next;
+      if ((contested(next) || next.dispute === "lost") && next.dispute !== current.dispute)
+        stopCollection(book, "dispute", clock());
+      saveBook(loaded, false);
+      current = next;
+    });
+  }
+  store(await adjustments(stripe, intent, invoice.plan, current));
+  if (refund && current.refund !== "refunded") {
+    check(!contested(current) && current.dispute !== "lost");
+    if (!current.refund || ["requested", "submitting"].includes(current.refund)) {
+      // Save intent to refund before the network call. Only an explicit operator
+      // command may resubmit, with this same key and only after a provider read.
+      store({ ...current, refund: "submitting" });
+      await stripe.refunds.create(
+        { payment_intent: intent.id, amount: intent.amount_received, metadata },
+        { idempotencyKey: key + ":refund" }
+      );
+      store(await adjustments(stripe, intent, invoice.plan, current));
+    }
+  }
+  return refund ? current.refund : current.status;
+}

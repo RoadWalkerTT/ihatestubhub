@@ -1177,3 +1177,31 @@
     gap: 12px;
   }
 }
+
+.hosting-pay .work-row { margin-bottom: 12px; }
+.hosting-pay h2 { margin: 0; }
+.hosting-pay .hosting-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  background: #eff7f4;
+  border-radius: 10px;
+}
+.hosting-pay .hosting-consent input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--sea);
+}
+.hosting-payment {
+  grid-column: 1 / -1;
+  color: var(--sea);
+  justify-content: flex-end;
+}
+.hosting li:has(.hosting-payment) { row-gap: 8px; }
+@media (max-width: 650px) {
+  .hosting-payment { justify-content: flex-start; }
+}

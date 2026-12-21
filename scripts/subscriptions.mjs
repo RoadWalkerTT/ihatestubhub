@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { followingMonth, hostingMonth, hostingPlan, hostingSummary, planFor } from "@ihatestubhub/core";
 import { stateRoot } from "./company-stack.mjs";
-import { loadAccount, saveBook, matchReceipt } from "./billing-store.mjs";
+import { loadAccount, saveBook, matchReceipt, stopCollection, paymentSummary } from "./billing-store.mjs";
 
 export const billingCommands = {
   accounts: 1,
@@ -68,18 +68,17 @@ function update(loaded, command, args, now) {
       throw new Error("Provider-managed invoice. Sync it or release it before manual settlement.");
   }
   if (command === "collection-off") {
-    if (collection) collection.enabled = false;
+    stopCollection(loaded.book, "operator", now);
   } else if (command === "subscribe") {
     if (current) throw new Error("Already subscribed. Use change-plan for next month.");
-    if (collection) collection.enabled = false;
+    stopCollection(loaded.book, "terms", now);
     account.changes.push({ effective: period, recordedAt: now, plan: parsePlan(args) });
     issue(account, now);
   } else if (command === "change-plan" || command === "cancel-plan") {
     if (!current) throw new Error("No active plan. Use subscribe.");
     const plan = command === "change-plan" ? parsePlan(args) : null;
     // A cancellation or a different price requires fresh approval before charging again.
-    if (collection && (!plan || JSON.stringify(plan) !== JSON.stringify(collection.plan)))
-      collection.enabled = false;
+    if (!plan || JSON.stringify(plan) !== JSON.stringify(current)) stopCollection(loaded.book, "terms", now);
     const effective = followingMonth(period);
     if (last.effective !== effective || JSON.stringify(last.plan) !== JSON.stringify(plan))
       account.changes.push({ effective, recordedAt: now, plan });
@@ -116,7 +115,7 @@ function report({ account, book }, now) {
     ...row,
     relayAcceptedAt: book.accepted[row.id] ?? null,
     receiptMatched: !!book.receipts[row.id],
-    ...(book.collection && { collection: book.collection.attempts[row.id]?.status ?? "manual" })
+    ...(book.collection && paymentSummary(book.collection.attempts[row.id]))
   }));
   return {
     company: account.company,

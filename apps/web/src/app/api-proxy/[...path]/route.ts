@@ -15,7 +15,21 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
     path[0] === "companies"
   )
     return new Response(null, { status: 400 });
-  const targetUrl = `${target.base}/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
+  let targetUrl = `${target.base}/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
+  // Only the operator's loopback rehearsal routes this one resource through
+  // the private billing process. No provider settings reach the web build.
+  const studio = process.env.HOSTING_STUDIO_PORT;
+  if (studio && path.join("/") === "api/organizer/hosting") {
+    if (
+      !/^\d{4,5}$/.test(studio) ||
+      !target.company ||
+      process.env.COMPANY_ROUTES_FILE ||
+      req.headers.get("host") !== "127.0.0.1:4526" ||
+      (req.method !== "GET" && req.headers.get("origin") !== "http://127.0.0.1:4526")
+    )
+      return new Response(null, { status: 403 });
+    targetUrl = `http://127.0.0.1:${studio}/companies/${target.company}/api/organizer/hosting`;
+  }
 
   const headers = new Headers();
   for (const key of ["authorization", "cookie", "content-type", "x-forwarded-for", "stripe-signature"]) {

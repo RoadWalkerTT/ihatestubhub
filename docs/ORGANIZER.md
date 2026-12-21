@@ -53,6 +53,12 @@ On a [subscribed managed site](SUBSCRIPTIONS.md), organizers and finance staff c
 
 Overdue invoices, effective cancellation or a full allowance pause new event creation. Existing tickets, scanning, sync and payment callbacks continue. Use **Finance** for ticket revenue. Self-hosted sites have no hosting plan or subscription limit.
 
+### Try automatic hosting payments
+
+These controls appear only for an administrator on a [private test company](HOSTING_COLLECTION.md#rehearse-with-an-organizer). Use test cards only. Choose **Set up with Stripe**, return to **Hosting**, check the monthly amount and start month, then approve. The first payment can run immediately. **Update card** requires a fresh approval. **Turn off automatic payments** stops new charges and leaves the plan and any payment in progress unchanged.
+
+After a decline, update the card and choose **Retry payment**. For a bank challenge, choose **Authenticate with Stripe**, finish with the original method and select **Check payment status** back in Hosting. **Request refund** sends a full refund request for operator review. If a dispute appears, contact the operator. Automatic payments stay off until the dispute is resolved and you approve again.
+
 ## Review payment activity
 
 Before selling paid tickets, [rehearse one purchase through admission](DEPLOYMENT.md#purchase-through-admission). Use an actual test order for the Finance check. The automated provider probes create no customer orders.

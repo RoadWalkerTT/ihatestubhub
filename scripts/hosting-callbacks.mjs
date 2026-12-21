@@ -1,9 +1,20 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { collector, sandboxProvider, verifyProvider } from "./hosting-stripe.mjs";
+import { collector, sandboxProvider, testScope, verifyProvider } from "./hosting-stripe.mjs";
 import { loadAccount } from "./billing-store.mjs";
 
 export const callbackPath = "/webhooks/hosting-stripe";
+const changes = new Set([
+  "refund.created",
+  "refund.updated",
+  "refund.failed",
+  "charge.refunded",
+  "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
+  "charge.dispute.funds_withdrawn",
+  "charge.dispute.funds_reinstated"
+]);
 const types = new Set([
   "invoice.paid",
   "invoice.payment_failed",
@@ -28,13 +39,33 @@ export function callbacks(file, id, locked, provider, secret, observed = () => {
       return 400;
     }
     if (event.livemode !== false || event.account || event.context) return 400;
-    if (!types.has(event.type)) return 204;
+    const adjustment = changes.has(event.type);
+    if (!types.has(event.type) && !adjustment) return 204;
     const invoice = event.data?.object;
-    if (invoice?.object !== "invoice" || invoice.livemode !== false || !invoice.id) return 400;
+    const kind = !adjustment
+      ? "invoice"
+      : event.type.startsWith("refund.")
+        ? "refund"
+        : event.type === "charge.refunded"
+          ? "charge"
+          : "dispute";
+    if (
+      invoice?.object !== kind ||
+      (kind === "refund" ? invoice.livemode === true : invoice.livemode !== false) ||
+      !invoice.id
+    )
+      return 400;
     try {
       const local = locked(id, (entry) => {
         const auth = loadAccount(file, entry).book.collection;
-        if (!auth || auth.accountId !== provider.accountId || invoice.customer !== auth.customer) return;
+        if (!auth || auth.accountId !== provider.accountId) return;
+        if (adjustment) {
+          if (typeof invoice.payment_intent !== "string") return;
+          return Object.keys(auth.attempts).find(
+            (key) => auth.attempts[key].intent === invoice.payment_intent
+          );
+        }
+        if (invoice.customer !== auth.customer) return;
         return Object.keys(auth.attempts).find((key) => auth.attempts[key].remote === invoice.id);
       });
       if (!local) return 204;
@@ -73,12 +104,8 @@ export async function listen(file, id, locked) {
   const provider = sandboxProvider();
   const secret = callbackSecret();
   locked(id, (entry) => {
-    if (
-      entry.status !== "pending" ||
-      !entry.host.endsWith(".sandbox.invalid") ||
-      loadAccount(file, entry).book.collection?.accountId !== provider.accountId
-    )
-      throw new Error();
+    const { collection, studio } = testScope(file, entry).book;
+    if ((collection?.accountId ?? studio?.accountId) !== provider.accountId) throw new Error();
   });
   await verifyProvider(provider);
   const server = await serve(callbacks(file, id, locked, provider, secret));

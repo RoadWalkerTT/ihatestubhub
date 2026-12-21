@@ -8,7 +8,12 @@ import Stripe from "stripe";
 import { administer, lockedCompany } from "./company-admin.mjs";
 import { directoryFor, hostingDirectory, openState, saveInstance } from "./company-stack.mjs";
 
-export async function fixture(provider, action, host = "venue.sandbox.invalid") {
+export async function fixture(
+  provider,
+  action,
+  host = "venue.sandbox.invalid",
+  api = "http://127.0.0.1:4000"
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "hosting-collection-"));
   const prior = process.env.COMPANY_STATE_DIR;
   try {
@@ -20,7 +25,7 @@ export async function fixture(provider, action, host = "venue.sandbox.invalid") 
     const clock = () => now ?? Date.now();
     const run = (...args) => administer(file, args, { now: clock, hostingProvider: provider });
     await run("init");
-    const entry = { id: "venue", host, api: "http://127.0.0.1:4000" };
+    const entry = { id: "venue", host, api };
     await run("register", entry.id, entry.host, entry.api);
     const dir = directoryFor(file, entry.id);
     const instance = openState(dir, entry, true);
@@ -53,6 +58,9 @@ export function simulator() {
     requests: [],
     invoices: [],
     intents: new Map(),
+    refunds: [],
+    disputes: [],
+    sessions: [],
     outcome: "paid"
   };
   const reply = (value) => Response.json(value);
@@ -81,6 +89,44 @@ export function simulator() {
       return reply(state.owner);
     }
     if (path === "customers/cus_sandbox") return reply(state.owner);
+    if (path === "checkout/sessions") {
+      const session = {
+        id: "cs_test_session" + state.sessions.length,
+        livemode: false,
+        mode: data.get("mode"),
+        customer: data.get("customer"),
+        client_reference_id: data.get("client_reference_id"),
+        metadata,
+        status: "open",
+        expires_at: Number(data.get("expires_at")),
+        url: "https://checkout.stripe.com/c/pay/test"
+      };
+      state.sessions.push(session);
+      return reply(session);
+    }
+    if (path.startsWith("checkout/sessions/"))
+      return reply(state.sessions.find((row) => path.endsWith("/" + row.id)));
+    if (path === "disputes" || path === "refunds") {
+      if (path === "refunds" && options.method === "POST") {
+        const intent = state.intents.get(data.get("payment_intent"));
+        const refund = {
+          id: "re_fixture",
+          object: "refund",
+          status: "succeeded",
+          amount: Number(data.get("amount")),
+          currency: intent.currency,
+          payment_intent: intent.id,
+          metadata
+        };
+        state.refunds.push(refund);
+        if (state.lostRefund) throw new Error("Reply lost");
+        return reply(refund);
+      }
+      return reply({
+        has_more: false,
+        data: state[path].filter((row) => row.payment_intent === searchParams.get("payment_intent"))
+      });
+    }
     if (path === "setup_intents")
       return reply({
         customer: data.get("customer"),
@@ -150,6 +196,8 @@ export function simulator() {
       } else if (action === "pay") {
         if (state.beforeSubmission) throw new Error("Disconnected before submission");
         row.attempted = true;
+        row.usedMethod = data.get("payment_method");
+        row.hosted_invoice_url = "https://invoice.stripe.com/i/example";
         state.finish(row, state.outcome);
         if (state.disconnect) {
           state.unavailable = true;
@@ -163,6 +211,25 @@ export function simulator() {
     }
     throw new Error("Unexpected provider call");
   }
+  state.completeSetup = (last4 = "4242") => {
+    const session = state.sessions.at(-1);
+    session.status = "complete";
+    session.setup_intent = {
+      object: "setup_intent",
+      livemode: false,
+      status: "succeeded",
+      usage: "off_session",
+      customer: session.customer,
+      payment_method: {
+        id: "pm_card" + state.sessions.length,
+        object: "payment_method",
+        customer: session.customer,
+        livemode: false,
+        type: "card",
+        card: { last4 }
+      }
+    };
+  };
   state.finish = (row, outcome) => {
     const paid = outcome === "paid";
     if (paid) {
@@ -173,11 +240,18 @@ export function simulator() {
     const id = "pi_" + row.id;
     state.intents.set(id, {
       id,
-      status: paid ? "succeeded" : outcome === "failed" ? "requires_payment_method" : "processing",
+      status: paid
+        ? "succeeded"
+        : outcome === "failed"
+          ? "requires_payment_method"
+          : outcome === "action"
+            ? "requires_action"
+            : "processing",
       customer: row.customer,
       livemode: false,
       currency: row.currency,
-      payment_method: row.default_payment_method,
+      payment_method: row.usedMethod ?? row.default_payment_method,
+      amount: row.total,
       amount_received: row.amount_paid
     });
   };

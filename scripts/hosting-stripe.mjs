@@ -3,6 +3,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import { followingMonth, hostingMonth, planFor } from "@ihatestubhub/core";
 import { loadAccount, saveBook } from "./billing-store.mjs";
 
+import { contested, needsReview, reviewPaid } from "./hosting-adjustments.mjs";
 const purpose = "fairfirst-hosting-sandbox";
 const testCard = "pm_card_visa";
 function check(ok) {
@@ -37,10 +38,10 @@ export async function verifyProvider({ stripe, accountId }) {
   );
 }
 
-function scope({ account }) {
+export function scope({ account }) {
   return { purpose, company: account.company, project: account.project };
 }
-function testScope(file, entry) {
+export function testScope(file, entry) {
   check(entry.status === "pending" && entry.host.endsWith(".sandbox.invalid"));
   const loaded = loadAccount(file, entry);
   check(loaded);
@@ -59,12 +60,14 @@ function allowed(loaded, invoice, now) {
     same(planFor(loaded.account, period), auth.plan)
   );
 }
-function validateInvoice(remote, expected, auth, invoice, metadata) {
+function validateInvoice(remote, expected, auth, invoice, metadata, attempt) {
   check(
     remote.id === expected &&
       remote.livemode === false &&
       remote.customer === auth.customer &&
-      remote.default_payment_method === auth.method &&
+      [attempt.original ?? auth.method, attempt.method ?? auth.method].includes(
+        remote.default_payment_method
+      ) &&
       remote.collection_method === "charge_automatically" &&
       !remote.on_behalf_of &&
       !remote.transfer_data &&
@@ -124,14 +127,15 @@ async function declined(stripe, remote, auth) {
   );
 }
 
-async function confirmPaid(stripe, remote, auth) {
+async function confirmPaid(stripe, remote, auth, attempt) {
   check(remote.amount_remaining === 0 && remote.amount_paid === remote.total);
   const intent = await linkedIntent(stripe, remote, auth, "paid");
   check(
     intent.status === "succeeded" &&
-      intent.payment_method === auth.method &&
+      intent.payment_method === (attempt.method ?? auth.method) &&
       intent.amount_received === remote.total
   );
+  return intent;
 }
 
 export function collector(file, id, locked, provider, clock = Date.now) {
@@ -139,13 +143,15 @@ export function collector(file, id, locked, provider, clock = Date.now) {
   const access = (action) => locked(id, (entry) => action(testScope(file, entry)));
   async function enable() {
     const loaded = access((value) => value);
+    check(!loaded.book.studio);
     const current = hostingMonth(clock());
     const plan = planFor(loaded.account, current);
     check(plan && same(planFor(loaded.account, followingMonth(current)), plan));
     await verifyProvider(provider);
     const metadata = scope(loaded);
     const existing = loaded.book.collection;
-    if (existing) check(existing.accountId === accountId);
+    if (existing)
+      check(existing.accountId === accountId && !Object.values(existing.attempts).some(contested));
     const key = purpose + ":" + metadata.project;
     const customer =
       existing?.customer ??
@@ -184,6 +190,7 @@ export function collector(file, id, locked, provider, clock = Date.now) {
         hostingMonth(clock()) === current &&
           next.account.project === metadata.project &&
           same(loaded.account, next.account) &&
+          !next.book.studio &&
           same(existing, next.book.collection)
       );
       next.book.collection = {
@@ -201,13 +208,17 @@ export function collector(file, id, locked, provider, clock = Date.now) {
 
   // All calls to the processor happen outside the registry lock. Re-check the
   // authorization when claiming the payment, and never replace a newer state.
-  async function processInvoice(invoiceId, operation) {
+  async function processInvoice(invoiceId, operation, recheck) {
     const loaded = access((value) => value);
     const auth = loaded.book.collection;
     const invoice = loaded.account.invoices.find((row) => row.id === invoiceId);
     check(auth?.accountId === accountId && invoice);
     let attempt = auth.attempts[invoiceId];
-    if (attempt && ["paid", "released"].includes(attempt.status)) return attempt.status;
+    if (operation === "refund") check(attempt?.status === "paid");
+    if (operation === "authenticate")
+      check(attempt?.status === "action_required" && allowed(loaded, invoice, clock()));
+    if (attempt?.status === "released" || (attempt?.status === "paid" && operation === "retry"))
+      return attempt.status;
     const metadata = { ...scope(loaded), invoice: invoice.id, period: invoice.period };
     const key = purpose + ":" + invoice.id;
     const options = (stage) => ({ idempotencyKey: key + ":" + stage });
@@ -244,7 +255,7 @@ export function collector(file, id, locked, provider, clock = Date.now) {
     }
     if (!attempt) {
       check(operation === "collect");
-      commit({ status: "draft", remote: null, number: 0 }, true);
+      commit({ status: "draft", remote: null, number: 0, method: auth.method, original: auth.method }, true);
     }
     if (!attempt.remote) {
       if (operation === "sync") return "draft";
@@ -259,7 +270,7 @@ export function collector(file, id, locked, provider, clock = Date.now) {
           customer: auth.customer,
           collection_method: "charge_automatically",
           auto_advance: false,
-          default_payment_method: auth.method,
+          default_payment_method: attempt.method ?? auth.method,
           currency: invoice.plan.currency.toLowerCase(),
           pending_invoice_items_behavior: "exclude",
           metadata
@@ -272,10 +283,30 @@ export function collector(file, id, locked, provider, clock = Date.now) {
     const remoteId = attempt.remote;
     const read = async () => {
       const remote = await stripe.invoices.retrieve(remoteId);
-      validateInvoice(remote, remoteId, auth, invoice, metadata);
+      validateInvoice(remote, remoteId, auth, invoice, metadata, attempt);
       return remote;
     };
     let remote = await read();
+    function review(intent) {
+      return reviewPaid({
+        stripe,
+        auth,
+        attempt,
+        invoice,
+        intent,
+        access,
+        clock,
+        refund: operation === "refund",
+        metadata,
+        key
+      });
+    }
+    if (attempt.status === "paid") {
+      check(remote.status === "paid");
+      validateTotal(remote, invoice);
+      const intent = await confirmPaid(stripe, remote, auth, attempt);
+      return review(intent);
+    }
     if (remote.status === "draft" && ["collect", "release"].includes(operation)) {
       check(remote.auto_advance === false);
       if (operation === "collect") check(allowed(loaded, invoice, clock()));
@@ -320,11 +351,25 @@ export function collector(file, id, locked, provider, clock = Date.now) {
       // a scheduled second debit. Explicit retry reuses the unconfirmed key.
       check(attempt.status === "failed" ? await declined(stripe, remote, auth) : remote.attempted === false);
       const number = attempt.status === "submitted" ? attempt.number : attempt.number + 1;
-      commit({ ...attempt, status: "submitted", number }, true);
+      // A lost submission must replay the exact method and key. Only a fresh
+      // attempt after a confirmed decline can switch to a replacement card.
+      const method = attempt.status === "submitted" ? (attempt.method ?? auth.method) : auth.method;
+      check(method === auth.method);
+      if (operation === "retry" && recheck) await recheck();
+      commit(
+        {
+          ...attempt,
+          original: attempt.original ?? attempt.method ?? auth.method,
+          method,
+          status: "submitted",
+          number
+        },
+        true
+      );
       try {
         await stripe.invoices.pay(
           remoteId,
-          { off_session: true, payment_method: auth.method },
+          { off_session: true, payment_method: method },
           options("pay:" + number)
         );
       } catch {
@@ -335,17 +380,44 @@ export function collector(file, id, locked, provider, clock = Date.now) {
     let status = attempt.status;
     if (remote.status === "paid") {
       validateTotal(remote, invoice);
-      await confirmPaid(stripe, remote, auth);
-      status = "paid";
+      const intent = await confirmPaid(stripe, remote, auth, attempt);
+      commit({ ...attempt, status: "paid", intent: intent.id });
+      // A refund or dispute callback can precede the first local confirmation.
+      // Discover either during this same reconciliation of a lost reply.
+      return operation === "sync" ? review(intent) : "paid";
     } else if (remote.status === "void") status = "released";
-    else if (remote.status === "open" && attempt.status === "submitted" && remote.attempted) {
-      if (await declined(stripe, remote, auth)) status = "failed";
+    else if (
+      remote.status === "open" &&
+      ["submitted", "action_required", "failed"].includes(attempt.status) &&
+      remote.attempted
+    ) {
+      const intent = await linkedIntent(stripe, remote, auth, "open");
+      if (intent?.status === "requires_action") {
+        status = "action_required";
+        if (operation === "authenticate") {
+          validateTotal(remote, invoice);
+          check(
+            remote.amount_remaining === remote.total &&
+              remote.amount_paid === 0 &&
+              intent.amount === remote.total &&
+              intent.payment_method === auth.method &&
+              intent.payment_method === (attempt.method ?? auth.method)
+          );
+          const link = new URL(remote.hosted_invoice_url);
+          check(link.origin === "https://invoice.stripe.com" && !link.username && !link.password);
+          access((next) =>
+            check(allowed(next, invoice, clock()) && same(next.book.collection.attempts[invoiceId], attempt))
+          );
+          return link.href;
+        }
+      } else if (intent?.status === "requires_payment_method") status = "failed";
+      else if (attempt.status === "action_required") status = "submitted";
     } else check(["draft", "open"].includes(remote.status));
     if (status !== attempt.status) commit({ ...attempt, status });
     return status;
   }
 
-  async function sync(operation = "sync", invoiceId) {
+  async function sync(operation = "sync", invoiceId, recheck) {
     const loaded = access((value) => value);
     const auth = loaded.book.collection;
     check(auth?.accountId === accountId);
@@ -355,7 +427,10 @@ export function collector(file, id, locked, provider, clock = Date.now) {
       : loaded.account.invoices
           .filter((row) => {
             const attempt = auth.attempts[row.id];
-            if (attempt) return !["paid", "released"].includes(attempt.status);
+            if (attempt)
+              return attempt.status === "paid"
+                ? operation === "sync" || needsReview(attempt)
+                : attempt.status !== "released";
             return operation === "collect" && allowed(loaded, row, clock());
           })
           .map((row) => row.id);
@@ -363,7 +438,7 @@ export function collector(file, id, locked, provider, clock = Date.now) {
     for (const ref of ids) {
       const row = loaded.account.invoices.find((item) => item.id === ref);
       const action = operation === "collect" && !allowed(loaded, row, clock()) ? "sync" : operation;
-      statuses.push(await processInvoice(ref, action));
+      statuses.push(await processInvoice(ref, action, recheck));
     }
     return statuses;
   }

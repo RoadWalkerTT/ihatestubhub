@@ -69,7 +69,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [ ] **P4.4 · Deployment check** · Before enabling a real company, confirm a timer run on the operator host, receipt in an approved test inbox, relay deduplication and restoration of a separate protected backup.
 - [x] **P4.5 · Local collection rehearsal** · Rehearse [optional automatic hosting payments](docs/HOSTING_COLLECTION.md) for a disposable company. Check duplicate and delayed callbacks, ambiguous responses, declines, explicit retry, cancellation and return to manual billing. Keep ticket payments separate.
 - [x] **P4.5 · External sandbox verification** · The [dedicated Stripe sandbox trial](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one USD 19 test payment, a signed callback, repeat billing without a duplicate, cancellation and customer cleanup.
-- [ ] **Next · P4.6 · Organizer consent and payment recovery** · Keep live collection disabled. Rehearse explicit opt-in and withdrawal, payment method updates, additional authentication, refunds and disputes for hosting in a sandbox. Preserve manual payment and ticket access.
+- [x] **P4.6 · Organizer consent and payment recovery** · [Rehearse in Chromium](docs/HOSTING_COLLECTION.md#rehearse-organizer-consent-locally) with simulated Stripe pages. Verify administrator approval and withdrawal, card changes, bank authentication, operator-reviewed refunds and dispute handling. Keep finance read-only and preserve manual payments and ticket access.
+- [ ] **Next · P4.6 · Hosted verification** · Complete the [organizer walkthrough](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) with a dedicated Stripe sandbox, including hosted card setup, a bank challenge, refund and dispute notifications. Confirm withdrawal prevents a new debit. Keep live collection disabled.
 
 ## Available in v0.6.0
 

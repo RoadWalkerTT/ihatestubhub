@@ -279,6 +279,127 @@ const translations = {
   ],
   GATE_SUPERVISOR: ["Gate supervisor", "驗票主管", "Supervision des entrées", "Einlassleitung", "入場責任者"],
   hosting: ["Hosting", "代管", "Hébergement", "Hosting", "ホスティング"],
+  hostingAuto: ["Automatic payments", "自動付款", "Paiements automatiques", "Automatische Zahlungen", "自動支払い"],
+  hostingSandbox: ["Stripe sandbox", "Stripe 測試環境", "Test Stripe", "Stripe-Testumgebung", "Stripe テスト環境"],
+  hostingOn: [
+    "Automatic payments on",
+    "已啟用自動付款",
+    "Paiements automatiques activés",
+    "Automatische Zahlung aktiv",
+    "自動支払い有効"
+  ],
+  hostingManual: ["Manual payments", "手動付款", "Paiements manuels", "Manuelle Zahlung", "手動支払い"],
+  hostingAutoHelp: [
+    "Use a test card only. Stripe handles card details. Turning off future payments leaves the plan and any payment in progress unchanged.",
+    "僅限測試卡。卡片資料由 Stripe 處理。停用後，方案與處理中的付款不受影響。",
+    "Utilisez une carte de test. Stripe gère ses données. La désactivation ne modifie ni le forfait ni les paiements en cours.",
+    "Nur Testkarten verwenden. Stripe verarbeitet die Kartendaten. Abschalten ändert weder den Tarif noch laufende Zahlungen.",
+    "テストカードのみ使用してください。カード情報は Stripe が管理します。停止しても契約や処理中の支払いには影響しません。"
+  ],
+  hostingConsent: [
+    "I authorize {amount} each month starting {period} UTC on the card I just saved. The first payment can run immediately. I can turn this off here.",
+    "我同意自 {period} UTC 起，每月以剛儲存的卡片支付 {amount}。首次付款可能立即進行，可在此停用。",
+    "J’autorise le débit mensuel de {amount} dès {period} UTC sur la carte enregistrée. Le premier débit peut être immédiat. Je peux désactiver cette option ici.",
+    "Ich erlaube ab {period} UTC monatlich {amount} von der gespeicherten Karte. Die erste Zahlung ist sofort möglich. Ich kann dies hier abschalten.",
+    "{period} UTC から毎月 {amount} を保存したカードで支払うことに同意します。初回は即時決済の場合があります。ここで停止できます。"
+  ],
+  hostingStale: [
+    "This setup cannot be approved. Cancel and start again.",
+    "無法核准此設定。請取消後重試。",
+    "Configuration invalide. Annulez et recommencez.",
+    "Einrichtung ungültig. Abbrechen und neu starten.",
+    "承認できません。キャンセルしてやり直してください。"
+  ],
+  hostingApprove: [
+    "Approve monthly payments",
+    "核准每月付款",
+    "Autoriser les paiements mensuels",
+    "Monatliche Zahlung bestätigen",
+    "月額支払いを承認"
+  ],
+  hostingAdd: [
+    "Set up with Stripe",
+    "使用 Stripe 設定",
+    "Configurer avec Stripe",
+    "Mit Stripe einrichten",
+    "Stripe で設定"
+  ],
+  hostingReplace: ["Update card", "更新卡片", "Changer de carte", "Karte ändern", "カードを変更"],
+  hostingWithdraw: [
+    "Turn off automatic payments",
+    "停用自動付款",
+    "Désactiver les paiements automatiques",
+    "Automatische Zahlungen stoppen",
+    "自動支払いを停止"
+  ],
+  hostingCheck: ["Check payment status", "查詢付款狀態", "Vérifier les paiements", "Zahlungsstatus prüfen", "支払い状況を確認"],
+  hostingActionFailed: [
+    "Couldn’t confirm this change. Refresh and check Stripe before retrying.",
+    "無法確認此變更。請重新整理並檢查 Stripe 後重試。",
+    "Modification non confirmée. Actualisez et vérifiez Stripe avant de réessayer.",
+    "Änderung unbestätigt. Aktualisieren und Stripe vor erneutem Versuch prüfen.",
+    "変更を確認できません。更新して Stripe を確認後、再試行してください。"
+  ],
+  hostingAction: [
+    "Card authentication required",
+    "需要卡片驗證",
+    "Authentification requise",
+    "Kartenbestätigung erforderlich",
+    "カード認証が必要です"
+  ],
+  hostingContact: [
+    "Contact your operator to check the original payment.",
+    "請聯絡營運商確認原付款。",
+    "Contactez votre hébergeur pour vérifier le paiement initial.",
+    "Lassen Sie die ursprüngliche Zahlung vom Betreiber prüfen.",
+    "元の決済について運営者にお問い合わせください。"
+  ],
+  hostingVerify: [
+    "Authenticate with Stripe",
+    "透過 Stripe 驗證",
+    "Authentifier avec Stripe",
+    "Bei Stripe bestätigen",
+    "Stripe で認証"
+  ],
+  hostingDeclined: ["Payment declined", "付款遭拒", "Paiement refusé", "Zahlung abgelehnt", "支払い拒否"],
+  hostingRetry: ["Retry payment", "重試付款", "Réessayer le paiement", "Erneut bezahlen", "支払いを再試行"],
+  hostingProcessing: [
+    "Awaiting payment confirmation",
+    "等待付款確認",
+    "En attente de confirmation",
+    "Bestätigung ausstehend",
+    "決済確認待ち"
+  ],
+  hostingAskRefund: ["Request refund", "申請退款", "Demander un remboursement", "Erstattung anfragen", "返金を申請"],
+  hostingSubmitRefund: [
+    "Send full refund request",
+    "送出全額退款申請",
+    "Demander un remboursement intégral",
+    "Volle Erstattung anfragen",
+    "全額返金を申請"
+  ],
+  hostingRequested: ["Refund requested", "已申請退款", "Remboursement demandé", "Erstattung angefragt", "返金申請済み"],
+  hostingRefundPending: ["Refund pending", "退款處理中", "Remboursement en cours", "Erstattung ausstehend", "返金処理中"],
+  hostingPartial: ["Partially refunded", "已部分退款", "Remboursement partiel", "Teilweise erstattet", "一部返金済み"],
+  hostingRefunded: ["Refunded", "已退款", "Remboursé", "Erstattet", "返金済み"],
+  hostingRefundFailed: [
+    "Refund failed · Contact support",
+    "退款失敗 · 請聯絡客服",
+    "Échec du remboursement · Contactez le support",
+    "Erstattung fehlgeschlagen · Support kontaktieren",
+    "返金失敗 · サポートにご連絡ください"
+  ],
+  hostingDispute: [
+    "Dispute open · Contact your operator",
+    "爭議待處理 · 請聯絡營運商",
+    "Litige ouvert · Contactez votre hébergeur",
+    "Streitfall offen · Betreiber kontaktieren",
+    "異議申し立て中 · 運営者にご連絡ください"
+  ],
+  hostingReview: ["Dispute under review", "爭議審核中", "Litige en cours d’examen", "Streitfall in Prüfung", "異議審査中"],
+  hostingWon: ["Dispute won", "爭議勝訴", "Litige gagné", "Streitfall gewonnen", "異議申し立て勝訴"],
+  hostingLost: ["Dispute lost", "爭議敗訴", "Litige perdu", "Streitfall verloren", "異議申し立て敗訴"],
+  hostingClosed: ["Dispute closed", "爭議已結束", "Litige clos", "Streitfall geschlossen", "異議申し立て終了"],
   hostingPlan: ["Monthly plan", "月費方案", "Forfait mensuel", "Monatstarif", "月額プラン"],
   hostingUsage: ["Events created", "已建立活動", "Événements créés", "Erstellte Veranstaltungen", "作成したイベント"],
   hostingNext: ["Next month", "下個月", "Mois prochain", "Nächster Monat", "翌月"],

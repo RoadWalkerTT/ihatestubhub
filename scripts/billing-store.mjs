@@ -1,6 +1,6 @@
 // The API only sees account.json. Delivery acknowledgements, receipt fingerprints
 // and recovery snapshots stay in the operator's private state, outside that mount.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -18,13 +18,47 @@ const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 // Keep earlier manual snapshots byte-compatible. A provider binding is optional
 // and private. No Stripe identifiers are published to the tenant API.
+const month = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/);
+const customer = z.string().regex(/^cus_[A-Za-z0-9]+$/);
+const method = z.string().regex(/^pm_[A-Za-z0-9]+$/);
+const accountId = z.string().regex(/^acct_[A-Za-z0-9]+$/);
+const instant = z.number().int().positive();
+const studio = z.strictObject({
+  accountId,
+  revision: z.uuid(),
+  customer: customer.optional(),
+  pending: z
+    .strictObject({
+      session: z.string().regex(/^cs_test_[A-Za-z0-9_]+$/),
+      actor: digest,
+      plan: hostingPlan,
+      period: month,
+      expires: instant
+    })
+    .optional(),
+  last4: z
+    .string()
+    .regex(/^\d{4}$/)
+    .optional(),
+  history: z.array(
+    z.strictObject({
+      action: z.enum(["grant", "replace", "withdraw", "terms", "operator", "dispute"]),
+      actor: digest.optional(),
+      method: method.optional(),
+      period: month.optional(),
+      plan: hostingPlan,
+      at: instant,
+      revision: z.uuid()
+    })
+  )
+});
 const collection = z.strictObject({
-  accountId: z.string().regex(/^acct_[A-Za-z0-9]+$/),
-  customer: z.string().regex(/^cus_[A-Za-z0-9]+$/),
-  method: z.string().regex(/^pm_[A-Za-z0-9]+$/),
+  accountId,
+  customer,
+  method,
   enabled: z.boolean(),
   plan: hostingPlan,
-  since: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
+  since: month,
   attempts: z.record(
     z.uuid(),
     z.strictObject({
@@ -32,8 +66,18 @@ const collection = z.strictObject({
         .string()
         .regex(/^in_[A-Za-z0-9]+$/)
         .nullable(),
-      status: z.enum(["draft", "submitted", "failed", "paid", "released"]),
-      number: z.number().int().nonnegative()
+      status: z.enum(["draft", "submitted", "action_required", "failed", "paid", "released"]),
+      number: z.number().int().nonnegative(),
+      method: method.optional(),
+      original: method.optional(),
+      intent: z
+        .string()
+        .regex(/^pi_[A-Za-z0-9_]+$/)
+        .optional(),
+      refund: z.enum(["requested", "submitting", "pending", "partial", "refunded", "failed"]).optional(),
+      refundedMinor: z.number().int().positive().optional(),
+      requestedBy: digest.optional(),
+      dispute: z.enum(["needs_response", "under_review", "won", "lost", "closed"]).optional()
     })
   )
 });
@@ -43,9 +87,28 @@ const snapshot = z
     account: hostingAccount,
     accepted: z.record(z.uuid(), z.number().int().positive()),
     receipts: z.record(z.uuid(), digest),
-    collection: collection.optional()
+    collection: collection.optional(),
+    studio: studio.optional()
   })
-  .refine(({ account, accepted, receipts, collection }) => {
+  .refine(({ account, accepted, receipts, collection, studio }) => {
+    if (
+      studio &&
+      collection &&
+      (studio.accountId !== collection.accountId || studio.customer !== collection.customer)
+    )
+      return false;
+    if (studio && collection?.enabled) {
+      const consent = studio.history.at(-1);
+      if (
+        !consent?.actor ||
+        !["grant", "replace"].includes(consent.action) ||
+        consent.method !== collection.method ||
+        consent.period !== collection.since ||
+        !studio.last4 ||
+        fingerprint(consent.plan) !== fingerprint(collection.plan)
+      )
+        return false;
+    }
     const attempts = Object.entries(collection?.attempts ?? {});
     const ids = attempts.map(([, row]) => row.remote).filter(Boolean);
     const invoices = new Map(account.invoices.map((row) => [row.id, row]));
@@ -54,6 +117,12 @@ const snapshot = z
       attempts.every(([id, row]) => {
         const invoice = invoices.get(id);
         if (!invoice || (!["draft", "released"].includes(row.status) && !row.remote)) return false;
+        if (
+          (row.intent || row.refund || row.dispute || row.refundedMinor || row.requestedBy) &&
+          row.status !== "paid"
+        )
+          return false;
+        if (row.refundedMinor && row.refundedMinor > invoice.plan.amountMinor) return false;
         if (row.status === "released") return true;
         if (row.status === "paid") return invoice.resolution?.kind === "paid";
         return !invoice.resolution;
@@ -63,6 +132,29 @@ const snapshot = z
       new Set(Object.values(receipts)).size === Object.keys(receipts).length
     );
   });
+
+export function stopCollection(book, action, at, actor) {
+  const { collection, studio } = book;
+  if (studio) {
+    if (collection?.enabled || studio.pending)
+      studio.history.push({
+        action,
+        at,
+        ...(actor && { actor }),
+        plan: collection?.plan ?? studio.pending.plan,
+        revision: studio.revision
+      });
+    delete studio.pending;
+    studio.revision = randomUUID();
+  }
+  if (collection) collection.enabled = false;
+}
+
+export function paymentSummary(attempt) {
+  if (!attempt) return { collection: "manual" };
+  const { status: collection, refund, refundedMinor, dispute } = attempt;
+  return { collection, refund, refundedMinor, dispute };
+}
 
 const exists = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const headPath = (dir) => join(dir, "billing-head.private.json");
