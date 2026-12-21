@@ -78,6 +78,8 @@ In **Organizer studio → Gate team**, choose **Refresh**. For each outstanding 
 
 ## Retire scanners before moving servers
 
+For a two-server migration drill, use the [timed physical scanner procedure](FIELD_REHEARSAL.md#run-the-nine-checks) with synthetic tickets.
+
 An empty report can be stale. Collect every device and browser profile, including backups, and stop scanning before switching servers. No server can remotely erase a disconnected device or discover a queue that never reported.
 
 1. Keep the original site online. Close extra tabs. On each assigned scanner, open the original gate in `/staff` and [close the shift](#close-a-shift). Wait for the final empty report. Review every outstanding conflict, including any on an earlier revoked assignment.

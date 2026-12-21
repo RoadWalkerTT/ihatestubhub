@@ -59,6 +59,8 @@ The destination compares row counts and summaries, clears sessions, challenges a
 
 ## Verify on separate servers
 
-Run `npm run test:setup` after a build for a local rehearsal using two Docker projects, separate private directories and independent CLI processes. It exercises corrupted copies, replay, scanner checks, rollback refusals, signed admission preservation and a committed reverse move. `npm run test:e2e -- e2e/organizer.spec.ts -g retirement` exercises scanner retirement in two browser profiles.
+Use the [field procedure and timer](FIELD_REHEARSAL.md) to record the full interruption and the rollback interval separately. Start with `npm run trial:migration -- local`. Run `npm run trial:migration -- field` only with a timekeeper observing the independent machines and physical devices.
+
+`npm run test:setup` runs the same local rehearsal as `npm run trial:migration -- local` after a build, using two Docker projects, separate private directories and independent CLI processes. It exercises corrupted copies, replay, scanner checks, rollback refusals, signed admission preservation and a committed reverse move. `npm run test:e2e -- e2e/organizer.spec.ts -g retirement` exercises scanner retirement in two browser profiles.
 
 Before moving a live team, repeat on two independent test machines with synthetic data. Verify the transfer channels, host keys, DNS, certificates and mailbox delivery. Time the pause through a verified rollback. Check that only one site receives traffic and that both the original ticket and signed admission survive. Repeat in the other direction, complete step 6 and check entry on physical scanners. Record durations, counts and pass or fail outcomes only. Keep identities, codes and ticket data out of the rehearsal report.

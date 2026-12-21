@@ -23,6 +23,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { dockerFor, localDocker, readPrivate, sql } from "./company-stack.mjs";
 import { administer, companyReady } from "./company-admin.mjs";
+import { checkScanners, remainingPass } from "./rehearsal-scanners.mjs";
+import { recorder } from "./migration-trial.mjs";
 import { startManagedWeb } from "./managed-web.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -31,6 +33,7 @@ const dir = join(tmp, "data");
 const file = join(dir, "instance.private.json");
 const host = "tickets.example.invalid";
 const email = randomUUID() + "@example.invalid";
+const staffInbox = randomUUID() + "@example.invalid";
 const token = randomUUID() + "$relay";
 const docker = localDocker();
 const env = { ...docker, SELF_HOST_DIR: dir };
@@ -45,6 +48,7 @@ function run(args, inputs = {}, expected = 0) {
   const result = child.stdout + child.stderr;
   for (const value of [
     email,
+    staffInbox,
     token,
     "https://relay:8443",
     ...Object.values(existsSync(file) ? readPrivate(file).credentials : {})
@@ -98,12 +102,12 @@ const receiver = `
 const https=require("node:https");
 let input="";
 process.stdin.on("data",part=>input+=part).on("end",()=>{
-  const {cert,key,email,token}=JSON.parse(input);
+  const {cert,key,email,staffInbox,token}=JSON.parse(input);
   const server=https.createServer({cert,key},async (req,res)=>{
     let raw="";
     for await (const part of req) raw+=part;
     const body=JSON.parse(raw);
-    if(req.url!=="/send"||req.headers.authorization!=="Bearer "+token||body.email!==email){
+    if(req.url!=="/send"||req.headers.authorization!=="Bearer "+token||![email,staffInbox].includes(body.email)){
       res.writeHead(403).end();return;
     }
     process.stdout.write(body.code+"\\n");
@@ -256,12 +260,18 @@ try {
   );
   const lines = createInterface({ input: relay.stdout })[Symbol.asyncIterator]();
   relay.stdin.end(
-    JSON.stringify({ key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8"), email, token })
+    JSON.stringify({
+      key: readFileSync(key, "utf8"),
+      cert: readFileSync(cert, "utf8"),
+      email,
+      staffInbox,
+      token
+    })
   );
   assert.ok((await lines.next()).value === "ready", "Local test relay did not start.");
   const path = "/api-proxy/api/auth/";
-  async function signIn() {
-    const challenge = await site(port, path + "otp/request", { email });
+  async function signIn(address = email) {
+    const challenge = await site(port, path + "otp/request", { email: address });
     assert.equal(challenge.status, 201);
     const data = JSON.parse(challenge.body);
     assert.deepEqual(Object.keys(data).sort(), ["challengeId", "expiresAt"]);
@@ -269,7 +279,9 @@ try {
     assert.ok(/^\d{6}$/.test(code));
     const login = await site(port, path + "otp/verify", { challengeId: data.challengeId, code });
     assert.equal(login.status, 200);
-    assert.ok(JSON.parse(login.body).identity.role === "ORGANIZER_ADMIN");
+    assert.ok(
+      JSON.parse(login.body).identity.role === (address === email ? "ORGANIZER_ADMIN" : "GATE_STAFF")
+    );
     const header = login.headers["set-cookie"][0];
     assert.ok(header.includes("Secure") && header.includes("HttpOnly") && header.includes("SameSite=Lax"));
     return header.split(";")[0];
@@ -348,8 +360,9 @@ try {
   `
   });
   const query = (db, statement) => sql(compose, db, statement);
-  const records = (db) =>
-    query(
+  const records = (db, stack = compose) =>
+    sql(
+      stack,
       db,
       `SELECT t.id,t.order_id,t.owner_identity_id,t.status,g.id,g.gate_id,g.receipt_signature_hex
     FROM tickets t LEFT JOIN gate_checkins g ON g.ticket_id=t.id ORDER BY t.id;`
@@ -457,6 +470,7 @@ try {
     const result = child.stdout + child.stderr;
     for (const value of [
       email,
+      staffInbox,
       token,
       "https://relay:8443",
       ...Object.values(state.credentials),
@@ -700,10 +714,63 @@ try {
   assert.match(run(["move-reopen", id]), /reopened source/);
   assert.ok(records(back) === issued);
   assert.equal(await title(), "After snapshot");
-  await signIn();
+  const restoredAdmin = await signIn();
   console.log(
     "Protected transfer, scanner checks, replay refusal and verified rollback preserved signed admission."
   );
+
+  // Use a new transfer for timing. Exclude installation, fault injection and
+  // scanner preparation from the service interruption.
+  const trial = recorder("local-docker");
+  const api = (route, body, cookie) => site(port, "/api-proxy/api" + route, body, cookie);
+  async function sourceOnly() {
+    assert.equal(await title(), "After snapshot");
+    assert.equal((await site(webPort, "/api-proxy/api/site")).status, 421);
+    assert.doesNotMatch(remote(["ps", "--status", "running", "--services"]), /api/);
+  }
+  await sourceOnly();
+  trial.confirm("preflight");
+  const scanner = {
+    api,
+    eventId: event.id,
+    staffInbox,
+    signIn,
+    originalTicket: query(back, "SELECT ticket_id FROM gate_checkins;")
+  };
+  const oldStaff = await checkScanners({ ...scanner, organizer: restoredAdmin });
+  trial.confirm("scannersRetired");
+  console.log("Two simulated scanner reports retired. Starting a clean timed rollback.");
+  trial.confirm("pauseStarted");
+  run(["stop"]);
+  const timed = moveId(moving("prepare"));
+  transfer(hostedDir, dir, timed + ".request.private.json");
+  run(["move-pack", timed]);
+  transfer(dir, hostedDir, timed + ".move");
+  moving("stage", timed);
+  moving("activate", timed);
+  assert.match(company(["status", "harbor"]), /Website published yes .*Events 1/);
+  assert.ok(records(readPrivate(hostedFile).current, remote) === issued);
+  assert.doesNotMatch(compose(["ps", "--status", "running", "--services"]), /api|web/);
+  await assert.rejects(site(port, "/api-proxy/api/site"), { code: "ECONNREFUSED" });
+  assert.equal((await site(webPort, "/api-proxy/api/site")).status, 421);
+  trial.confirm("privateVerified");
+
+  trial.confirm("rollbackStarted");
+  company(["stop", "harbor"]);
+  assert.match(moving("rollback", timed), /Rollback verified/);
+  assert.equal(readPrivate(hostedFile).current, first);
+  trial.confirm("destinationReleased");
+  transfer(hostedDir, dir, timed + ".release.private.json");
+  assert.match(run(["move-reopen", timed]), /reopened source/);
+  await sourceOnly();
+  assert.equal(readPrivate(file).current, back);
+  assert.ok(records(back) === issued);
+  for (const stale of [oldStaff, restoredAdmin])
+    assert.equal(JSON.parse((await api("/auth/session", undefined, stale)).body).identity, null);
+  const freshAdmin = await signIn();
+  assert.equal((await api("/organizer/staff", undefined, freshAdmin)).status, 200);
+  trial.confirm("sourceVerified");
+  console.log("Source routing, tickets, signed admission and fresh access verified after rollback.");
 
   // Now commit a transfer in the other direction.
   run(["stop"]);
@@ -720,7 +787,16 @@ try {
   assert.ok(records(readPrivate(file).current) === issued);
   assert.equal(await title(), "After snapshot");
   assert.match(company(["start", "harbor"], 1), /Migration in progress/);
+  await sourceOnly();
+  trial.confirm("reverseVerified");
+  await checkScanners({ ...scanner, organizer: await signIn(), pass: remainingPass(compose) });
+  const finalRecords = records(readPrivate(file).current).split("\n");
+  assert.equal(finalRecords.length, 2);
+  assert.ok(finalRecords.every((row) => row.includes("|CHECKED_IN|")));
+  assert.ok(finalRecords.includes(issued.split("\n").find((row) => row.includes("|CHECKED_IN|"))));
+  trial.confirm("entryVerified");
   console.log("Reverse transfer committed on the guided server. The previous managed server remains closed.");
+  console.log("Migration trial " + JSON.stringify(trial.report()));
 } finally {
   if (web && web.exitCode === null) web.kill("SIGTERM");
   if (relay) spawnSync("docker", ["rm", "-f", name], { env: docker, stdio: "ignore" });

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
+- Added a [timed migration rehearsal](docs/FIELD_REHEARSAL.md) with separate local and operator-led results. It measures total interruption and rollback time, then checks gate re-entry on a committed reverse transfer.
 - Added [protected migration between separate servers](docs/MIGRATION.md) for guided free-event sites in either direction. Operators can stage an encrypted copy, verify activation and return to the original server if the records still agree.
 - Added [scanner retirement](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers), an audit entry and supervisor status. Both migration workflows require closed assignments and reconciled, retired devices.
 - Added [operator-assisted hosting](docs/MANAGED_HOSTING.md) with a shared loopback web process, private per-company mail setup, route and stack diagnostics, and resource estimates from operator-supplied rates.
