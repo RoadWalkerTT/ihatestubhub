@@ -57,6 +57,13 @@ try {
   }
 
   await waitForReadiness(200);
+  assert.equal((await get("/api-proxy/api/pilot")).status, 404);
+  const launch = compose("exec", "-T", "api", "node", "--input-type=module", "-e", `
+    process.env.OTP_DELIVERY_URL = "https://mail.example.invalid/send";
+    process.env.OTP_DELIVERY_TOKEN = crypto.randomUUID();
+    await import("./scripts/check-readiness.mjs");
+  `);
+  assert.match(launch, /Free-event configuration passed/);
   for (const service of ["api", "web"]) {
     compose("exec", "-T", service, "node", "-e", `
       const assert = require("node:assert/strict");
@@ -165,6 +172,10 @@ try {
     const north = createCoordinator(process.env.REDIS_URL,"north");
     const south = createCoordinator(process.env.REDIS_URL,"south");
     try {
+      const fingerprint = crypto.randomUUID();
+      await north.pilotCache.remember(fingerprint);
+      assert.deepEqual(await north.pilotCache.received([fingerprint]), [true]);
+      assert.deepEqual(await south.pilotCache.received([fingerprint]), [false]);
       await north.lock.withLock("checkout", 5000, async () => {
         await south.lock.withLock("checkout", 1000, async () => true);
       });

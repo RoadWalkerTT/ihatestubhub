@@ -2,9 +2,11 @@ export type DeliverCode = (address: string, code: string, expiresAt: Date) => Pr
 
 // Operators configure their own transactional email relay. Credentials stay in
 // the API process. Never put a recipient, OTP or provider error in a URL or log.
-export function deliveryFromEnvironment(): DeliverCode | undefined {
-  const endpoint = process.env.OTP_DELIVERY_URL?.trim();
-  const token = process.env.OTP_DELIVERY_TOKEN?.trim();
+export function deliveryFromEnvironment(
+  env: Record<string, string | undefined> = process.env
+): DeliverCode | undefined {
+  const endpoint = env.OTP_DELIVERY_URL?.trim();
+  const token = env.OTP_DELIVERY_TOKEN?.trim();
   if (!endpoint && !token) return;
   if (!endpoint || !token) throw new Error("Configure both OTP delivery settings.");
   const url = new URL(endpoint);

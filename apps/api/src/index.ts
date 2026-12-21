@@ -1,3 +1,5 @@
+import { readinessProblems } from "./readiness.js";
+import { ProviderPilot } from "./services/provider-pilot.js";
 import { verificationFromEnvironment } from "./adapters/hosted-identity.js";
 import { deliveryFromEnvironment } from "./adapters/code-delivery.js";
 import { provisionOperator } from "./services/staff.service.js";
@@ -40,6 +42,16 @@ function createPaymentAdapter(sandbox: boolean): PaymentAdapter {
 }
 
 async function main() {
+  if (!["true", "false", undefined].includes(process.env.PROVIDER_PILOT))
+    throw new Error("Set PROVIDER_PILOT to true or false.");
+  const pilot = process.env.PROVIDER_PILOT === "true";
+  if (pilot) {
+    const problems = readinessProblems(process.env, "pilot");
+    if (problems.length) {
+      for (const problem of problems) console.error(problem);
+      throw new Error("Invalid pilot settings.");
+    }
+  }
   const siteDefaults = parseSiteConfig(process.env.SITE_CONFIG_JSON);
   const company = companyId(process.env.COMPANY_ID);
   const port = Number(process.env.PORT ?? 4000);
@@ -72,6 +84,15 @@ async function main() {
 
   const { app, services } = createApp({
     db: dbHandle.db,
+    pilot: pilot
+      ? new ProviderPilot(
+          process.env.WEB_ORIGIN!,
+          coordinator.pilotCache!,
+          paymentAdapter instanceof StripePaymentAdapter
+            ? paymentAdapter.pilotDisputeRun.bind(paymentAdapter)
+            : undefined
+        )
+      : undefined,
     defaultCurrency: siteDefaults.site.currency,
     siteDefaults,
     verification: demoSandboxMode ? undefined : verificationFromEnvironment(),

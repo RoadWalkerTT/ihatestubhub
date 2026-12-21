@@ -31,6 +31,12 @@ variable "site_config_json" {
   }
 }
 
+variable "provider_pilot" {
+  type        = bool
+  default     = false
+  description = "Enable sandbox rehearsal on a dedicated test deployment only."
+}
+
 variable "identity_methods" {
   type        = set(string)
   default     = []
@@ -67,6 +73,10 @@ output "web_env" {
 }
 
 output "api_env" {
+  precondition {
+    condition     = !var.provider_pilot || var.staff_login || var.payment_provider == "stripe"
+    error_message = "A provider pilot needs staff_login for email or the stripe payment provider."
+  }
   value = {
     SITE_CONFIG_JSON  = var.site_config_json
     CLOUD_DEPLOYMENT  = "true"
@@ -74,6 +84,7 @@ output "api_env" {
     DEMO_SANDBOX_MODE = "false"
     SEED_DEMO_DATA    = "false"
     PAYMENT_PROVIDER  = var.payment_provider
+    PROVIDER_PILOT    = tostring(var.provider_pilot)
   }
 }
 
@@ -83,7 +94,8 @@ output "secret_names" {
     for key in concat([
       "DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER",
       "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"
-      ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY", "WEB_ORIGIN"] : [],
+      ], var.payment_provider == "stripe" ? ["STRIPE_SECRET_KEY"] : [],
+      var.payment_provider == "stripe" || var.provider_pilot ? ["WEB_ORIGIN"] : [],
       var.staff_login ? ["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"] : [],
       contains(var.identity_methods, "sms") ? ["IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN"] : [],
       contains(var.identity_methods, "kyc") ? ["IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN"] : []

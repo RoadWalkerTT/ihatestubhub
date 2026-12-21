@@ -33,6 +33,19 @@ export const OPENAPI_SPEC = {
         responses: { "200": { description: "Ready" }, "503": { description: "Dependency unavailable" } }
       }
     },
+    "/api/pilot": {
+      get: { summary: "Show the isolated pilot origin and enabled providers. Disabled by default." }
+    },
+    "/api/pilot/receipts": {
+      post: {
+        summary: "Check signed test callbacks for a pilot run using its runId, sessionId, refundId and intentId",
+        responses: {
+          "200": { description: "Expiry, refund and dispute receipt flags" },
+          "400": { description: "Invalid run or provider references" },
+          "404": { description: "Pilot disabled" }
+        }
+      }
+    },
     "/openapi.json": {
       get: { summary: "OpenAPI 3.1 machine-readable specification" }
     },

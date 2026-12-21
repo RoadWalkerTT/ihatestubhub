@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { Redis } from "ioredis";
 import type { Context, Next } from "hono";
+import type { PilotCache } from "../services/provider-pilot.js";
 import type { RateLimitRule } from "../middleware/rate-limit.js";
 import { InMemoryRateLimiter } from "../middleware/rate-limit.js";
 
@@ -83,6 +84,17 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
     this.redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
   }
 
+  // Ephemeral evidence shared by all replicas of this company. Keep only
+  // opaque fingerprints, with a fixed lifetime even if an event is replayed.
+  async remember(key: string) {
+    await this.redis.set(this.prefix + ":pilot:" + key, "1", "EX", 900, "NX");
+  }
+
+  async received(keys: string[]) {
+    const values = await this.redis.mget(...keys.map(key => this.prefix + ":pilot:" + key));
+    return values.map(value => value === "1");
+  }
+
   async ping(): Promise<void> {
     if (this.redis.status !== "ready" || (await this.redis.ping()) !== "PONG") {
       throw new Error("Redis unavailable");
@@ -145,6 +157,7 @@ export class RedisClusterCoordinator implements DistributedLock, RateLimitMiddle
 
 export function createCoordinator(redisUrl?: string, company?: string): {
   driver: "redis" | "memory";
+  pilotCache?: PilotCache;
   ping: () => Promise<void>;
   lock: DistributedLock;
   rateLimiter: RateLimitMiddlewareProvider;
@@ -154,6 +167,7 @@ export function createCoordinator(redisUrl?: string, company?: string): {
     const coord = new RedisClusterCoordinator(redisUrl, company);
     return {
       driver: "redis",
+      pilotCache: coord,
       ping: () => coord.ping(),
       lock: coord,
       rateLimiter: coord,

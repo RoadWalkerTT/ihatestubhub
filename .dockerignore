@@ -1,6 +1,7 @@
 # Deny by default, including .git, local credentials, caches and Terraform outputs.
 **
 !package.json
+!scripts/check-readiness.mjs
 !package-lock.json
 !tsconfig.base.json
 !packages/core/package.json

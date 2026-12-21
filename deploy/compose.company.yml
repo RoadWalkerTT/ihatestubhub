@@ -38,6 +38,7 @@ services:
       DEMO_SANDBOX_MODE: "false"
       SEED_DEMO_DATA: "false"
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      PROVIDER_PILOT: ${PROVIDER_PILOT:-false}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-}
       REDIS_URL: redis://redis:6379

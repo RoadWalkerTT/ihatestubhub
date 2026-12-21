@@ -16,6 +16,7 @@
     "build": "npm run build --workspace=@ihatestubhub/core && npm run build --workspace=@ihatestubhub/bridge-pretix && npm run build --workspace=@ihatestubhub/api && npm run build --workspace=@ihatestubhub/web",
     "test:cloud": "sh scripts/test-cloud.sh",
     "test:payments": "npm run build --workspace=@ihatestubhub/core && npm run test --workspace=@ihatestubhub/api -- checkout.integration.test.ts stripe-exchange.integration.test.ts phase2-hardening.integration.test.ts companies.integration.test.ts",
+    "check:readiness": "node scripts/check-readiness.mjs",
     "test:providers": "node scripts/test-providers.mjs",
     "test:signin": "node scripts/test-signin.mjs",
     "test:company": "node scripts/test-company-stack.mjs",

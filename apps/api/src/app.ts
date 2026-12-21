@@ -25,6 +25,7 @@ import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import { CheckoutService } from "./services/checkout.service.js";
+import { receiptQuery, type ProviderPilot } from "./services/provider-pilot.js";
 import { WebhookService } from "./services/webhook.service.js";
 import { readWallet } from "./services/wallet.js";
 import { resetDemoSandbox } from "./seed.js";
@@ -45,6 +46,7 @@ export interface AppDependencies {
   demoSandboxMode?: boolean;
   deliverCode?: DeliverCode;
   verification?: VerificationConfig;
+  pilot?: ProviderPilot;
 }
 
 class HttpError extends Error {
@@ -92,7 +94,9 @@ export function createApp(deps: AppDependencies) {
           await checkout.webhook(sessionId, reference, failed);
         }
       }),
-    checkout && exchange.reconcileRefund.bind(exchange)
+    checkout && exchange.reconcileRefund.bind(exchange),
+    deps.pilot ? false : deps.paymentAdapter.stripeLiveMode,
+    deps.pilot
   );
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
@@ -220,6 +224,25 @@ export function createApp(deps: AppDependencies) {
       clearTimeout(timeout);
     }
   });
+
+  const pilot = deps.pilot;
+  if (pilot) {
+    if (!privateVenue || deps.paymentAdapter.stripeLiveMode === true)
+      throw new Error("Invalid provider pilot configuration.");
+    app.get("/api/pilot", (c) =>
+      c.json({
+        origin: pilot.origin,
+        email: !!deps.deliverCode,
+        stripe: deps.paymentAdapter.stripeLiveMode === false
+      })
+    );
+    app.post(
+      "/api/pilot/receipts",
+      bodyLimit({ maxSize: 2048 }),
+      rateLimiter.middleware({ keyPrefix: "pilot", windowMs: 60_000, maxRequests: 60 }),
+      async (c) => c.json(await pilot.receipts(receiptQuery.parse(await c.req.json().catch(() => null))))
+    );
+  }
 
   app.get("/openapi.json", (c) => c.json(OPENAPI_SPEC));
 

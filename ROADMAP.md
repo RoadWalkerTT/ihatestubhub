@@ -27,10 +27,11 @@ The completed checks below use local simulations. See the [customer and payment 
 - [x] Run the Stripe adapter with simulated HTTP responses and exercise the HTTPS mail relay through failure and recovery. Add [separate opt-in Stripe and inbox checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
 - [x] Exercise all three stored verification levels for lottery and waitlist access. Recheck eligibility for winning claims, transfers, Auto-Buy retries and paid ticket issuance. Recover paid orders after verification is restored.
 - [x] **P0.3** · Add [pluggable identity verification](docs/IDENTITY.md) with optional SMS and government ID relays. Exercise provider callbacks, expiry, revocation, duplicate identities and account erasure locally. Keep email-only onboarding available.
-- [ ] **Next · P0.4** · Run the opt-in checks on an isolated organizer pilot. Verify delivery to a dedicated inbox and rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) with actual signed sandbox callbacks, refunds and disputes.
+- [x] **P0.4 · Local rehearsal** · Add [offline launch checks and an opt-in pilot](docs/DEPLOYMENT.md#provider-sandbox-checks). Test signed expiry, refund and dispute callbacks, wrong payment modes, duplicate deliveries and company isolation with simulated providers.
+- [ ] **P0.4 · External verification** · On an isolated organizer pilot, confirm receipt in a dedicated inbox and all three signed Stripe sandbox callbacks. Rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) with test orders and provider redelivery. Record results without credentials or customer data.
 - [ ] Before using a stricter event policy, validate SMS or government ID verification and revocation with the organizer’s identity provider. The local HTTPS relay simulates the vendor’s decisions.
 - [ ] Verify Adyen and TapPay customer payment flows before enabling them for sales.
-- [ ] **P0.5** · Test a full purchase through admission on the intended HTTPS deployment before accepting live orders.
+- [ ] **P0.5** · Test a full purchase through admission on the intended HTTPS deployment. Confirm one paid order, one ticket and one successful scan across retries. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
 
 ## Available in v0.6.0
 

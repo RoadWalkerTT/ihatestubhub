@@ -95,7 +95,9 @@ Create one secret per row in the target's [Google Secret Manager](https://docs.c
 | `<name>-stripe-webhook-secret` | `STRIPE_WEBHOOK_SECRET` | Webhook signing secret, or an independent random value for mock payments |
 | `<name>-external-issuer-webhook-secret` | `EXTERNAL_ISSUER_WEBHOOK_SECRET` | Independent issuer signing secret |
 | `<name>-stripe-secret-key` | `STRIPE_SECRET_KEY` | Required only when `payment_provider` is `stripe` |
-| `<name>-web-origin` | `WEB_ORIGIN` | Exact public HTTPS site origin for Stripe returns, with no path or trailing slash. Required with `stripe`. |
+| `<name>-web-origin` | `WEB_ORIGIN` | Exact public HTTPS site origin without a path or trailing slash. Required for Stripe or a provider pilot. |
+
+For a [provider rehearsal](DEPLOYMENT.md#provider-sandbox-checks) on Google Cloud, AWS or Azure, set `provider_pilot = true` only on an isolated deployment. Enable `staff_login` for email, set `payment_provider = "stripe"` for Stripe test mode, or enable both. The API checks its pilot settings at startup. Keep the default `provider_pilot = false` for production.
 
 The default mock configuration rejects paid orders in production. These private endpoints alone cannot receive public Stripe callbacks. Plan a controlled HTTPS route for [payment notifications](DEPLOYMENT.md#customer-sign-in-and-primary-checkout) and outbound access from the API to Stripe.
 

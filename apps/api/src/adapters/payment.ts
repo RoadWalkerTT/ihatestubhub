@@ -23,6 +23,7 @@ export interface FallbackPayoutResult {
 
 export interface PaymentAdapter {
   readonly hostedCheckout?: HostedCheckout;
+  readonly stripeLiveMode?: boolean;
   readonly providerName: string;
   createPrimaryCharge(input: {
     amountCents: number;
@@ -174,10 +175,27 @@ export class StripePaymentAdapter implements PaymentAdapter {
   readonly providerName = "stripe";
   private readonly stripe: Stripe;
   readonly hostedCheckout: HostedCheckout;
+  readonly stripeLiveMode?: boolean;
 
   constructor(client: string | Stripe, origin = process.env.WEB_ORIGIN) {
+    if (typeof client === "string" && /^[sr]k_(test|live)_/.test(client)) {
+      this.stripeLiveMode = client.startsWith("sk_live_") || client.startsWith("rk_live_");
+    }
     this.stripe = typeof client === "string" ? new Stripe(client) : client;
     this.hostedCheckout = new StripeCheckout(this.stripe, origin);
+  }
+
+  async pilotDisputeRun(intentId: string) {
+    if (this.stripeLiveMode !== false) throw new Error("Stripe test account required.");
+    try {
+      const intent = await this.stripe.paymentIntents.retrieve(
+        intentId, {}, { timeout: 8000, maxNetworkRetries: 0 }
+      );
+      if (intent.id === intentId && intent.livemode === false) return intent.metadata.pilotRun;
+    } catch {
+      // Never forward Stripe error details.
+    }
+    throw new Error("Pilot intent unavailable.");
   }
 
   async createPrimaryCharge(): Promise<ChargeResult> {

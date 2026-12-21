@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import Stripe from "stripe";
+import type { ProviderPilot } from "./provider-pilot.js";
 import type { AppDb } from "../db/client.js";
 import { receiveDispute } from "./dispute.service.js";
 
 export interface StripeWebhookPayload {
+  livemode?: boolean;
   id: string;
   type:
     | "payment_intent.succeeded"
@@ -20,6 +22,7 @@ export interface StripeWebhookPayload {
     object: {
       metadata?: { settlement?: string };
       client_reference_id?: string;
+      status?: string;
       payment_intent?: string;
       id?: string;
       reason?: string;
@@ -84,7 +87,9 @@ export class WebhookService {
       reference: string | undefined,
       failed: boolean
     ) => Promise<void>,
-    private readonly onRefund?: (settlementId: string, refundId: string) => Promise<void>
+    private readonly onRefund?: (settlementId: string, refundId: string) => Promise<void>,
+    private readonly liveMode?: boolean,
+    private readonly pilot?: ProviderPilot
   ) {
     const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
     if (!resolved) {
@@ -104,6 +109,9 @@ export class WebhookService {
     }
 
     const event = JSON.parse(rawBody) as StripeWebhookPayload;
+    if (this.liveMode !== undefined && event.livemode !== this.liveMode)
+      throw new Error("Stripe event mode does not match this deployment.");
+    if (await this.pilot?.record(event)) return { processed: true, action: "PILOT_RECEIVED" };
     if (this.onRefund && ["refund.created", "refund.updated", "refund.failed"].includes(event.type)) {
       const refund = event.data.object;
       const ref = refund.metadata?.settlement;

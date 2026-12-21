@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The API binds results to a customer and company, rejects duplicate identity claims and applies expiry and revocation to ticket eligibility. Back up the database before upgrading all replicas. Startup adds `identity_checks` and `identities.verification_expires_at`.
 
 ### Pilot verification
+- Added `npm run check:readiness` for offline launch and pilot configuration checks. The opt-in pilot requires a matching HTTPS origin, PostgreSQL and Redis. Leave `PROVIDER_PILOT` disabled on sales sites.
+- The Stripe rehearsal now requires signed checkout expiry, refund and dispute callbacks. The API rejects events from the wrong Stripe mode and keeps synthetic pilot receipts separate from orders and disputes.
 - Added `npm run test:providers` for local Stripe and email checks. [Separate sandbox commands](docs/DEPLOYMENT.md#provider-sandbox-checks) can verify a test account or an organizer's inbox.
 - Ticket claims, resale and transfers recheck the event’s identity policy. Ineligible waitlist accounts no longer block the next eligible fan. Auto-Buy stops confirming payments after verification lapses.
 

@@ -53,6 +53,7 @@ run "shared_runtime" {
       module.runtime.api_env.DEMO_SANDBOX_MODE == "false" &&
       module.runtime.api_env.SEED_DEMO_DATA == "false" &&
       module.runtime.api_env.PAYMENT_PROVIDER == "mock" &&
+      module.runtime.api_env.PROVIDER_PILOT == "false" &&
       module.runtime.images.web == "${var.registry}/web:v1" &&
       module.runtime.images.api == "${var.registry}/api:v1" &&
       toset(keys(module.runtime.secret_names)) == toset(["DATABASE_URL", "REDIS_URL", "IDENTITY_PEPPER", "STRIPE_WEBHOOK_SECRET", "EXTERNAL_ISSUER_WEBHOOK_SECRET"])
@@ -82,5 +83,22 @@ run "identity_relay_secret_references" {
       !contains(keys(module.runtime.web_env), key) && !contains(keys(module.runtime.api_env), key)
     ])
     error_message = "Verification settings must remain private API secret references."
+  }
+}
+
+run "isolated_provider_pilot" {
+  command = plan
+  variables {
+    provider_pilot = true
+    staff_login    = true
+  }
+  assert {
+    condition = (
+      module.runtime.api_env.PROVIDER_PILOT == "true" &&
+      !contains(keys(module.runtime.web_env), "PROVIDER_PILOT") &&
+      contains(keys(module.runtime.secret_names), "WEB_ORIGIN") &&
+      !contains(keys(module.runtime.secret_names), "STRIPE_SECRET_KEY")
+    )
+    error_message = "Mail rehearsal needs an origin and must work without Stripe credentials."
   }
 }

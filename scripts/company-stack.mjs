@@ -125,7 +125,7 @@ function settings(dir) {
   const allowed = [
     "ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN",
     "IDENTITY_SMS_URL", "IDENTITY_SMS_TOKEN", "IDENTITY_KYC_URL", "IDENTITY_KYC_TOKEN",
-    "PAYMENT_PROVIDER", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"
+    "PROVIDER_PILOT", "PAYMENT_PROVIDER", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"
   ];
   if (
     !config ||
@@ -154,6 +154,8 @@ function settings(dir) {
         (endpoint && (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash)))
       throw new Error("Supply a private HTTPS endpoint and token for each enabled verification method.");
   }
+  if (env.PROVIDER_PILOT && !["true", "false"].includes(env.PROVIDER_PILOT))
+    throw new Error("Set PROVIDER_PILOT to true or false.");
   const stripe = env.PAYMENT_PROVIDER === "stripe";
   if (env.PAYMENT_PROVIDER && !stripe && env.PAYMENT_PROVIDER !== "mock")
     throw new Error("Choose mock or stripe for this company.");

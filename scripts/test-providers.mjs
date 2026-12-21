@@ -2,7 +2,14 @@ import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import Stripe from "stripe";
-import { failureMessage, settings, verifyInbox, verifyStripe } from "./provider-checks.mjs";
+import {
+  failureMessage,
+  settings,
+  verifyDelivery,
+  verifyInbox,
+  verifyPilotTarget,
+  verifyStripe
+} from "./provider-checks.mjs";
 
 async function readCode() {
   const prompt = createInterface({
@@ -36,13 +43,17 @@ try {
     }
     console.log("Local checks passed. No external sandbox was contacted.");
   } else if (config.mode === "stripe") {
+    await verifyPilotTarget(config);
     const stripe = new Stripe(config.key, { timeout: 10000, maxNetworkRetries: 1 });
-    await verifyStripe(stripe, config.origin);
-    console.log("Stripe test mode, webhook configuration, checkout expiry, test charge and refund passed.");
+    const proof = await verifyStripe(stripe, config.origin);
+    console.log("Test expiry, refund and dispute payment created. Waiting for signed callbacks.");
+    await verifyDelivery(config.origin, proof);
+    console.log("Stripe test mode, checkout expiry, refund and dispute callbacks passed.");
   } else if (!process.stdin.isTTY || !process.stderr.isTTY) {
     console.error("Run the inbox check in a private interactive terminal.");
     process.exitCode = 1;
   } else {
+    await verifyPilotTarget(config);
     await verifyInbox({ ...config, base: config.origin + "/api-proxy", readCode });
     console.log("Test inbox delivery, verification level, replay protection and logout passed.");
   }

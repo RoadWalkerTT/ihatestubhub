@@ -84,15 +84,28 @@ Services:
 
 ### Provider sandbox checks
 
-Run `npm run build` first. `npm run test:providers` uses the Stripe SDK with simulated HTTP responses and runs [production sign-in locally](ORGANIZER.md#verify-email-sign-in) with a temporary HTTPS relay. It requires OpenSSL. CI uses only this local mode. `npm run test:payments` exercises the event eligibility rules, payment recovery and concurrent delivery.
+After `npm run build`, choose the check for your environment. Both readiness commands read the API process environment. They report setting names and exit with a nonzero status on failure without printing values or contacting services. The CLI does not load a project `.env` file.
 
-For external checks, use an isolated pilot with test data. Set `PILOT_WEB_ORIGIN` privately to its exact HTTPS site origin without a trailing slash. Confirm the site belongs to the intended company. Keep credentials and inbox addresses in a private process environment. Never put a code, credential or address in a command, log or committed file. Choose one check at a time.
+| Command | What it checks |
+| --- | --- |
+| `npm run test:providers` | Local Stripe SDK fixtures, signed webhook handling and [production sign-in](ORGANIZER.md#verify-email-sign-in) with temporary HTTPS mail and identity relays. Requires OpenSSL. CI uses this mode. |
+| `npm run check:readiness -- --pilot` | Private rehearsal configuration, including explicit opt-in, HTTPS origin, disabled demo features, PostgreSQL, Redis and provider settings. |
+| `npm run check:readiness` | Launch settings for free events or Stripe sales. Requires email delivery and rejects pilot mode and Stripe test keys. |
+
+Inside the API image use `node scripts/check-readiness.mjs` with the same optional `--pilot` flag. These checks validate configuration only. Verify connectivity, account permissions, inbox delivery and webhook signatures separately.
+
+#### Enable the isolated rehearsal
+
+1. Use a dedicated company, database, Redis namespace and test data. Set `PROVIDER_PILOT=true` on its production-mode API only. Supply `WEB_ORIGIN` as the exact HTTPS site origin without a trailing slash. Configure email, Stripe test mode or both. See [company settings](COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) or [cloud settings](MULTICLOUD.md). Pilot startup rejects live Stripe keys.
+2. Run the offline pilot check in the API environment. In a separate private client environment set `PILOT_WEB_ORIGIN` to the same HTTPS origin. Confirm the hostname belongs to your test company. Keep keys, addresses and codes out of commands, logs and committed files.
+3. Choose one external command below. Each checks `/api-proxy/health`, `/api-proxy/ready` and `/api-proxy/api/pilot` before sending mail or creating test payments. Redirects, mismatched origins, a disabled provider or unavailable dependencies stop the run. Pilot endpoints are absent by default.
 
 #### Stripe test account
 
-1. Configure the company's proxied webhook destination and subscriptions [above](#prepare-an-isolated-pilot). Set `PILOT_STRIPE_TEST_KEY` for that [Stripe sandbox](https://docs.stripe.com/testing). The credential needs read access to the balance and webhook endpoints and permission to manage test customers, Checkout Sessions, SetupIntents, PaymentIntents and refunds.
-2. Run `npm run test:providers -- --stripe-sandbox`. The check rejects live keys and checks [test mode](https://docs.stripe.com/api/balance/balance_retrieve) and the [webhook configuration](https://docs.stripe.com/api/webhook_endpoints/object) before writing. It creates, retries and expires a Checkout Session. It then uses a test card to authorize a USD 1.00 off-session payment, checks the refund by ID and removes the temporary customer. Test payment records and webhook deliveries can remain in the sandbox. Inspect them before retrying a failed run.
-3. The check uses synthetic references outside the ticket database. It cannot prove that the site receives signed events. Complete a test purchase through the site and repeat the [payment recovery scenarios](#payment-recovery-tests), including provider redelivery, before accepting orders.
+1. Configure the [webhook destination and subscriptions](#prepare-an-isolated-pilot). Supply `PILOT_STRIPE_TEST_KEY` privately for the same [Stripe sandbox](https://docs.stripe.com/keys) as the API. The client needs read access to the balance and webhook endpoints and permission to manage test customers, Checkout Sessions, SetupIntents, PaymentIntents and refunds. The API must be able to retrieve the disputed PaymentIntent.
+2. Run `npm run test:providers -- --stripe-sandbox`. The check verifies [test mode](https://docs.stripe.com/api/balance/balance_retrieve) and the [destination](https://docs.stripe.com/api/webhook_endpoints/object) before writing. It creates, retries and expires a Checkout Session, confirms a USD 1.00 off-session test payment, verifies its refund by ID and removes the temporary customer. A separate USD 1.00 [dispute test payment](https://docs.stripe.com/testing#disputes) remains in the sandbox.
+3. The client polls for up to 40 attempts, three seconds apart, for signed `checkout.session.expired`, `refund.created` and `charge.dispute.created` callbacks matching that run. The API stores only receipt fingerprints in company-scoped Redis for 15 minutes. Repeated deliveries are safe. The synthetic references create no orders, tickets or dispute holds.
+4. A missing callback fails the check. Inspect the destination, signing secret, subscriptions and [delivery history](https://docs.stripe.com/webhooks#event-delivery-behaviors) before retrying. A new run creates new test payments. Complete a test purchase through the site and repeat the [payment recovery scenarios](#payment-recovery-tests) on actual test orders to verify fulfillment and holds.
 
 #### Test inbox and customer identity
 
@@ -138,7 +151,9 @@ If a dispute remains in `pending_stripe_disputes`, compare the payment intent an
 
 ## Production Go-Live Checklist
 
-Before accepting live fan payments for a real event:
+Keep the pilot and its test records separate from live sales. On the intended sales deployment leave `PROVIDER_PILOT` disabled. Run `npm run check:readiness` in the private launch environment. Use `mock` only for free events. For paid events, use a separate live Stripe key and its matching endpoint signing secret. The check cannot determine whether the signing secret belongs to the endpoint.
+
+Before accepting live fan payments for a real event, complete these checks.
 
 1. Set `NODE_ENV=production` on `@ihatestubhub/api` (requires a mail relay and hides code previews when sandbox mode is off).
 2. Set `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.

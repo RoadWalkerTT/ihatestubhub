@@ -1,7 +1,7 @@
 // Only uses generated test directories, loopback ports and dedicated disposable Compose projects.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   copyFileSync,
@@ -96,9 +96,10 @@ try {
   const checkout = {
     IDENTITY_SMS_URL: "https://verify.example.invalid/start",
     IDENTITY_SMS_TOKEN: randomBytes(32).toString("hex"),
+    PROVIDER_PILOT: "true",
     PAYMENT_PROVIDER: "stripe",
-    STRIPE_SECRET_KEY: randomBytes(32).toString("hex"),
-    STRIPE_WEBHOOK_SECRET: randomBytes(32).toString("hex")
+    STRIPE_SECRET_KEY: "sk_test_" + randomBytes(32).toString("hex"),
+    STRIPE_WEBHOOK_SECRET: "whsec_" + randomBytes(32).toString("hex")
   };
   for (const id of companies) {
     mkdirSync(join(state, id), { mode: 0o700 });
@@ -115,6 +116,34 @@ try {
     const health = await (await fetch(info(id).api + "/health")).json();
     assert.equal(health.paymentProvider, id === "south" ? "stripe" : "mock-psp");
     assert.equal(health.hostedVerification, id === "south");
+    const pilot = await fetch(info(id).api + "/companies/" + id + "/api/pilot");
+    if (id === "south") {
+      assert.deepEqual(await pilot.json(), {
+        origin: "https://south.example.invalid", stripe: true, email: false
+      });
+      assert.match(project(id, "exec", "-T", "api", "node", "scripts/check-readiness.mjs", "--pilot"),
+        /Stripe configuration passed/);
+      const base = info(id).api + "/companies/" + id;
+      const proof = { runId: randomUUID(), sessionId: "cs_test", refundId: "re_test", intentId: "pi_test" };
+      const body = JSON.stringify({
+        id: "evt_" + randomUUID(), type: "checkout.session.expired", livemode: false,
+        data: { object: { id: proof.sessionId, status: "expired", client_reference_id: "pilot_" + proof.runId } }
+      });
+      const timestamp = Math.floor(Date.now() / 1000);
+      const digest = createHmac("sha256", checkout.STRIPE_WEBHOOK_SECRET).update(timestamp + "." + body).digest("hex");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const event = await fetch(base + "/webhooks/stripe", {
+          method: "POST", body, headers: { "stripe-signature": "t=" + timestamp + ",v1=" + digest }
+        });
+        assert.equal((await event.json()).action, "PILOT_RECEIVED");
+      }
+      const receipts = await fetch(base + "/api/pilot/receipts", {
+        method: "POST", body: JSON.stringify(proof), headers: { "content-type": "application/json" }
+      });
+      assert.deepEqual(await receipts.json(), { expiry: true, refund: false, dispute: false });
+    } else {
+      assert.equal(pilot.status, 404);
+    }
     for (const key of [checkout.STRIPE_SECRET_KEY, checkout.STRIPE_WEBHOOK_SECRET, checkout.IDENTITY_SMS_URL, checkout.IDENTITY_SMS_TOKEN]) {
       assert.ok(!readFileSync(registry, "utf8").includes(key));
       assert.ok(!JSON.stringify(health).includes(key));

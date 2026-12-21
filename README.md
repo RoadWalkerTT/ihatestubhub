@@ -127,7 +127,7 @@ npm run test:e2e
 
 Run `npm run test:payments` to exercise [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) locally with simulated Stripe responses. The test suite uses no payment credentials.
 
-After building, run `npm run test:providers` for local Stripe SDK, [HTTPS sign-in](docs/ORGANIZER.md#verify-email-sign-in) and identity checks. It uses OpenSSL, an in-memory Stripe transport and a temporary mail relay. [Provider sandbox checks](docs/DEPLOYMENT.md#provider-sandbox-checks) require separate opt-ins for Stripe and email.
+After building, run `npm run test:providers` for local Stripe SDK, [HTTPS sign-in](docs/ORGANIZER.md#verify-email-sign-in) and identity checks. It uses OpenSSL, an in-memory Stripe transport and a temporary mail relay. The [provider sandbox checks](docs/DEPLOYMENT.md#provider-sandbox-checks) require an isolated pilot and separate opt-ins for Stripe and email. Run `npm run check:readiness` with the private API environment to check launch settings offline. Add `-- --pilot` to check the rehearsal environment instead.
 
 Start the interactive demo on `http://localhost:4000` with six sample events.
 

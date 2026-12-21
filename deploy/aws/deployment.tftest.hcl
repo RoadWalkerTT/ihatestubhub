@@ -65,3 +65,20 @@ run "identity_relay_secret_references" {
     error_message = "Verification settings must remain private API secret references."
   }
 }
+
+run "isolated_provider_pilot" {
+  command = plan
+  variables {
+    provider_pilot = true
+    staff_login    = true
+  }
+  assert {
+    condition = (
+      module.runtime.api_env.PROVIDER_PILOT == "true" &&
+      !contains(keys(module.runtime.web_env), "PROVIDER_PILOT") &&
+      contains(keys(module.runtime.secret_names), "WEB_ORIGIN") &&
+      !contains(keys(module.runtime.secret_names), "STRIPE_SECRET_KEY")
+    )
+    error_message = "Mail rehearsal needs an origin and must work without Stripe credentials."
+  }
+}

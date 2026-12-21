@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { stripeMode } from "../apps/api/dist/readiness.js";
 import { sessionCookieName } from "@ihatestubhub/core";
 import { StripePaymentAdapter } from "../apps/api/dist/adapters/payment.js";
 
@@ -29,7 +31,7 @@ export function settings(args, env) {
   );
   if (args[0] === "--stripe-sandbox") {
     check(
-      /^[sr]k_test_[a-zA-Z0-9]{16,}$/.test(env.PILOT_STRIPE_TEST_KEY),
+      stripeMode(env.PILOT_STRIPE_TEST_KEY) === "test",
       "Supply a Stripe test credential in PILOT_STRIPE_TEST_KEY."
     );
     return { mode: "stripe", origin, key: env.PILOT_STRIPE_TEST_KEY };
@@ -45,6 +47,56 @@ export function settings(args, env) {
     "Invalid PILOT_EXPECTED_LEVEL."
   );
   return { mode: "email", origin, address, expected };
+}
+
+async function pilotRequest(origin, path, request, body) {
+  const response = await request(origin + "/api-proxy" + path, {
+    method: body ? "POST" : "GET",
+    ...(body && { headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) }),
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000)
+  });
+  check(
+    response.status === 200,
+    "Pilot unavailable. Check the HTTPS origin, provider pilot setting and readiness."
+  );
+  return response.json();
+}
+
+export async function verifyPilotTarget({ origin, mode }, request = fetch) {
+  const [site, ready, pilot] = await Promise.all(
+    ["/health", "/ready", "/api/pilot"].map((path) => pilotRequest(origin, path, request))
+  );
+  check(
+    site.service === "ihatestubhub-api" &&
+      site.status === "ok" &&
+      site.demoSandboxMode === false &&
+      site.dbDriver === "postgres" &&
+      site.coordinator === "redis" &&
+      ready.status === "ready" &&
+      pilot.origin === origin,
+    "Expected the configured private pilot with healthy PostgreSQL and Redis."
+  );
+  check(
+    mode === "stripe"
+      ? pilot.stripe === true && site.paymentProvider === "stripe"
+      : mode === "email" && pilot.email === true,
+    "This provider is not enabled on the pilot."
+  );
+}
+
+export async function verifyDelivery(origin, proof, request = fetch, pause = sleep) {
+  let missing;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (attempt) await pause(3000);
+    const receipts = await pilotRequest(origin, "/api/pilot/receipts", request, proof);
+    missing = ["expiry", "refund", "dispute"].filter((kind) => receipts[kind] !== true);
+    if (missing.length === 0) return;
+  }
+  throw new CheckFailure(
+    "Missing signed Stripe callbacks for " + missing.join(", ") + ". Check sandbox delivery before retrying."
+  );
 }
 
 const events = [
@@ -80,7 +132,8 @@ export async function verifyStripe(stripe, origin) {
   );
   const adapter = new StripePaymentAdapter(stripe, origin);
   const checkout = adapter.hostedCheckout;
-  const price = { id: randomUUID(), amountCents: 100, currency: "USD" };
+  const runId = randomUUID();
+  const price = { id: "pilot_" + runId, amountCents: 100, currency: "USD" };
   const session = await checkout.create(price);
   try {
     check((await checkout.create(price)) === session, "Checkout retry created a second session.");
@@ -94,6 +147,7 @@ export async function verifyStripe(stripe, origin) {
     "Checkout expiry did not reconcile."
   );
 
+  let refundId;
   const customer = await stripe.customers.create({ metadata: { pilot: price.id } });
   check(customer.livemode === false, "Unexpected customer mode.");
   try {
@@ -107,7 +161,7 @@ export async function verifyStripe(stripe, origin) {
       metadata: { checkoutId: consentId, maxAmount: String(price.amountCents), currency: price.currency }
     });
     check(setup.livemode === false && setup.status === "succeeded", "Test card setup failed.");
-    const auto = { ...price, id: randomUUID(), consentId, limit: price.amountCents, setupIntentId: setup.id };
+    const auto = { ...price, consentId, limit: price.amountCents, setupIntentId: setup.id };
     const intent = await checkout.createAuto(auto);
     const result = await checkout.readAuto(auto, intent, "confirm");
     check(
@@ -121,11 +175,35 @@ export async function verifyStripe(stripe, origin) {
       idempotencyKey: "exchange-refund:" + auto.id
     };
     const refund = await adapter.refundOriginalCharge(request);
+    refundId = refund.refundId;
     const receipt = await adapter.refundOriginalCharge({ ...request, existingRefundId: refund.refundId });
     check(receipt.status === "SUCCEEDED", "Refund unresolved. Inspect the test refund before retrying.");
   } finally {
     await stripe.customers.del(customer.id);
   }
+
+  // A separate Stripe test payment produces the dispute callback. No customer
+  // order or ticket is created, and this intent is deliberately left disputed.
+  const disputed = await stripe.paymentIntents.create(
+    {
+      amount: price.amountCents,
+      currency: price.currency.toLowerCase(),
+      confirm: true,
+      payment_method: "pm_card_createDispute",
+      payment_method_types: ["card"],
+      metadata: { pilotRun: price.id }
+    },
+    { idempotencyKey: "pilot-dispute:" + runId }
+  );
+  check(
+    disputed.livemode === false &&
+      disputed.status === "succeeded" &&
+      disputed.amount_received === price.amountCents &&
+      disputed.currency === "usd" &&
+      disputed.metadata?.pilotRun === price.id,
+    "Dispute test payment did not reconcile. Inspect the sandbox before retrying."
+  );
+  return { runId, sessionId: session, refundId, intentId: disputed.id };
 }
 
 export async function verifyInbox({ base, address, expected, readCode, request = fetch }) {

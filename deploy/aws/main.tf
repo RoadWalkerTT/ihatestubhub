@@ -12,6 +12,12 @@ variable "payment_provider" {
   default = "mock"
 }
 
+variable "provider_pilot" {
+  type        = bool
+  default     = false
+  description = "Enable sandbox rehearsal on a dedicated test deployment only."
+}
+
 variable "identity_methods" {
   type        = set(string)
   default     = []
@@ -30,6 +36,7 @@ module "runtime" {
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
+  provider_pilot   = var.provider_pilot
   staff_login      = var.staff_login
   identity_methods = var.identity_methods
   site_config_json = var.site_config_json
