@@ -15,6 +15,8 @@ flowchart LR
   webB -->|scoped API request| stacks
 ```
 
+For APIs on separate hosts, [prepare a private cloud batch](CLOUD_PROVISIONING.md#prepare-an-operator-batch). The following `plan` and `apply` commands are for local Docker stacks.
+
 ## Prepare a batch
 
 Follow [company provisioning](COMPANY_OPERATIONS.md#provision-a-persistent-company) through `init`. Use the same registry and private state directory for every operator command. Existing installations can use their current registry. Keep real manifests, registry files, tokens and company settings outside the checkout.
@@ -82,7 +84,7 @@ npm run managed:web
 
 Place the replica ports behind your HTTPS front end. Preserve the exact browser Host header. The website sends a separate server-side lookup with its own credential and a unique request ID. Neither browser cookies nor browser authorization headers enter the registry request. The selected API sees the company-scoped request without the reader credential. The web application does not cache a successful lookup across requests.
 
-**Host boundaries.** Batch-created APIs bind to the local loopback interface. These replicas must share that host's network namespace. For a separate web host, expose the reader through a trusted private HTTPS proxy, set `COMPANY_REGISTRY_URL` to its HTTPS origin and [register reachable private HTTPS APIs](COMPANIES.md#register-and-activate). A remote reader URL rejects plaintext or loopback API routes. Keep registry traffic and internal API traffic off the public ingress. The local rehearsal covers two processes on one host. Inter-host transport and live cloud infrastructure still need deployment-specific checks.
+**Host boundaries.** Batch-created APIs bind to the local loopback interface. These replicas must share that host's network namespace. For a separate web host, expose the reader through a trusted private HTTPS proxy, set `COMPANY_REGISTRY_URL` to its HTTPS origin and [register reachable private HTTPS APIs](COMPANIES.md#register-and-activate). A remote reader URL rejects plaintext or loopback API routes. Keep registry traffic and internal API traffic off the public ingress. The [cloud rehearsal](CLOUD_PROVISIONING.md#local-results) exercises private HTTPS, certificate rotation and registry outages with three API stacks on one computer. Physical inter-host transport and live cloud infrastructure still need deployment-specific checks.
 
 ## Check operation and recovery
 

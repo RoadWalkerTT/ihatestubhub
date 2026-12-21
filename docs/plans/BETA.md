@@ -29,7 +29,7 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Proceed with [P5.4 multi-host provisioning](#cloud-deployments) while arranging participants and an independent recovery host. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Proceed with the [P5.2 latency follow-up](#load-and-recovery) and [paid self-hosting preparation](#paid-ticket-sales) while arranging participants and an independent recovery host. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
@@ -85,6 +85,8 @@ Repeat the [recovery procedure](../DISASTER_RECOVERY.md#recover-on-a-clean-machi
 
 ## Cloud deployments
 
-For P5.4, automate private multi-host provisioning and verify repeated runs create no duplicate resources. Then keep a separate result for Cloud Run, ECS on Fargate and Azure Container Apps. Start with the [local checks and infrastructure requirements](../MULTICLOUD.md#local-verification). On each authorized deployment, verify image startup, private routing across hosts, registry availability, DNS, certificate renewal and recovery. Record the outcome and cleanup for each provider. A single Compute Engine installation cannot establish any of these managed-service results.
+**P5.4.** The [local rehearsal](../CLOUD_PROVISIONING.md#local-results) passed mock plans for three generated Terraform directories. Repeat provisioning retained nine Docker containers, three networks, three volumes and all three private drafts. Two web processes checked company routing over HTTPS, wrong-certificate rejection, certificate rotation and registry recovery. Retrying a delayed registration preserved the original registrations and a later suspension.
+
+Keep a separate live result for Cloud Run, ECS on Fargate and Azure Container Apps. Start with the [infrastructure requirements](../CLOUD_PROVISIONING.md#before-a-live-deployment). Confirm the correct provider account and state, then check the unchanged deployment produces a Terraform plan with no changes. On each authorized deployment, verify image startup, private routing across hosts, registry availability, DNS, certificate renewal and recovery. Record the outcome and cleanup for each provider. A single Compute Engine installation cannot establish any of these managed-service results.
 
 Keep raw records private. Publish only the revision, environment, timings, aggregate counts, assistance, failures and cleanup status. Omit personal details, credentials, identifiers and ticket data.

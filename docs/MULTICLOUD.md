@@ -2,6 +2,8 @@
 
 The three [Terraform configurations](../deploy/) deploy the application into **existing private infrastructure**. They use the same Linux web and API images. Start with the local checks below. Running the live steps later creates billable resources, including an always-on replica.
 
+The default standalone mode runs the web and API together. For shared web replicas and independently deployed company APIs, use [private multi-host provisioning](CLOUD_PROVISIONING.md). The company mode sets `company_id`, uses internal API ingress on port 4000 and checks `/companies/<id>/ready`. The diagram and standalone deployment steps below assume the default mode.
+
 ## Deployment architecture
 
 Choose one cloud per deployment. The dashed box groups the web and API containers in one Cloud Run instance, ECS Fargate task or Azure Container Apps replica. Only the web container accepts incoming traffic from the private endpoint.
@@ -61,6 +63,8 @@ npm run test:containers
 - `test:cloud` checks formatting and provider schemas and runs [mocked Terraform plans](https://developer.hashicorp.com/terraform/language/tests/mocking) for all targets. It does not apply infrastructure.
 - `test:containers` builds the two `linux/amd64` images. It starts an isolated Compose project with generated credentials, PostgreSQL and Redis. It checks that both images run unprivileged, that API credentials stay out of the web environment, and that the web page and proxy work. It checks the [embed and SDK](EMBEDDING.md), the empty event list, API unavailability and readiness through dependency outages and recovery. It removes the disposable project and volumes afterward.
 
+After building the workspaces, run `npm run trial:cloud` to [verify generated Terraform inputs, repeated local deployments and private HTTPS routing](CLOUD_PROVISIONING.md#rehearse-locally).
+
 These checks cannot verify your account permissions, DNS, networking, quotas, billing or live image pulls.
 
 ## What each configuration deploys
@@ -119,6 +123,8 @@ For [hosted verification](IDENTITY.md), set `identity_methods` to a list contain
 The templates reference secret identifiers. Keep actual credentials out of Terraform inputs, container builds, tracked files and command output. Use short-lived provider authentication outside this checkout. Keep machine-specific configuration and personal identifiers out of Git. `.github/CODEOWNERS` is the sole reviewer-handle exception. Treat state and saved plans as private. Configure a separate access-controlled, encrypted backend for each shared deployment before applying.
 
 ## Deploy later to one environment
+
+For separate private company APIs, use the [company deployment procedure](CLOUD_PROVISIONING.md#before-a-live-deployment). The commands below deploy the standalone pair.
 
 1. Authenticate to the selected cloud and its registry. Set `TARGET` to `gcp`, `aws` or `azure`. Export `TF_VAR_name` to a nonpersonal service slug of 6–24 lowercase letters, digits and single internal hyphens starting with a letter. Export `TF_VAR_registry` to the registry prefix without scheme or trailing slash. Supply provider-specific variables via `TF_VAR_<variable>` or an ignored `deploy/<target>/local.auto.tfvars` file.
 

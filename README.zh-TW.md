@@ -124,7 +124,7 @@ npm run site:check
 
 ### Docker Compose 與雲端部署
 
-Google Cloud、AWS 與 Azure 的 Terraform 範本及本機測試請參閱 [部署指南](./docs/MULTICLOUD.md)。
+Google Cloud、AWS 與 Azure 的 Terraform 範本及本機測試請參閱 [部署指南](./docs/MULTICLOUD.md)。如要讓多間公司各自部署私有 API 並共用網站，可依照[多主機部署手冊](./docs/CLOUD_PROVISIONING.md)準備設定。完成建置及 `npm run test:cloud` 後，執行 `npm run trial:cloud` 即可在本機演練三間公司的重複部署及 HTTPS 路由。三個雲端平台仍待實際部署驗證。
 
 使用 Docker Compose 在本機啟動 PostgreSQL 16 與 Redis 7。首次啟動會在 Git 忽略的 .env 產生密碼。如已有資料庫，請先將原有密碼設為 POSTGRES_PASSWORD。
 

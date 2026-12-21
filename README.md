@@ -201,7 +201,7 @@ Use a [drop-in event list](./examples/tickets.html), a single-event button or th
 
 ### Docker Compose and cloud deployments
 
-See the [Google Cloud, AWS and Azure guide](./docs/MULTICLOUD.md) for Terraform and local tests.
+See the [Google Cloud, AWS and Azure guide](./docs/MULTICLOUD.md) for Terraform and local tests. To prepare separate company APIs, follow [multi-host provisioning](docs/CLOUD_PROVISIONING.md). After building, run `npm run test:cloud` followed by `npm run trial:cloud` to verify all three generated plans and repeat the local deployment.
 
 For local Compose, generate a database password once in the ignored `.env` file. If you already have a PostgreSQL volume, set its existing password in that file before starting.
 
@@ -224,7 +224,7 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. The [P5.2 local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions. API latency still needs improvement. The [P5.3 local recovery drill](docs/DISASTER_RECOVERY.md#local-results) rebuilt two companies and detected a stale backup. Independent-host verification remains open. Next up is [P5.4 multi-host provisioning](docs/plans/BETA.md#cloud-deployments).
+[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. The [P5.2 local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions. API latency still needs improvement. The [P5.3 local recovery drill](docs/DISASTER_RECOVERY.md#local-results) rebuilt two companies and detected a stale backup. Independent-host verification remains open. [P5.4 local provisioning](docs/CLOUD_PROVISIONING.md#local-results) passed with three API stacks and two web replicas. Live checks remain open for all three clouds.
 
 The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 

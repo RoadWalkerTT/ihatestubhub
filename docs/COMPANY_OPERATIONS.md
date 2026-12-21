@@ -25,7 +25,7 @@ npm run trial:disaster -- --gap
 
 The first drill creates two disposable stacks. It issues a ticket, records admission, restores the first company's database, switches back and confirms the other company remains available. It also rejects damaged and mixed-company backups. The second uses a local HTTPS server, temporary certificates and simulated DNS and email. The [host loss drills](DISASTER_RECOVERY.md) replace both companies and check recovery with a current backup and one missing draft. All four checks run without live provider credentials. The test stacks and temporary data are removed on completion.
 
-For unattended setup of several companies, follow [batch provisioning](REPLICAS.md#prepare-a-batch) after initializing the registry.
+After initializing the registry, use [batch provisioning](REPLICAS.md#prepare-a-batch) for a local Docker host or [private company deployments](CLOUD_PROVISIONING.md) for separate Terraform targets. The stack, billing and database commands below operate on local Docker installations.
 
 ## Provision a persistent company
 

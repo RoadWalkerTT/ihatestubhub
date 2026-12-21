@@ -12,7 +12,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
 3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). Six local stress runs passed reconciliation. Repeat latency measurements on representative hardware. Five runs exceeded the proposed API target.
 4. [P5.3 · Disaster recovery](docs/DISASTER_RECOVERY.md#local-results). Local recovery and missing-write detection passed. Repeat on independent hardware with off-host backups and physical scanners.
-5. **Next** · [P5.4 · Multi-host provisioning](#p54-deployment-checks). Automate repeatable provisioning and verify each authorized cloud target separately.
+5. [P5.4 · Multi-host provisioning](docs/CLOUD_PROVISIONING.md#local-results). Three generated mock plans and repeated local deployment passed. Each provider still needs an authorized live trial.
+6. **Next** · [P5.2 · Latency follow-up](docs/plans/BETA.md#load-and-recovery). Profile lottery entry and payment reconciliation, then repeat the same bursts and compare p95 by operation. Follow with the [paid self-hosting pilot](docs/plans/BETA.md#paid-ticket-sales).
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -142,11 +143,12 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 - [x] **P5.3 · Local host loss** · [Recover two companies on fresh volumes](docs/DISASTER_RECOVERY.md#local-results) from an encrypted copy. Reconcile billing, ownership and four signed admissions. Reopen the formerly active site after 24.316 seconds with no observed missing writes. Keep the suspended site closed.
 - [x] **P5.3 · Stale backup** · Detect one missing draft revision in 11.326 seconds. Keep both routes closed and API workers stopped.
 - [ ] **P5.3 · Independent host** · [Restore from off-host storage](docs/DISASTER_RECOVERY.md#recover-on-a-clean-machine) on a separate machine. Include real DNS, TLS, test inboxes, provider reconciliation and physical scanners. Record the full outage and missing writes per company.
-- [ ] **P5.4 · Provisioning** · Automate private multi-host provisioning and test repeat runs without duplicating resources. [Local Terraform checks](docs/MULTICLOUD.md#local-verification) cover mocked plans and containers.
+- [x] **P5.4 · Local provisioning** · [Generate isolated Terraform directories](docs/CLOUD_PROVISIONING.md) for Cloud Run, ECS on Fargate and Container Apps. Run mock plans with generated inputs and repeat three local deployments without creating duplicate containers, volumes or networks.
+- [x] **P5.4 · Private HTTPS rehearsal** · Check two web replicas, three scoped APIs, a delayed registration, certificate rotation and registry recovery on one computer. Preserve emergency suspension on retry.
 
 #### P5.4 deployment checks
 
-Use the [cloud checklist](docs/plans/BETA.md#cloud-deployments) for each authorized target. The P1.4 Hong Kong VM verified a single-server installation. All three managed deployment targets still need live checks.
+Use the [cloud checklist](docs/plans/BETA.md#cloud-deployments) for each authorized target. Verify private routing between separate hosts, a repeat Terraform plan with no changes, DNS, certificate renewal and cleanup. The P1.4 Hong Kong VM verified a single-server installation. All three managed deployment targets still need live checks.
 
 - [ ] Google Cloud Run
 - [ ] AWS ECS on Fargate
