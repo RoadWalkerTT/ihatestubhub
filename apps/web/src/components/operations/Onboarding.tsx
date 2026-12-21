@@ -144,49 +144,38 @@ export function TemplatePicker({
   );
 }
 
-export function GuideTools({
-  dirty,
-  draft,
-  disabled,
-  onStep
-}: {
-  dirty: boolean;
-  draft: boolean;
-  disabled: boolean;
-  onStep: (step: GuideStep) => void;
-}) {
-  const { t } = useOperations();
-  return (
-    <div className="work-row guide-tools">
-      <button disabled={disabled} onClick={() => onStep("templates")}>
-        ← {t.templates}
-      </button>
-      <p>{dirty ? t.saveGuide : draft ? t.publishGuide : t.live}</p>
-      {!dirty && !draft && (
-        <button className="work-primary" disabled={disabled} onClick={() => onStep("event")}>
-          {t.nextEvent} →
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function FirstEvent({
-  currency,
+  live,
   events,
   onCreated,
   onStep
 }: {
-  currency: string;
+  live: SiteConfig;
   events: EventRecord[];
   onCreated: (event: EventRecord) => void;
   onStep: (step: GuideStep) => void;
 }) {
   const { t } = useOperations();
+  const missing = (["marketplace", "lottery"] as const)
+    .filter((feature) => !live.features[feature])
+    .map((feature) => t[feature]);
   return (
     <main className="guide">
       <Steps step="event" />
-      <CreateEvent free expanded initialCurrency={currency} onCreated={async (event) => onCreated(event)} />
+      {missing.length ? (
+        <section className="work-card">
+          <h2>{t.hiddenListing}</h2>
+          <p>{t.enableListing.replace("{region}", t.region).replace("{features}", missing.join(" · "))}</p>
+        </section>
+      ) : (
+        <CreateEvent
+          free
+          expanded
+          existingEvents={events}
+          initialCurrency={live.site.currency}
+          onCreated={async (event) => onCreated(event)}
+        />
+      )}
       <div className="work-row guide-links">
         <button onClick={() => onStep("edit")}>← {t.editor}</button>
         {events.length > 0 && <button onClick={() => onStep("gate")}>{t.useEvent} →</button>}
@@ -237,9 +226,13 @@ export function FirstGate({
       ) : (
         <>
           {eventId && (
-            <p className="work-success" role="status">
-              {t.eventLive} · {events.find((event) => event.id === eventId)?.name}
-            </p>
+            <div className="work-success work-row guide-published">
+              <div>
+                <strong role="status">{t.eventLive} · {events.find((event) => event.id === eventId)?.name}</strong>
+                <p>{t.gateLater}</p>
+              </div>
+              <a href="/" target="_blank" rel="noreferrer">{t.viewLive}</a>
+            </div>
           )}
           <GateInvite events={events} eventId={eventId} busy={busy} invite={invite} />
         </>
@@ -252,7 +245,7 @@ export function FirstGate({
       <div className="work-row guide-links">
         {invited ? (
           <a href="/" target="_blank" rel="noreferrer">
-            {t.viewLive} ↗
+            {t.viewLive}
           </a>
         ) : (
           <button disabled={busy} onClick={onBack}>

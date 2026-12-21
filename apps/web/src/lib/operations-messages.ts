@@ -7,6 +7,27 @@ const translations = {
   getStarted: ["Get started", "開始設定", "Premiers pas", "Erste Schritte", "初期設定"],
   websiteStep: ["Website", "網站", "Site web", "Website", "サイト"],
   eventStep: ["First event", "首場活動", "Premier événement", "Erste Veranstaltung", "初めてのイベント"],
+  gateLater: [
+    "You can invite gate staff now or later.",
+    "可以現在或稍後再邀請驗票員。",
+    "Invitez votre équipe d’entrée maintenant ou plus tard.",
+    "Du kannst dein Einlassteam jetzt oder später einladen.",
+    "入場スタッフは今すぐ、または後から招待できます。"
+  ],
+  hiddenListing: [
+    "New events are hidden on your website",
+    "網站目前不會顯示新活動",
+    "Les nouveaux événements sont masqués sur votre site",
+    "Neue Veranstaltungen sind auf deiner Website ausgeblendet",
+    "新しいイベントがサイトに表示されない設定です"
+  ],
+  enableListing: [
+    "Open the site editor. Under “{region}”, enable {features}. Save and publish your changes to list the event.",
+    "請在網站編輯器的「{region}」開啟「{features}」，儲存草稿並發布網站，讓訪客看到新活動。",
+    "Dans l’éditeur, ouvrez « {region} » et activez {features}. Enregistrez et publiez le site pour afficher l’événement.",
+    "Aktiviere im Website-Editor unter „{region}“ die Option {features}. Speichere und veröffentliche die Website, damit das Event sichtbar ist.",
+    "サイト編集の「{region}」で「{features}」を有効にし、下書きを保存してサイトを公開してください。"
+  ],
   chooseTemplate: [
     "Choose a website template",
     "選擇網站範本",
@@ -981,6 +1002,22 @@ const translations = {
   ],
   eventName: ["Event name", "活動名稱", "Nom de l’événement", "Veranstaltungsname", "イベント名"],
   slug: ["Website slug", "網址代稱", "Identifiant dans l’URL", "URL-Kürzel", "URLの末尾"],
+  slugHint: [
+    "Use 2–101 lowercase letters (a–z), digits or hyphens. Start with a letter or digit.",
+    "請輸入 2 至 101 個小寫英文字母、數字或連字號，並以字母或數字開頭。",
+    "Utilisez 2 à 101 lettres minuscules (a–z), chiffres ou tirets. Commencez par une lettre ou un chiffre.",
+    "Verwende 2–101 Kleinbuchstaben (a–z), Ziffern oder Bindestriche. Beginne mit einem Buchstaben oder einer Ziffer.",
+    "半角英小文字・数字・ハイフンを2〜101文字で入力し、先頭は英数字にしてください。"
+  ],
+  slugTaken: [
+    "Another event uses this address. Choose a different one.",
+    "其他活動已使用這個網址，請選擇另一個。",
+    "Cette adresse est déjà utilisée. Choisissez-en une autre.",
+    "Diese Adresse ist bereits vergeben. Wähle eine andere.",
+    "このURLは使用中です。別のURLを選んでください。"
+  ],
+  suggestSlug: ["Use suggested address", "使用建議網址", "Utiliser l’adresse proposée", "Vorschlag übernehmen", "推奨URLを使う"],
+  ticketOptions: ["Ticket options", "票券設定", "Options du billet", "Ticketoptionen", "チケット設定"],
   city: ["City", "城市", "Ville", "Stadt", "市区町村"],
   venue: ["Venue", "場館", "Lieu", "Veranstaltungsort", "会場"],
   start: [

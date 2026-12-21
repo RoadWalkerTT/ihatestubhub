@@ -26,6 +26,7 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 - Added offline staging between guided self-hosting and managed hosting for free-event sites on the same host. The operator reviews an inactive copy before selecting it. Original databases remain available.
 
 ### Website templates and organizer onboarding
+- Simplified the [first-event guide](docs/ORGANIZER.md#publish-your-first-free-event) with one primary editor action at a time, editable address suggestions and a check for hidden listings. Organizers can open the live site immediately after publication and invite gate staff later.
 - Added Live music, Performing arts and Community templates with locally served artwork, editable text in five languages, private drafts and undo.
 - Added an [administrator guide](docs/ORGANIZER.md#publish-your-first-free-event) in the studio for publishing a free event and inviting gate staff. The guide can resume the invitation after a reload in the same tab.
 - Added [timed local organizer trials](docs/ORGANIZER_TRIAL.md) with independent public visibility checks and separate reports for automated rehearsals and first-time participants.

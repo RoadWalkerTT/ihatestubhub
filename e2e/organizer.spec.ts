@@ -178,6 +178,17 @@ test("guided setup previews privately, publishes a free event and invites its ga
   await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
   await page.reload();
   await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
+  await page.locator(".guide-links").getByRole("button", { name: t.eventStep }).click();
+  await form.getByLabel(t.eventName).fill("Community performance");
+  await expect(form.getByLabel(t.slug)).toHaveValue("community-performance-2");
+  await form.getByLabel(t.slug).fill("community-performance");
+  await expect(form.getByRole("alert")).toHaveText(t.slugTaken);
+  await expect(button(t.publishEvent)).toBeDisabled();
+  await button(t.suggestSlug).click();
+  await expect(button(t.publishEvent)).toBeEnabled();
+  await expect(form.getByLabel(t.slug)).toHaveValue("community-performance-2");
+  await page.getByRole("button", { name: t.useEvent }).click();
+  await expect(page.getByRole("combobox", { name: t.event, exact: true })).toHaveValue(event.id);
   await page.getByLabel(t.staffEmail).fill(employee);
   await page.getByLabel(t.gate, { exact: true }).fill("WEST-01");
   await button(t.invite).click();

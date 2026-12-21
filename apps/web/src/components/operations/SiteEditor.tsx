@@ -7,7 +7,6 @@ import {
   rememberEvent,
   resumeEvent,
   TemplatePicker,
-  GuideTools,
   FirstEvent,
   FirstGate,
   type GuideStep
@@ -220,7 +219,7 @@ export function SiteEditor({
   if (guided && step === "event")
     return (
       <FirstEvent
-        currency={live.site.currency}
+        live={live}
         events={events}
         onStep={goTo}
         onCreated={(event) => {
@@ -247,9 +246,13 @@ export function SiteEditor({
       );
   return (
     <div className="work-editor">
-      <div className="work-tools">
-        {guided && <GuideTools dirty={dirty} draft={!!state.draft} disabled={busy} onStep={goTo} />}
+      <div className={guided ? "work-tools guide-tools" : "work-tools"}>
         <div className="work-group">
+          {guided && (
+            <button disabled={busy} onClick={() => goTo("templates")}>
+              ← {t.templates}
+            </button>
+          )}
           <button
             disabled={busy || index === 0}
             onClick={() => {
@@ -293,36 +296,50 @@ export function SiteEditor({
               if (file) void run(() => importFile(file));
             }}
           />
-          <button disabled={busy} onClick={() => picker.current?.click()}>
-            {t.importAction}
-          </button>
-          <button disabled={!parsed.success} onClick={exportFile}>
-            {t.exportAction}
-          </button>
+          {!guided && (
+            <>
+              <button disabled={busy} onClick={() => picker.current?.click()}>
+                {t.importAction}
+              </button>
+              <button disabled={!parsed.success} onClick={exportFile}>
+                {t.exportAction}
+              </button>
+            </>
+          )}
         </div>
+        {guided && <p>{dirty ? t.saveGuide : state.draft ? t.publishGuide : t.live}</p>}
         <div className="work-group">
-          <a href="/" target="_blank" rel="noreferrer">
-            {t.viewLive}
-          </a>
-          {canPublish && (
+          {!guided && (
+            <a href="/" target="_blank" rel="noreferrer">
+              {t.viewLive}
+            </a>
+          )}
+          {canPublish && !guided && (
             <button disabled={busy || dirty || !state.canRollback} onClick={() => review("rollback")}>
               {t.rollback}
             </button>
           )}
-          <button
-            className={canPublish ? undefined : "work-primary"}
-            disabled={busy || !dirty || !parsed.success}
-            onClick={() => run(() => update("save"))}
-          >
-            {t.save}
-          </button>
-          {canPublish && (
+          {(!guided || dirty) && (
+            <button
+              className={guided || !canPublish ? "work-primary" : undefined}
+              disabled={busy || !dirty || !parsed.success}
+              onClick={() => run(() => update("save"))}
+            >
+              {t.save}
+            </button>
+          )}
+          {canPublish && (!guided || (!dirty && state.draft)) && (
             <button
               className="work-primary"
               disabled={busy || dirty || !state.draft}
               onClick={() => review("publish")}
             >
               {t.publish}
+            </button>
+          )}
+          {guided && !dirty && !state.draft && (
+            <button className="work-primary" disabled={busy} onClick={() => goTo("event")}>
+              {t.nextEvent} →
             </button>
           )}
         </div>

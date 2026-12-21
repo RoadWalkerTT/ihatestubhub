@@ -1,16 +1,34 @@
 import { useOperations, displayError } from "./language";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import { request, type EventRecord } from "@/lib/api";
+
+function suggestSlug(name: string, taken: Set<string>) {
+  if (!name.trim()) return "";
+  const words = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 90)
+    .replace(/^-|-$/g, "");
+  // Names in non-Latin scripts still get an editable, valid address.
+  const base = words.length >= 2 ? words : "event";
+  let slug = base;
+  for (let n = 2; taken.has(slug); n++) slug = base + "-" + n;
+  return slug;
+}
 
 export function CreateEvent({
   expanded = false,
   free = false,
+  existingEvents,
   onCreated,
   initialCurrency
 }: {
   expanded?: boolean;
   free?: boolean;
+  existingEvents?: EventRecord[];
   onCreated: (event: EventRecord) => Promise<void>;
   initialCurrency: string;
 }) {
@@ -20,9 +38,15 @@ export function CreateEvent({
   const [error, setError] = useState("");
   const [currency, setCurrency] = useState(initialCurrency);
   const [policy, setPolicy] = useState("");
+  const [name, setName] = useState("");
+  const [customSlug, setCustomSlug] = useState<string>();
+  const taken = useMemo(() => new Set(existingEvents?.map((event) => event.slug)), [existingEvents]);
+  const slug = customSlug ?? (free ? suggestSlug(name, taken) : "");
+  const duplicate = taken.has(slug);
   const decimals = getCurrencySpec(currency).decimals;
 
   async function submit(form: HTMLFormElement) {
+    if (busy || duplicate) return;
     setBusy(true);
     setError("");
     setResult("");
@@ -54,6 +78,8 @@ export function CreateEvent({
         tiers: EventRecord["tiers"];
       }>("/api/events", { method: "POST", body: JSON.stringify(body) });
       form.reset();
+      setName("");
+      setCustomSlug(undefined);
       setPolicy("");
       setResult(t.created);
       await onCreated({ ...event, tiers, lotteryEntryCount: 0 });
@@ -63,6 +89,34 @@ export function CreateEvent({
       setBusy(false);
     }
   }
+  const ticketFields = (
+    <>
+      <label>
+        {t.tier}
+        <input name="tier" defaultValue={t.general} required />
+      </label>
+      <label>
+        {t.currency}
+        <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+          {SUPPORTED_CURRENCIES.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t.faceValue} ({currency})
+        <input
+          name="price"
+          type="number"
+          readOnly={free}
+          defaultValue={free ? "0" : undefined}
+          min="0"
+          step={decimals === 0 ? 1 : 0.01}
+          required
+        />
+      </label>
+    </>
+  );
   return (
     <details open={expanded} className="work-card work-create">
       <summary>{t.createEvent}</summary>
@@ -77,12 +131,38 @@ export function CreateEvent({
         <div className="work-pair">
           <label>
             {t.eventName}
-            <input name="name" minLength={2} maxLength={100} required />
+            <input
+              name="name"
+              minLength={2}
+              maxLength={100}
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
-          <label>
-            {t.slug}
-            <input name="slug" placeholder="summer-show" pattern="[a-z0-9][a-z0-9\-]{1,100}" required />
-          </label>
+          <div>
+            <label>
+              {t.slug}
+              <input
+                name="slug"
+                value={slug}
+                onChange={(e) => setCustomSlug(e.target.value)}
+                placeholder="summer-show"
+                pattern="[a-z0-9][a-z0-9\-]{1,100}"
+                autoCapitalize="none"
+                spellCheck={false}
+                title={t.slugHint}
+                aria-invalid={duplicate || undefined}
+                required
+              />
+            </label>
+            {duplicate && <p role="alert">{t.slugTaken}</p>}
+            {free && customSlug !== undefined && (
+              <button type="button" className="guide-reset" onClick={() => setCustomSlug(undefined)}>
+                {t.suggestSlug}
+              </button>
+            )}
+          </div>
           <label>
             {t.city}
             <input name="city" minLength={2} required />
@@ -94,6 +174,10 @@ export function CreateEvent({
           <label>
             {t.start}
             <input type="datetime-local" name="start" required />
+          </label>
+          <label>
+            {t.capacity}
+            <input type="number" name="capacity" required min={1} max={1000000} />
           </label>
           <label>
             {t.policy}
@@ -117,42 +201,21 @@ export function CreateEvent({
           </label>
           {POLICY_PRESETS[policy as keyof typeof POLICY_PRESETS]?.identityVerificationLevel ===
             "SMS_CARRIER_VERIFIED" && (
-            <label key={policy}>
+            <label key={policy} className="entry-method">
               <input type="checkbox" name="emailOnly" /> {t.emailOnly}
             </label>
           )}
-          <label>
-            {t.tier}
-            <input name="tier" defaultValue={t.general} required />
-          </label>
-          <label>
-            {t.capacity}
-            <input type="number" name="capacity" required min={1} max={1000000} />
-          </label>
-          <label>
-            {t.currency}
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-              {SUPPORTED_CURRENCIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t.faceValue} ({currency})
-            <input
-              name="price"
-              type="number"
-              readOnly={free}
-              defaultValue={free ? "0" : undefined}
-              min="0"
-              step={decimals === 0 ? 1 : 0.01}
-              required
-            />
-          </label>
+          {!free && ticketFields}
         </div>
+        {free && (
+          <details className="guide-tickets">
+            <summary>{t.ticketOptions} · {currency} 0</summary>
+            <div className="work-pair">{ticketFields}</div>
+          </details>
+        )}
         {error && <p role="alert">{error}</p>}
         {result && <p role="status">{result}</p>}
-        <button disabled={busy} className="work-primary">
+        <button disabled={busy || duplicate} className="work-primary">
           {t.publishEvent}
         </button>
       </form>

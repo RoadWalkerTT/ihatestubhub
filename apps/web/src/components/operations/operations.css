@@ -551,7 +551,7 @@
   font-weight: 650;
   cursor: pointer;
 }
-.work-create[open] summary,
+.work-create[open] > summary,
 .work-report details p {
   margin-bottom: 14px;
 }
@@ -924,14 +924,67 @@
   color: var(--sea);
   font-weight: 600;
 }
-.guide-tools {
-  width: 100%;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--edge);
-}
 .guide-tools p {
   flex: 1;
   text-align: center;
+}
+.guide-tools button.work-primary,
+.guide .work-create button.work-primary {
+  min-height: 42px;
+  font-size: 15px;
+  padding-inline: 18px;
+}
+.guide .guide-reset {
+  border: 0;
+  padding: 5px 0;
+  color: var(--sea);
+  text-decoration: underline;
+}
+.work-create [role="alert"] {
+  color: #962828;
+}
+.guide .work-create .work-pair {
+  gap: 14px 20px;
+}
+.guide .entry-method {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  align-self: end;
+  min-height: 40px;
+  cursor: pointer;
+}
+.guide .entry-method input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--sea);
+}
+.guide-tickets {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+  color: var(--sea);
+}
+.guide-tickets[open] > summary {
+  margin-bottom: 12px;
+}
+.guide-published {
+  text-align: left;
+  padding: 18px 24px;
+  overflow-wrap: anywhere;
+}
+.guide-published strong {
+  display: block;
+  font-size: 17px;
+  margin-bottom: 3px;
+}
+.guide-published a {
+  background: var(--sea);
+  color: white;
+  font-weight: 600;
+  text-align: center;
+  padding: 11px 18px;
+  border-radius: 8px;
 }
 .guide .work-success {
   border-radius: 10px;
@@ -998,7 +1051,7 @@
     padding-block: 10px;
   }
 }
-.guide .work-create summary {
+.guide .work-create > summary {
   font:
     bold 28px/1.2 Georgia,
     serif;
@@ -1100,6 +1153,14 @@
   .guide-tools p {
     flex-basis: 100%;
     order: -1;
+  }
+  .guide-published a {
+    width: 100%;
+    margin-top: 6px;
+  }
+  .guide-published,
+  .guide .work-create {
+    padding: 16px;
   }
   .work-bar nav:has(button:nth-child(5)) {
     grid-template-columns: repeat(6, minmax(0, 1fr));

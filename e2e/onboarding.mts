@@ -78,6 +78,7 @@ function observe(studio: BrowserContext, visitor: Page) {
       event.name === "Open day" &&
       event.city === "London" &&
       event.venueName === "Harbor Hall" &&
+      Date.parse(event.startsAt) > Date.now() &&
       event.policyConfig.jurisdictionCode === "UK" &&
       event.policyConfig.identityVerificationLevel === "EMAIL_ONLY" &&
       event.tiers.length === 1 &&
@@ -88,6 +89,8 @@ function observe(studio: BrowserContext, visitor: Page) {
     try {
       await title.waitFor({ state: "visible", timeout: 10_000 });
       elapsedMs.publicEvent = elapsed();
+      const brand = visitor.locator(".brand-lockup .site-title");
+      branded = branded && (await brand.isVisible()) && (await brand.textContent())?.trim() === "Harbor Hall";
     } catch (error) {
       if (!(error instanceof errors.TimeoutError)) throw error;
     }
@@ -140,9 +143,14 @@ export async function runTrial(
         serviceWorkers: "block"
       });
       contexts.push(context);
-      await context.route("**/*", (route) =>
-        new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
-      );
+      await context.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin) return route.continue();
+        // The blank site's optional web fonts are unavailable in this offline trial.
+        if (url.origin === "https://fonts.googleapis.com" && route.request().resourceType() === "stylesheet")
+          return route.fulfill({ contentType: "text/css", body: "" });
+        return route.abort();
+      });
       return context;
     }
     const visitor = await (await profile(guestBrowser)).newPage();
@@ -198,7 +206,7 @@ export async function runTrial(
     await brief.locator("#review").waitFor({ timeout: 4 * 60_000 });
     started = true;
     const studio = await workspace.newPage();
-    await studio.goto("/organizer");
+    await studio.goto("/organizer", { waitUntil: "domcontentloaded" });
     await studio.locator(".work-login input[type=email]").waitFor();
     const finish = observe(workspace, visitor);
     if (drive) await drive(studio, brief);

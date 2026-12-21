@@ -12,7 +12,19 @@ Follow the [local quickstart](../README.md#quickstart-zero-docker-local-developm
 npm run test:e2e -- e2e/onboarding.spec.mts
 ```
 
-The script exercises desktop and phone layouts in Chromium, reloads the inbox and organizer studio, checks the public event and verifies the gate assignment. It also checks an incorrect capacity, an unfinished attempt and the exact 15-minute boundary. The output labels these runs `scripted`. Exclude them from participant results.
+The script exercises desktop and phone layouts in Chromium. It reloads the inbox and studio, verifies the signed-out homepage and checks the gate assignment separately. It also covers hidden listings, edited addresses, an incorrect capacity, an unfinished attempt and the exact 15-minute boundary. The output labels these runs `scripted`. Exclude them from participant results.
+
+## Scripted results
+
+On 2026-12-21, three local Chromium runs used the revised guide and the same fictional task. Each used the suggested address, kept the free ticket defaults and explicitly chose email-only entry. A separate signed-out browser context checked the published site name and the first event on the homepage.
+
+| Studio language and viewport | Website published | Event visible to a visitor | Gate invitation |
+| --- | ---: | ---: | ---: |
+| English, 1366 × 900 | 411 ms | 666 ms | 694 ms |
+| English, 390 × 844 | 432 ms | 715 ms | 717 ms |
+| Traditional Chinese, 390 × 844 | 446 ms | 721 ms | Deferred |
+
+Times are cumulative from the sign-in form. The script fills fields immediately and reads a simulated inbox. These results verify the timer and public listing only. No first-time participants were timed. The 15-minute human target remains open.
 
 ## Run one local participant trial
 
@@ -31,7 +43,7 @@ The script exercises desktop and phone layouts in Chromium, reloads the inbox an
 | `signedIn`, `draft`, `website` | First successful sign-in, draft save and website publication. |
 | `eventCreated` and `publicEvent` | First accepted event and first independent confirmation of that listing. A saved draft or an accepted request alone cannot satisfy the target. |
 | `publication` | Under 15 minutes, 15 minutes or longer, incomplete, or a mismatch with the requested site or event. Only the first event counts. |
-| `branded` and `eventMatchesTask` | Checks the published template and title, event details, UK policy, email-only entry, free price and 40 places. |
+| `branded` and `eventMatchesTask` | Checks the published template, visible site name, event details, future start, UK policy, email-only entry, free price and 40 places. |
 | `gate` and `elapsedMs.gate` | The requested worker has an active invitation for this event and gate. The timestamp measures time from the same start. |
 | `help` and `timedOut` | Self-reported areas needing help and whether the 30-minute limit ended the run. A timeout may leave the help response unknown. |
 
