@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checkRelayCA, guidedEntry, installation, privateDirectory, setup } from "./setup.mjs";
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
+import { verifyInstallation } from "./setup-verify.mjs";
 import { maintenance } from "./setup-recovery.mjs";
 import { managedMail, nextStep, usageReport } from "./managed-hosting.mjs";
 import {
@@ -141,6 +142,71 @@ const health = {
   demoSandboxMode: false,
   paymentProvider: "mock-psp"
 };
+
+test("HTTPS verification checks the configured origin and requires a fresh organizer code sign-in", async () => {
+  const probes = [];
+  const log = [];
+  const scripts = [];
+  const compose = (_args, { input }) => {
+    scripts.push(input);
+    return scripts.length === 1 ? "1800000000.123456" : "t";
+  };
+  await verifyInstallation(state, compose, (line) => log.push(line), {
+    probe: async (url) => {
+      assert.equal(url.origin, env.SELF_HOST_ORIGIN);
+      probes.push(url.pathname);
+      return [true, health, { status: "ready" }][probes.length - 1];
+    },
+    confirm: async () => scripts.length === 1
+  });
+  assert.deepEqual(probes, ["/organizer", "/api-proxy/health", "/api-proxy/ready"]);
+  assert.match(scripts[1], /created_at > to_timestamp\(1800000000\.123456\)/);
+  assert.match(scripts[1], /s.revoked_at IS NULL/);
+  assert.match(scripts[1], /c.consumed_at IS NOT NULL/);
+  assert.match(log.at(-1), /New organizer code sign-in confirmed/);
+  for (const value of [env.ORGANIZER_EMAIL, env.OTP_DELIVERY_URL, env.OTP_DELIVERY_TOKEN])
+    assert.ok(![...scripts, ...log].join("").includes(value));
+});
+
+test("verification fails closed on bad HTTPS, wrong API, cancellation or an old session", async () => {
+  for (const failure of ["hostname", "API", "demo", "dependencies", "cancel", "old session", "storage"]) {
+    let prompted = false;
+    const messages = [];
+    const compose = (_args, { input }) => {
+      if (failure === "storage") throw new Error(env.ORGANIZER_EMAIL);
+      return input.includes("clock_timestamp") ? "1800000000" : "f";
+    };
+    await assert.rejects(
+      verifyInstallation(state, compose, (line) => messages.push(line), {
+        probe: async ({ pathname }) => {
+          if (failure === "hostname") throw new Error(env.OTP_DELIVERY_TOKEN);
+          if (pathname === "/organizer") return true;
+          if (pathname.endsWith("/ready"))
+            return { status: failure === "dependencies" ? "offline" : "ready" };
+          return {
+            ...health,
+            demoSandboxMode: failure === "demo",
+            dbDriver: failure === "API" ? "pglite" : "postgres"
+          };
+        },
+        confirm: async () => {
+          prompted = true;
+          return failure !== "cancel";
+        }
+      }),
+      (error) => {
+        messages.push(error.message);
+        return true;
+      }
+    );
+    assert.equal(prompted, ["cancel", "old session"].includes(failure));
+    assert.doesNotMatch(messages.join(" "), /New organizer code sign-in confirmed/);
+    assert.ok(
+      !messages.join(" ").includes(env.OTP_DELIVERY_TOKEN) &&
+        !messages.join(" ").includes(env.ORGANIZER_EMAIL)
+    );
+  }
+});
 
 async function report({
   services = "postgres\nredis\napi\nweb",

@@ -1,11 +1,10 @@
 // Exercise the actual installer in a fresh private directory. All credentials,
 // HTTPS traffic and persistent volumes belong to this disposable rehearsal.
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -21,7 +20,7 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { certificate, portNumber, removeBuilds, startRelay } from "./install-fixture.mjs";
 import { dockerFor, localDocker, readPrivate, sql } from "./company-stack.mjs";
 import { administer, companyReady } from "./company-admin.mjs";
 import { checkScanners, remainingPass } from "./rehearsal-scanners.mjs";
@@ -59,16 +58,6 @@ function run(args, inputs = {}, expected = 0) {
   return result;
 }
 
-async function portNumber() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  server.close();
-  await once(server, "close");
-  return port;
-}
-
 // Model the trusted TLS terminator's loopback hop to the web container.
 function site(port, path, data, cookie, hostname = host) {
   return new Promise((resolve, reject) => {
@@ -99,24 +88,6 @@ function site(port, path, data, cookie, hostname = host) {
   });
 }
 
-const receiver = `
-const https=require("node:https");
-let input="";
-process.stdin.on("data",part=>input+=part).on("end",()=>{
-  const {cert,key,email,staffInbox,token}=JSON.parse(input);
-  const server=https.createServer({cert,key},async (req,res)=>{
-    let raw="";
-    for await (const part of req) raw+=part;
-    const body=JSON.parse(raw);
-    if(req.url!=="/send"||req.headers.authorization!=="Bearer "+token||![email,staffInbox].includes(body.email)){
-      res.writeHead(403).end();return;
-    }
-    process.stdout.write(body.code+"\\n");
-    res.writeHead(202).end();
-  });
-  server.listen(8443,"0.0.0.0",()=>console.log("ready"));
-});`;
-
 const hostedRoot = join(tmp, "managed");
 const hostedDir = join(hostedRoot, "harbor");
 const hostedFile = join(hostedDir, "instance.private.json");
@@ -128,28 +99,7 @@ try {
   const cert = join(dir, "relay-ca.pem"),
     key = join(tmp, "key.pem");
   mkdirSync(dir, { mode: 0o700 });
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-nodes",
-      "-newkey",
-      "rsa:2048",
-      "-x509",
-      "-days",
-      "1",
-      "-subj",
-      "/CN=relay",
-      "-addext",
-      "subjectAltName=DNS:relay",
-      "-keyout",
-      key,
-      "-out",
-      cert
-    ],
-    { stdio: "pipe" }
-  );
-  chmodSync(cert, 0o644);
+  certificate("relay", key, cert);
   const config = {
     SELF_HOST_ORIGIN: "https://" + host,
     SELF_HOST_PORT: String(port),
@@ -238,37 +188,8 @@ try {
   // driver or external mail provider. Only the public certificate is mounted.
   console.log("Private web proxy and host routing passed. Starting the test relay.");
   const image = compose(["images", "-q", "api"]);
-  relay = spawn(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "--log-driver",
-      "none",
-      "-i",
-      "--name",
-      name,
-      "--network",
-      state.project + "_default",
-      "--network-alias",
-      "relay",
-      image,
-      "node",
-      "-e",
-      receiver
-    ],
-    { env: docker, stdio: ["pipe", "pipe", "pipe"] }
-  );
-  const lines = createInterface({ input: relay.stdout })[Symbol.asyncIterator]();
-  relay.stdin.end(
-    JSON.stringify({
-      key: readFileSync(key, "utf8"),
-      cert: readFileSync(cert, "utf8"),
-      email,
-      staffInbox,
-      token
-    })
-  );
+  relay = startRelay({ name, image, project: state.project, docker, email, staffInbox, token, key, cert });
+  const { lines } = relay;
   assert.ok((await lines.next()).value === "ready", "Local test relay did not start.");
   const path = "/api-proxy/api/auth/";
   async function signIn(address = email) {
@@ -640,12 +561,17 @@ try {
   const ledger = join(hostedDir, "hosting", "account.json");
   unlinkSync(ledger);
   assert.equal((await waitForHosting(503)).error, "Hosting account unavailable.");
-  assert.equal((await site(webPort, "/api-proxy/api/organizer/finance", undefined, managedCookie)).status, 200);
+  assert.equal(
+    (await site(webPort, "/api-proxy/api/organizer/finance", undefined, managedCookie)).status,
+    200
+  );
   company(["billing-restore", "harbor"]);
   const restoredBilling = (await waitForHosting(200)).hosting;
   assert.equal(restoredBilling.invoices[0].status, "paid");
   assert.equal(restoredBilling.invoices[0].id, account.invoices[0].id);
-  console.log("Hosting limits, backup while overdue, settlement and billing recovery verified through the managed site.");
+  console.log(
+    "Hosting limits, backup while overdue, settlement and billing recovery verified through the managed site."
+  );
   assert.ok(readPrivate(hostedFile).identityPeppers[restoredHosted] === state.credentials.IDENTITY_PEPPER);
   assert.ok(
     !readFileSync(join(hostedDir, snapshot + ".dump.json"), "utf8").includes(
@@ -857,22 +783,7 @@ try {
     const state = readPrivate(file);
     assert.match(state.project, /^fairfirst-[a-f0-9]{24}$/);
     dockerFor({ ...state, current: "tickets" }, dir)(["down", "-v", "--rmi", "local"]);
-    // Some Compose versions already untag the release images during down.
-    for (const service of ["api", "web"]) {
-      const repo = state.project + "-" + service;
-      const refs = execFileSync(
-        "docker",
-        ["image", "ls", "--filter", "reference=" + repo + ":*", "--format", "{{.Repository}}:{{.Tag}}"],
-        { env: docker, encoding: "utf8" }
-      ).trim();
-      if (!refs) continue;
-      for (const ref of refs.split("\n")) {
-        assert.ok(
-          ref.startsWith(repo + ":") && /^(latest|recovery_[a-f0-9]{24})$/.test(ref.slice(repo.length + 1))
-        );
-        execFileSync("docker", ["image", "rm", ref], { env: docker, stdio: "pipe" });
-      }
-    }
+    removeBuilds(state.project, docker);
   }
   rmSync(tmp, { recursive: true, force: true });
 }

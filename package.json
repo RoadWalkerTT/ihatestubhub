@@ -9,7 +9,7 @@
     "apps/*"
   ],
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "test ! -e .git || git config core.hooksPath .githooks || true",
     "site:check": "node scripts/check-site.mjs",
     "security:scan": "node scripts/check-secrets.mjs",
     "security:test": "node --test scripts/check-secrets.test.mjs",
@@ -23,6 +23,7 @@
     "test:containers": "node scripts/test-containers.mjs",
     "test:e2e": "playwright test",
     "trial:replicas": "node scripts/trial-replicas.mjs",
+    "trial:install": "node scripts/trial-install.mjs",
     "trial:recovery": "node scripts/trial-recovery.mjs",
     "trial:dispute": "node scripts/trial-recovery.mjs --connect-dispute",
     "trial:hosted": "node scripts/trial-hosted.mjs",

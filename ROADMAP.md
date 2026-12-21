@@ -41,6 +41,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P1.1** · Guide a first-time operator from a private installation to organizer sign-in. Rehearse setup, code delivery, login, restart and logout with disposable Docker services and a local HTTPS relay. Keep credentials outside the checkout.
 - [x] **P1.2** · Show [local readiness results, fixes and retry commands](docs/SELF_HOSTING.md#read-the-readiness-report). Rehearse outdated API settings and recovery from a stopped service. Identify optional payment and identity services in [offline provider checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
 - [x] **P1.3 · Local rehearsal** · [Back up, restore and upgrade a copy](docs/SELF_HOSTING.md#back-up-and-rehearse-a-restore). Verify that published settings, issued tickets and signed admissions survive. Exercise failed activation and rollback with the previous images.
+- [ ] **P1.4 · Clean installation rehearsal** · Install a tracked source snapshot with a fresh home, empty dependency cache and disposable Docker storage. Exercise the documented npm commands, HTTPS routing, organizer sign-in, restart, backup and restore. Rehearse an upgrade from an earlier installer revision separately.
+- [ ] **P1.4 · Independent host verification** · Have a new operator install on a separate machine. Verify public DNS, trusted HTTPS, sign-in through a real inbox and restoration of a protected backup. Record hands-on time, assistance and blockers. Check a released-version upgrade when compatible releases exist.
 
 ### P2 · Website templates and organizer onboarding
 
