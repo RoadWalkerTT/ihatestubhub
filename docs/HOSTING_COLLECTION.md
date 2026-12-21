@@ -132,7 +132,7 @@ Two issues surfaced during the earlier attempts. Stripe delivered a dispute befo
 
 A separate Stripe read covered all diagnostic attempts and reruns in the temporary sandbox. Each of six paid test invoices belonged to a different temporary project and had one paid invoice payment. Two other invoices were void. Two refunds succeeded on different invoices, three charges were marked disputed and three setup sessions expired. No customers or open invoices remained. The callback listener stopped and the temporary profile was removed. Stripe retains the test history. No live payments or organizer ticket accounts were used.
 
-The automated check did not enter card details on a hosted page or complete a bank challenge. Use the separate organizer walkthrough below for those steps.
+The [interactive trial](#hosted-organizer-result) separately covered hosted card entry and a test bank challenge.
 
 ## Rehearse with an organizer
 
@@ -162,6 +162,30 @@ npm run trial:hosted
 Record a pass only when the terminal prints `Stripe hosted organizer passed`. Keep only the date, revision and redacted result. Each organizer step allows up to 15 minutes. On timeout or interruption, inspect the dedicated sandbox before retrying. The trial attempts to expire pending Checkout, void open invoices and remove its own verified customer. Paid test records can remain. A rerun creates a fresh project.
 
 If sign-in fails, use a new private Chromium window, the printed loopback address and the latest code from this trial. If the challenge is missing, check the card selection, CLI forwarding and charge read permissions. Leave live collection disabled.
+
+The final status line names the step that stopped the check. Keep raw logs, identifiers and screenshots private.
+
+| Stopped at | What to check |
+| --- | --- |
+| Waiting for approval | Return to Hosting in the same browser session. Confirm the checkbox and approve the displayed card and terms before the trial times out. |
+| Replacement test card selection or method change | Check the suffix beside the consent checkbox. The currently active card remains visible until approval. Choose the new test card in Checkout. |
+| Sandbox customer match or invoice lookup | Check that the sandbox is dedicated to hosting and the key can read invoices. The trial stops before billing if it finds an existing invoice for the new customer. |
+| Authentication request or payment callback | Check the invoice status and event delivery in the sandbox before starting another run. A completed setup alone cannot settle the invoice. |
+| 3D Secure challenge flow or result | Inspect the payment's authentication details. A frictionless result does not demonstrate that an organizer completed a challenge. |
+| Test customer cleanup | Check only this trial's customer, open invoices and unfinished Checkout sessions in the sandbox. |
+
+### Hosted organizer result
+
+**Passed on 2026-12-21 UTC, reported by the operator.** The operator completed `npm run trial:hosted` with the checks in `9de4379` and shared the final success line. A person used Stripe's hosted pages in a sandbox. The organizer account, sign-in delivery and company ledger were local and disposable.
+
+| Check | Evidence required for the reported pass |
+| --- | --- |
+| Consent and replacement | The same administrator approved two distinct methods for the same plan and UTC period. The trial found no prior invoice for the new test customer. |
+| Authentication | Billing used the replacement method. The receiver verified `invoice.payment_action_required`. The organizer opened the hosted invoice from Hosting and completed a 3D Secure challenge. The linked test charge showed an authenticated challenge. |
+| Payment | The receiver verified `invoice.paid`. The paid invoice and captured USD 19 payment matched the approved method and customer. |
+| Withdrawal and cleanup | The same administrator withdrew approval. Advancing the local clock to the next UTC month left the original payment unchanged, collection disabled and no second attempt or invoice. Stripe confirmed deletion of the temporary customer. |
+
+The first run with `a4efa87` stopped during the replacement checks before billing. Its combined error message did not establish the cause. The successful rerun used separate checks for consent, customer binding and invoice lookup. No live collection, real bank transaction or external email delivery was tested.
 
 ### Manual check with a provisioned company
 
@@ -246,4 +270,4 @@ A signed callback or explicit sync can discover a dispute. Review the evidence d
 
 The collector [finalizes](https://docs.stripe.com/api/invoices/finalize) one invoice with automatic advancement disabled and [requests payment](https://docs.stripe.com/api/invoices/pay) using a persisted attempt number and [idempotency key](https://docs.stripe.com/api/idempotent_requests). It excludes unrelated pending items and verifies the exact amount and currency. Hosting stores whole TWD, so the adapter converts TWD to hundredths for [Stripe charges](https://docs.stripe.com/currencies). JPY remains in whole units.
 
-Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. The [external recovery result](#p46-external-verification-result) covers the provider API and signed events, including dispute closure. Complete the [hosted organizer walkthrough](#rehearse-with-an-organizer) before considering live collection.
+Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. The [external recovery result](#p46-external-verification-result) covers the provider API and signed events, including dispute closure. The [interactive organizer result](#hosted-organizer-result) covers hosted consent, authentication and withdrawal in a sandbox. Live collection remains disabled.

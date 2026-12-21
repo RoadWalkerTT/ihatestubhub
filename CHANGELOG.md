@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
-- Added an [interactive organizer trial](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) for two card approvals, a signed payment with a 3D Secure challenge and withdrawal before renewal. A separate local simulation exercises the workflow without Stripe credentials.
+- Added an [interactive organizer trial](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) with separate diagnostics for card replacement and payment checks. The [operator-confirmed Stripe sandbox run](docs/HOSTING_COLLECTION.md#hosted-organizer-result) verified two card approvals, a signed payment with a 3D Secure challenge and withdrawal before renewal. A separate local simulation exercises the workflow without Stripe credentials.
 - Added [batch provisioning and private web replica lookups](docs/REPLICAS.md). Operators can preview new companies, retry incomplete builds and suspend an existing site during a batch. Web replicas reject stale or unavailable registry responses.
 - Added a [guided Stripe sandbox check](docs/HOSTING_COLLECTION.md#connect-for-dispute-closure) with hidden credential prompts and a read-only preflight. The operator reported that signed dispute closure passed and collection stayed paused after a win.
 - Fixed Stripe disputes arriving before a hosting payment response. The [external recovery trial](docs/HOSTING_COLLECTION.md#p46-external-verification-result) verified refund recovery and a signed dispute opening with a restricted test key. Unverified dispute outcomes block collection and refunds.
