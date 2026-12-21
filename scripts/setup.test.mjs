@@ -13,10 +13,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { checkRelayCA, guidedEntry, installation, privateDirectory, setup } from "./setup.mjs";
 import { configuration, diagnose } from "./setup-diagnostics.mjs";
-import { verifyInstallation } from "./setup-verify.mjs";
+import { confirmLogin, verifyInstallation } from "./setup-verify.mjs";
 import { maintenance } from "./setup-recovery.mjs";
 import { managedMail, nextStep, usageReport } from "./managed-hosting.mjs";
 import {
@@ -142,6 +143,19 @@ const health = {
   demoSandboxMode: false,
   paymentProvider: "mock-psp"
 };
+
+test("the sign-in prompt only accepts yes, hides input and cancels on interrupt or EOF", async () => {
+  for (const answer of ["yes\n", "\n", "private-input\n", "\x03", "\x04", ""]) {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    input.isTTY = output.isTTY = true;
+    const result = confirmLogin(input, output);
+    input.end(answer);
+    assert.equal(await result, answer === "yes\n");
+    assert.doesNotMatch(output.read().toString(), /private-input/);
+  }
+  await assert.rejects(confirmLogin(new PassThrough(), new PassThrough()), /interactive terminal/);
+});
 
 test("HTTPS verification checks the configured origin and requires a fresh organizer code sign-in", async () => {
   const probes = [];

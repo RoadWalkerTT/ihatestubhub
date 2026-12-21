@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added [timed local organizer trials](docs/ORGANIZER_TRIAL.md) with independent public visibility checks and separate reports for automated rehearsals and first-time participants.
 
 ### Guided self-hosting
+- Added [clean installation and upgrade trials](docs/FRESH_INSTALL.md) from committed source archives. The new `npm run setup -- verify` checks the HTTPS site and requires a fresh organizer code sign-in against the installed database.
 - Added `npm run setup` for a [single-team free-event installation](docs/SELF_HOSTING.md) with persistent PostgreSQL, Redis and a loopback web service. The installer generates private credentials outside the checkout. Operators supply HTTPS and a code delivery relay.
 - Added status and stop commands and a disposable Docker test for organizer sign-in and restart.
 - Added [readiness diagnostics](docs/SELF_HOSTING.md#read-the-readiness-report) to setup and status. The report identifies stopped services, outdated API settings and organizer access issues with fixes and retry commands.

@@ -173,7 +173,7 @@ async function exercise() {
   for (const service of ["postgres", "redis", "api"]) assert.ok(!services[service].ports?.length);
   assert.equal(services.web.ports.length, 1);
   assert.equal(services.web.ports[0].host_ip, "127.0.0.1");
-  progress("Checking HTTPS, host routing, the private inbox and a free event");
+  progress("Connecting the private test relay");
   relay = startRelay({
     name,
     project,
@@ -185,10 +185,16 @@ async function exercise() {
     image: compose(["images", "-q", "api"])
   });
   assert.equal((await relay.lines.next()).value, "ready");
+  progress("Checking certificate names and HTTP host routing separately");
   proxy = await trialProxy(tmp, host, port);
   const { site } = proxy;
+  await assert.rejects(site("/api-proxy/ready", undefined, undefined, host, "other.example.invalid"), {
+    code: "ERR_TLS_CERT_ALTNAME_INVALID"
+  });
   assert.equal((await site("/api-proxy/ready", undefined, undefined, "other.example.invalid")).status, 421);
+  progress("Signing in through the HTTPS proxy and test inbox");
   const first = await signIn(site, relay.lines, email);
+  progress("Creating and checking the free event");
   const event = {
     slug: "first-free-event",
     name: "Community day",

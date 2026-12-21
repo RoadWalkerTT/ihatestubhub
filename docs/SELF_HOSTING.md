@@ -59,10 +59,18 @@ The installer leaves your DNS, reverse proxy and certificate management unchange
 
 ## 4. Sign in as the organizer
 
-1. Open the `/organizer` link printed by setup. Request a code for the organizer inbox you supplied.
-2. Enter the six-digit code from that inbox. The code expires after ten minutes. Confirm the organizer studio opens.
-3. While signed in, run `npm run setup -- status`. Look for **An organizer session is active.** This is a local check for an unexpired administrator session. Confirm the site and inbox yourself before inviting staff.
+After connecting the HTTPS hostname, start the optional interactive check from the server.
+
+```sh
+npm run setup -- verify
+```
+
+1. The command checks local services and the configured HTTPS pages for the studio, API health and readiness. It uses the server's resolver and certificate trust settings. Redirects and invalid certificates fail verification.
+2. When prompted, open the printed `/organizer` link in a new private browser window. Request a fresh code for the original organizer inbox. Enter the code **only in the browser**. The installer never asks for the code.
+3. Keep the studio open and type `yes` in the terminal within ten minutes. The check looks for a newly consumed code and a new active session for that administrator in the installation database. Existing sessions and passkey-only sign-ins do not qualify. Press Enter to cancel. Run the command again for a new attempt.
 4. Select **Get started** to [choose a template, publish a free event and invite gate staff](ORGANIZER.md#publish-your-first-free-event). Choose email-only access if appropriate for the event. Rehearse [venue scanning](VENUE_SCANNING.md) with a separate staff account.
+
+For a new server, also [test from another network and verify recovery](FRESH_INSTALL.md#try-a-separate-host). The interactive check only observes the server's DNS view and local sign-in records.
 
 ## Read the readiness report
 
@@ -87,6 +95,7 @@ Run these commands as the same user with the same data directory.
 | Command | Effect |
 | --- | --- |
 | `npm run setup -- status` | Checks the local web proxy, API dependencies, launch settings and organizer session. Sends no email. |
+| `npm run setup -- verify` | Checks HTTPS and asks you to sign in with a new code from your inbox. The browser requests the code. |
 | `npm run setup -- stop` | Stops the containers and retains their data. Schedule this outside sales and gate operations. |
 | `npm run setup` | Resumes the installation with saved settings and existing images. Retry an interrupted first build with this command. |
 | `npm run setup -- backup` | Takes a private snapshot and prints its backup ID. |
@@ -153,5 +162,7 @@ Sign in again through restricted HTTPS access. Check the published site, ticket 
 | Storage binding fails | Stop and recover the original volume and matching private file. Do not initialize a new site over existing data. |
 
 ## Test the installer locally
+
+Use [`npm run trial:install`](FRESH_INSTALL.md) to start from a clean source archive without relying on the existing workspace build or npm cache.
 
 After `npm ci` and `npm run build`, run `npm run test:setup` with Docker and OpenSSL. It uses disposable projects and a local HTTPS mail receiver. It checks for outdated settings, stops Redis, verifies that status leaves it stopped and recovers with setup. It also checks the organizer page, sign-in, secure cookies, publication of a free event, restart and logout through the web proxy. The same run publishes a website, issues two tickets and records one signed admission. It rejects damaged and wrong-project backups, simulates an older schema with a missing index, checks the upgrade, exercises failed activation and rolls back. It also tests moving to managed hosting and back, including a gate invitation on the managed site. Separate command processes exchange an encrypted package and exercise rollback after a simulated data change. It uses the current checkout and disposable services. Public DNS, a public TLS certificate, real inbox delivery and upgrades between released versions need separate verification.

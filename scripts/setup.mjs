@@ -191,7 +191,10 @@ export async function guidedEntry(env, mailOnly = false) {
       })
     });
   const abort = new AbortController();
-  if (terminal) terminal.on("SIGINT", () => abort.abort());
+  if (terminal) {
+    terminal.once("SIGINT", () => abort.abort());
+    terminal.once("close", () => abort.abort());
+  }
   try {
     for (const [key, label] of fields) {
       let value = env[key];

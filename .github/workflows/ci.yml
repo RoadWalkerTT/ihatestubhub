@@ -80,6 +80,8 @@ jobs:
         run: npm run test:cloud
       - name: Exercise Linux containers and dependency recovery
         run: npm run test:containers
+      - name: Install a clean source archive with an isolated home and verify HTTPS sign-in
+        run: npm run trial:install
       - name: Rehearse two-company provisioning and database recovery
         run: |
           npm ci

@@ -41,12 +41,13 @@ export async function trialProxy(dir, host, port) {
     lookup: (_name, _opts, done) => done(null, "127.0.0.1", 4)
   });
   const url = new URL("https://" + host + ":" + httpsPort);
-  const site = (path, data, cookie, hostname = host) =>
+  const site = (path, data, cookie, hostname = host, servername = host) =>
     new Promise((resolve, reject) => {
       const req = request(
         new URL(path, url),
         {
           agent,
+          servername,
           method: data ? "POST" : "GET",
           signal: AbortSignal.timeout(12000),
           headers: {

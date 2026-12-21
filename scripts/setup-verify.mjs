@@ -36,11 +36,11 @@ export function siteProbe(url, agent = false) {
   });
 }
 
-async function confirmLogin() {
-  if (!process.stdin.isTTY || !process.stderr.isTTY)
+export async function confirmLogin(input = process.stdin, output = process.stderr) {
+  if (!input.isTTY || !output.isTTY)
     throw new SetupError("Run verification in an interactive terminal to confirm a new inbox sign-in.");
   const terminal = createInterface({
-    input: process.stdin,
+    input,
     terminal: true,
     historySize: 0,
     output: new Writable({
@@ -51,7 +51,9 @@ async function confirmLogin() {
   });
   const cancel = new AbortController();
   terminal.once("SIGINT", () => cancel.abort());
-  process.stderr.write("After inbox sign-in, type yes to check this installation. Enter to cancel > ");
+  // EOF must settle the question so setup can release its installation lock.
+  terminal.once("close", () => cancel.abort());
+  output.write("After inbox sign-in, type yes to check this installation. Enter to cancel > ");
   try {
     const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(600000)]);
     return (await terminal.question("", { signal })).trim() === "yes";
@@ -59,7 +61,7 @@ async function confirmLogin() {
     return false;
   } finally {
     terminal.close();
-    process.stderr.write("\n");
+    output.write("\n");
   }
 }
 
