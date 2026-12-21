@@ -4,6 +4,7 @@ import { z } from "zod";
 import { formatMinorUnits } from "@ihatestubhub/core";
 import { directoryFor, readPrivate, stateRoot } from "./company-stack.mjs";
 import { loadAccount, saveBook } from "./billing-store.mjs";
+import { collector, sandboxProvider } from "./hosting-stripe.mjs";
 import { renewAccount } from "./subscriptions.mjs";
 
 const settings = z.strictObject({
@@ -59,12 +60,16 @@ async function notify(config, invoice) {
 }
 
 function pending(loaded) {
-  return loaded.account.invoices.filter((row) => !row.resolution && !loaded.book.accepted[row.id]);
+  // Never send manual payment instructions while collection owns the invoice.
+  return loaded.account.invoices.filter((row) => {
+    const attempt = loaded.book.collection?.attempts[row.id];
+    return !row.resolution && !loaded.book.accepted[row.id] && (!attempt || attempt.status === "released");
+  });
 }
 
 // Scheduled runs issue only for explicitly configured companies. Manual
 // delivery retries existing invoices without creating fresh obligations.
-export async function runBilling(file, ids, scheduled, locked, clock = Date.now) {
+export async function runBilling(file, ids, scheduled, locked, clock = Date.now, provider) {
   let root;
   try {
     root = stateRoot(file);
@@ -73,26 +78,40 @@ export async function runBilling(file, ids, scheduled, locked, clock = Date.now)
   }
   const results = [];
   const failures = [];
-  const now = clock();
   for (const id of ids) {
     const result = { company: id, issued: 0, accepted: 0 };
     try {
       const queue = locked(id, (entry) => {
         if (scheduled && !lstatSync(join(root, id), { throwIfNoEntry: false })) return null;
-        if (!deliveryConfig(file, id)) {
+        const mail = deliveryConfig(file, id);
+        const pilot = scheduled && entry.status === "pending" && entry.host.endsWith(".sandbox.invalid");
+        if (!mail && !pilot) {
           if (scheduled) return null;
           throw new Error();
         }
         const loaded = loadAccount(file, entry);
+        if (!loaded && !mail) return null;
         if (!loaded) throw new Error();
-        if (scheduled) result.issued = renewAccount(loaded, now);
-        return pending(loaded).map((row) => row.id);
+        const auth = loaded.book.collection;
+        const checkPayment =
+          pilot &&
+          auth &&
+          (auth.enabled ||
+            Object.values(auth.attempts).some((row) => !["paid", "released"].includes(row.status)));
+        if (!mail && !checkPayment) return null;
+        if (scheduled && (mail || auth?.enabled)) result.issued = renewAccount(loaded, clock());
+        return { send: mail ? pending(loaded).map((row) => row.id) : [], checkPayment };
       });
       if (!queue) {
         results.push({ ...result, status: "skipped" });
         continue;
       }
-      for (const invoiceId of queue) {
+      if (queue.checkPayment) {
+        result.collection = await collector(file, id, locked, provider ?? sandboxProvider(), clock).sync(
+          "collect"
+        );
+      }
+      for (const invoiceId of queue.send) {
         const message = locked(id, (entry) => {
           const loaded = loadAccount(file, entry);
           const invoice = pending(loaded).find((row) => row.id === invoiceId);
@@ -120,7 +139,7 @@ export async function runBilling(file, ids, scheduled, locked, clock = Date.now)
     throw new Error(
       "Billing incomplete for " +
         failures.join(", ") +
-        ". Check the private delivery settings, relay and account. Review account and retry with the same invoice IDs."
+        ". Check delivery settings, relay, collection and account. Review account and retry with the same invoice IDs."
     );
   return JSON.stringify(results, null, 2);
 }

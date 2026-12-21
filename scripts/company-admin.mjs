@@ -29,6 +29,7 @@ const usage = [
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
   "Hosting: enable-hosting ID | accounts | account ID | bill ID | bill-all | cancel-plan ID",
   "Plans: subscribe ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS | change-plan ID CODE CURRENCY PRICE_MINOR MONTHLY_EVENTS TERMS_DAYS",
+  "Stripe sandbox: collection-on ID | collection-off ID | collection-sync ID | collection-retry ID INVOICE_UUID | collection-release ID INVOICE_UUID | collection-listen ID",
   "Schedule: billing-run | deliver ID | reconcile ID INVOICE_UUID | billing-backup ID | billing-restore ID",
   "Invoices: settle ID INVOICE_UUID | void-invoice ID INVOICE_UUID (see docs/SUBSCRIPTIONS.md)",
   moveHelp,
@@ -199,6 +200,15 @@ function find(registry, id) {
   return entry;
 }
 
+export function lockedCompany(file, company, action) {
+  const release = acquire(file + ".lock");
+  try {
+    return action(find(readRegistry(file), company));
+  } finally {
+    release();
+  }
+}
+
 function acquire(lock) {
   let fd;
   try {
@@ -217,6 +227,11 @@ export async function administer(file, args, checks = liveChecks) {
   if (command === "--help" && args.length === 1) return usage;
   const counts = {
     ...billingCommands,
+    "collection-on": 2,
+    "collection-sync": 2,
+    "collection-retry": 3,
+    "collection-release": 3,
+    "collection-listen": 2,
     "billing-run": 1,
     deliver: 2,
     "enable-hosting": 2,
@@ -251,24 +266,44 @@ export async function administer(file, args, checks = liveChecks) {
   if (command === "challenge") return instructions(find(readRegistry(file), id));
 
   const lock = file + ".lock";
-  if (command === "billing-run" || command === "deliver") {
+  const collection = command.startsWith("collection-") && command !== "collection-off";
+  if (command === "billing-run" || command === "deliver" || collection) {
     const { runBilling } = await import("./billing-run.mjs");
-    // Never wait for a relay while holding the registry lock. Re-open the
-    // current account under lock before every notification and acknowledgement.
-    const locked = (company, action) => {
-      const release = acquire(lock);
-      try {
-        return action(find(readRegistry(file), company));
-      } finally {
-        release();
-      }
-    };
+    // Release the registry lock during relay and provider calls. Re-open
+    // the account under lock before submitting or recording a result.
+    const locked = (company, action) => lockedCompany(file, company, action);
     const registry = readRegistry(file);
     const scheduled = command === "billing-run";
     const ids = scheduled ? registry.companies.map((entry) => entry.id) : [find(registry, id).id];
+    if (command === "collection-listen") {
+      const { listen } = await import("./hosting-callbacks.mjs");
+      try {
+        return await listen(file, id, locked);
+      } catch {
+        throw new Error("Check the hosting sandbox, callback secret and loopback listener port.");
+      }
+    }
     const release = acquire(file + ".billing.lock");
     try {
-      return await runBilling(file, ids, scheduled, locked, checks.now);
+      if (collection) {
+        try {
+          const { collector, sandboxProvider } = await import("./hosting-stripe.mjs");
+          const client = collector(file, id, locked, checks.hostingProvider ?? sandboxProvider(), checks.now);
+          if (command === "collection-on") {
+            await client.enable();
+            return "Sandbox collection enabled for the approved plan. Review account before billing-run.";
+          }
+          const invoiceId = args[2];
+          if (args.length === 3 && !invoiceId) throw new Error();
+          const statuses = await client.sync(command.slice("collection-".length), invoiceId);
+          return JSON.stringify({ company: id, statuses });
+        } catch {
+          throw new Error(
+            "Sandbox collection incomplete. Check the isolated test account, invoice and authorization. Run collection-sync before retrying."
+          );
+        }
+      }
+      return await runBilling(file, ids, scheduled, locked, checks.now, checks.hostingProvider);
     } finally {
       release();
     }

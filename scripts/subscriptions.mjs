@@ -7,6 +7,7 @@ import { loadAccount, saveBook, matchReceipt } from "./billing-store.mjs";
 
 export const billingCommands = {
   accounts: 1,
+  "collection-off": 2,
   "billing-backup": 2,
   "billing-restore": 2,
   reconcile: 3,
@@ -60,13 +61,25 @@ function update(loaded, command, args, now) {
     account.invoices.some((row) => (row.resolution?.at ?? row.issuedAt) > now)
   )
     throw new Error("Check the billing clock before proceeding.");
-  if (command === "subscribe") {
+  const collection = loaded.book.collection;
+  if (collection && ["settle", "reconcile", "void-invoice"].includes(command)) {
+    const attempt = collection.attempts[args[0]];
+    if (attempt && attempt.status !== "released")
+      throw new Error("Provider-managed invoice. Sync it or release it before manual settlement.");
+  }
+  if (command === "collection-off") {
+    if (collection) collection.enabled = false;
+  } else if (command === "subscribe") {
     if (current) throw new Error("Already subscribed. Use change-plan for next month.");
+    if (collection) collection.enabled = false;
     account.changes.push({ effective: period, recordedAt: now, plan: parsePlan(args) });
     issue(account, now);
   } else if (command === "change-plan" || command === "cancel-plan") {
     if (!current) throw new Error("No active plan. Use subscribe.");
     const plan = command === "change-plan" ? parsePlan(args) : null;
+    // A cancellation or a different price requires fresh approval before charging again.
+    if (collection && (!plan || JSON.stringify(plan) !== JSON.stringify(collection.plan)))
+      collection.enabled = false;
     const effective = followingMonth(period);
     if (last.effective !== effective || JSON.stringify(last.plan) !== JSON.stringify(plan))
       account.changes.push({ effective, recordedAt: now, plan });
@@ -102,11 +115,13 @@ function report({ account, book }, now) {
   const invoices = summary.invoices.map((row) => ({
     ...row,
     relayAcceptedAt: book.accepted[row.id] ?? null,
-    receiptMatched: !!book.receipts[row.id]
+    receiptMatched: !!book.receipts[row.id],
+    ...(book.collection && { collection: book.collection.attempts[row.id]?.status ?? "manual" })
   }));
   return {
     company: account.company,
     ...summary,
+    ...(book.collection && { sandboxCollection: book.collection.enabled ? "enabled" : "disabled" }),
     invoices,
     outstandingMinor: outstanding,
     changes: account.changes

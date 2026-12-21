@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { hostingAccount } from "@ihatestubhub/core";
+import { hostingAccount, hostingPlan } from "@ihatestubhub/core";
 import {
   directoryFor,
   hostingDirectory,
@@ -16,16 +16,48 @@ import {
 
 const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+// Keep earlier manual snapshots byte-compatible. A provider binding is optional
+// and private. No Stripe identifiers are published to the tenant API.
+const collection = z.strictObject({
+  accountId: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+  customer: z.string().regex(/^cus_[A-Za-z0-9]+$/),
+  method: z.string().regex(/^pm_[A-Za-z0-9]+$/),
+  enabled: z.boolean(),
+  plan: hostingPlan,
+  since: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
+  attempts: z.record(
+    z.uuid(),
+    z.strictObject({
+      remote: z
+        .string()
+        .regex(/^in_[A-Za-z0-9]+$/)
+        .nullable(),
+      status: z.enum(["draft", "submitted", "failed", "paid", "released"]),
+      number: z.number().int().nonnegative()
+    })
+  )
+});
 const snapshot = z
   .strictObject({
     version: z.literal(1),
     account: hostingAccount,
     accepted: z.record(z.uuid(), z.number().int().positive()),
-    receipts: z.record(z.uuid(), digest)
+    receipts: z.record(z.uuid(), digest),
+    collection: collection.optional()
   })
-  .refine(({ account, accepted, receipts }) => {
+  .refine(({ account, accepted, receipts, collection }) => {
+    const attempts = Object.entries(collection?.attempts ?? {});
+    const ids = attempts.map(([, row]) => row.remote).filter(Boolean);
     const invoices = new Map(account.invoices.map((row) => [row.id, row]));
     return (
+      ids.length === new Set(ids).size &&
+      attempts.every(([id, row]) => {
+        const invoice = invoices.get(id);
+        if (!invoice || (!["draft", "released"].includes(row.status) && !row.remote)) return false;
+        if (row.status === "released") return true;
+        if (row.status === "paid") return invoice.resolution?.kind === "paid";
+        return !invoice.resolution;
+      }) &&
       Object.keys(accepted).every((id) => invoices.has(id)) &&
       Object.keys(receipts).every((id) => invoices.get(id)?.resolution?.kind === "paid") &&
       new Set(Object.values(receipts)).size === Object.keys(receipts).length

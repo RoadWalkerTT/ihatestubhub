@@ -57,6 +57,8 @@ For [hosted identity verification](IDENTITY.md), add `IDENTITY_SMS_URL` and `IDE
 
 For the [provider rehearsal](DEPLOYMENT.md#provider-sandbox-checks), provision a separate test company. In its `settings.private.json` set `PROVIDER_PILOT` to the string `"true"`. Configure a mail relay, Stripe test credentials or both. The setting defaults to `"false"`. Leave it disabled for each live company.
 
+Automatic hosting payments have a [separate sandbox rehearsal](HOSTING_COLLECTION.md). Hosting test credentials belong only in the private billing process. Keep them out of company settings, ticket webhooks and container environments.
+
 For a [primary checkout pilot](DEPLOYMENT.md#customer-sign-in-and-primary-checkout), add `PAYMENT_PROVIDER` set to `stripe`, `STRIPE_SECRET_KEY` and the endpoint's `STRIPE_WEBHOOK_SECRET` together in that company's `settings.private.json`. The CLI derives `WEB_ORIGIN` from the registered HTTPS hostname. Each company should use its own account and webhook endpoint. Apply private changes with `npm run company -- start harbor`, replacing `harbor` with the company ID. Reconcile outstanding attempts before changing accounts or switching databases.
 
 Use the same `COMPANY_ROUTES_FILE` for the web service and leave `NEXT_PUBLIC_API_BASE_URL` empty. A web process in a separate network namespace cannot use these loopback addresses. For an independently hosted API, use [manual registration](COMPANIES.md#register-and-activate). The stack and database commands apply only to companies created with `provision`.

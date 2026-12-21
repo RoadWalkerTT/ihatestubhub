@@ -1,0 +1,88 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { collector, sandboxProvider, verifyProvider } from "./hosting-stripe.mjs";
+import { loadAccount } from "./billing-store.mjs";
+
+export const callbackPath = "/webhooks/hosting-stripe";
+const types = new Set([
+  "invoice.paid",
+  "invoice.payment_failed",
+  "invoice.payment_action_required",
+  "invoice.voided"
+]);
+export function callbackSecret(env = process.env) {
+  const value = env.HOSTING_STRIPE_WEBHOOK_SECRET;
+  if (!/^whsec_[a-zA-Z0-9]{16,}$/.test(value ?? "") || value === env.STRIPE_WEBHOOK_SECRET)
+    throw new Error("Separate hosting webhook secret required.");
+  return value;
+}
+
+// The signed notification is a wake-up signal only. The current provider
+// invoice and its payment are read independently, even for delayed events.
+export function callbacks(file, id, locked, provider, secret, observed = () => {}) {
+  return async (raw, signature) => {
+    let event;
+    try {
+      event = provider.stripe.webhooks.constructEvent(raw, signature, secret);
+    } catch {
+      return 400;
+    }
+    if (event.livemode !== false || event.account || event.context) return 400;
+    if (!types.has(event.type)) return 204;
+    const invoice = event.data?.object;
+    if (invoice?.object !== "invoice" || invoice.livemode !== false || !invoice.id) return 400;
+    try {
+      const local = locked(id, (entry) => {
+        const auth = loadAccount(file, entry).book.collection;
+        if (!auth || auth.accountId !== provider.accountId || invoice.customer !== auth.customer) return;
+        return Object.keys(auth.attempts).find((key) => auth.attempts[key].remote === invoice.id);
+      });
+      if (!local) return 204;
+      const [status] = await collector(file, id, locked, provider).sync("sync", local);
+      observed(event.type, local, status);
+      return 204;
+    } catch {
+      return 503;
+    }
+  };
+}
+
+export async function serve(handler, port = 4525) {
+  const server = createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url !== callbackPath) return res.writeHead(404).end();
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 262144) return res.writeHead(413).end();
+        chunks.push(chunk);
+      }
+      res.writeHead(await handler(Buffer.concat(chunks), req.headers["stripe-signature"])).end();
+    } catch {
+      res.writeHead(503).end();
+    }
+  });
+  server.requestTimeout = 15000;
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  return server;
+}
+
+export async function listen(file, id, locked) {
+  const provider = sandboxProvider();
+  const secret = callbackSecret();
+  locked(id, (entry) => {
+    if (
+      entry.status !== "pending" ||
+      !entry.host.endsWith(".sandbox.invalid") ||
+      loadAccount(file, entry).book.collection?.accountId !== provider.accountId
+    )
+      throw new Error();
+  });
+  await verifyProvider(provider);
+  const server = await serve(callbacks(file, id, locked, provider, secret));
+  console.log("Hosting sandbox callbacks listening on loopback port 4525.");
+  await once(server, "close");
+  return "Hosting sandbox listener stopped.";
+}

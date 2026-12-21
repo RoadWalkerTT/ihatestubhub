@@ -1,6 +1,6 @@
 # Managed hosting subscriptions
 
-An operator can issue monthly hosting invoices, send them through an optional HTTPS mail relay and match payments received elsewhere. The system never collects money, changes ticket prices or takes a share of ticket revenue. The [self-hosted edition](SELF_HOSTING.md) needs no subscription. Newly managed companies also start without a plan or event limit.
+An operator can issue monthly hosting invoices, send them through an optional HTTPS mail relay and match payments received elsewhere. Real invoices use manual settlement. Operators can [rehearse automatic collection](HOSTING_COLLECTION.md) on a disposable company in a separate Stripe sandbox. Hosting never changes ticket prices or takes a share of ticket revenue. The [self-hosted edition](SELF_HOSTING.md) needs no subscription. Newly managed companies also start without a plan or event limit.
 
 ## Before the first invoice
 
@@ -38,12 +38,14 @@ Use one schedule per company. The private CLI uses the same registry and state r
 | --- | --- | --- |
 | `bill harbor` | One company | Issue missing months without sending mail |
 | `bill-all` | All managed subscriptions, including manual accounts | Issue missing months without sending mail |
-| `billing-run` | Companies with private delivery settings | Issue missing months and hand outstanding invoices to the relay |
+| `billing-run` | Companies with private delivery settings or an approved sandbox plan | Issue missing months, check sandbox payments and hand outstanding manual invoices to the configured relay |
 | `deliver harbor` | One configured company | Retry outstanding invoices without issuing any months |
 
 The commands catch up each subscribed UTC month through the current month once. A late run starts each deadline at actual issuance. A canceled plan can still have unbilled prior months. Old paid or void invoices stay closed. Review unmanaged and older stacks separately.
 
-**Existing operators** can keep manual billing. Before enabling delivery, review all outstanding invoices. The first run sends all open or overdue invoices without recorded relay acceptance, including those issued before the upgrade. Check for previously sent mail outside the system. Use a relay that can recognize prior invoice IDs or finish reconciliation before opting in.
+The [collection pilot](HOSTING_COLLECTION.md#practice-the-operator-commands) is restricted to pending test sites. It skips older balances and invoices already accepted by the relay. While collection controls an invoice, both delivery commands withhold manual payment instructions. Disabling collection still allows checks for unresolved payments.
+
+**Existing operators** can keep manual billing. Before enabling delivery, review all outstanding invoices. The first run sends all open or overdue manual invoices without recorded relay acceptance, including those issued before the upgrade. Check for previously sent mail outside the system. Use a relay that can recognize prior invoice IDs or finish reconciliation before opting in.
 
 ## Configure invoice delivery
 
@@ -87,7 +89,7 @@ Stop future runs with `systemctl --user disable --now fairfirst-billing.timer`. 
 
 ## Reconcile a payment
 
-Verify receipt in full against a trusted, independent payment record. Copy the invoice UUID from `account`. Use **one** action per invoice.
+Verify receipt in full against a trusted, independent payment record. Copy the invoice UUID from `account`. Use **one** action per invoice. For a provider-managed test invoice, first [sync and release it](HOSTING_COLLECTION.md#recover-a-payment). Only proceed if the invoice remains open and shows `released`.
 
 For a checked match, place one independently obtained payment in `receipt.private.json` beside the private instance state, mode 0600. Use exactly `company`, `invoiceId`, `currency`, integer `amountMinor` and `reference`. The reference must be a stable, unique payment identifier across this operator's companies, beginning with a letter or digit, up to 128 letters, digits, dots, underscores, colons or hyphens. Do not include personal data, account numbers or provider credentials. These checks compare the supplied record. The CLI cannot verify its origin or the actual transfer.
 
@@ -98,7 +100,7 @@ Run `npm run company -- reconcile harbor INVOICE_UUID`. The invoice must be open
 | Confirm receipt in full | `npm run company -- settle harbor INVOICE_UUID` | Record the payment time and mark paid |
 | Withdraw an incorrect open invoice | `npm run company -- void-invoice harbor INVOICE_UUID` | Record the time and remove the unpaid balance |
 
-Repeating the same action is safe. A conflicting action or an invoice belonging to another company is refused. These commands never move money or process refunds. Partial payments, credits, automatic collection and tax documents are outside this preview. Keep payment instructions, personal details and provider credentials out of plan codes, command arguments and the repository.
+Repeating the same action is safe. A conflicting action or an invoice belonging to another company is refused. These commands never move money or process refunds. Partial payments, credits, live automatic collection and tax documents are outside this preview. Keep payment instructions, personal details and provider credentials out of plan codes, command arguments and the repository.
 
 ## What happens at the limit
 
@@ -121,7 +123,7 @@ The operator stores `hosting/account.json` in each company's private state direc
 
 ### Back up the operator records
 
-Every billing change writes a private snapshot before publishing the updated company file. Run `npm run company -- billing-backup harbor` to initialize an older account or verify the current snapshot. It returns a revision. The matching `billing-REVISION.private.json` contains the company ledger, relay acknowledgements and receipt fingerprints. `billing-head.private.json` selects the current revision. Delivery credentials and the inbox stay outside both files.
+Every billing change writes a private snapshot before publishing the updated company file. Run `npm run company -- billing-backup harbor` to initialize an older account or verify the current snapshot. It returns a revision. The matching `billing-REVISION.private.json` contains the company ledger, relay acknowledgements and receipt fingerprints. `billing-head.private.json` selects the current revision. For a sandbox company, the private snapshot also includes the approved plan, provider identifiers and payment attempts. Delivery credentials, signing secrets, API keys and the inbox stay outside both files.
 
 Keep consistent protected copies of these files, the matching instance state and the state root's `receipt-*.private.json` reservations in independent backup storage. Pause writers during the copy. Back up relay settings through your private configuration process. The local snapshots share a disk with the instance. Budget space for one full snapshot per change and manage retention after validating off-host copies. Retain the current revision. A checksum detects a corrupted copy. Restore only from a trusted source.
 

@@ -67,7 +67,8 @@ The [single-team installer](docs/SELF_HOSTING.md) starts with free events. The e
 - [x] **P4.3 · Service continuity** · Limit only new event creation. Rehearse simultaneous requests, an overdue account, gate and sync activity, ticket callbacks, data access, recovery and the upgrade of an existing stack locally.
 - [x] **P4.4 · Billing operations rehearsal** · Add [opt-in scheduling and delivery](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), independent receipt matching and private snapshots. The [local rehearsal](docs/SUBSCRIPTIONS.md#local-checks) verifies two missed renewals, a lost relay reply, cancellation and a missing billing file during admission, including duplicate rejection after recovery.
 - [ ] **P4.4 · Deployment check** · Before enabling a real company, confirm a timer run on the operator host, receipt in an approved test inbox, relay deduplication and restoration of a separate protected backup.
-- [ ] **Next · P4.5 · Optional automatic collection** · Before accepting automated payments, verify a separate provider sandbox, duplicate and delayed callbacks, payment recovery and cancellation. Keep manual billing available and avoid access to organizer ticket funds.
+- [x] **P4.5 · Local collection rehearsal** · Rehearse [optional automatic hosting payments](docs/HOSTING_COLLECTION.md) for a disposable company. Check duplicate and delayed callbacks, ambiguous responses, declines, explicit retry, cancellation and return to manual billing. Keep ticket payments separate.
+- [ ] **Next · P4.5 · External sandbox verification** · Run the [dedicated Stripe sandbox check](docs/HOSTING_COLLECTION.md#verify-a-separate-stripe-sandbox). Verify one matching test payment, a signed callback, repeat billing without a duplicate, cancellation and cleanup. Keep live collection disabled pending organizer consent, authentication recovery and handling of refunds and disputes.
 
 ## Available in v0.6.0
 
