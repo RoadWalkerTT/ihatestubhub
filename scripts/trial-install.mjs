@@ -127,17 +127,31 @@ function setup(cwd, args = [], fields = {}) {
 }
 
 async function exercise() {
-  progress("Checking local tools and trusted revisions");
+  progress("Checking install trial arguments");
   const args = process.argv.slice(2);
-  assert.ok(
-    args.length === 0 || (args.length === 2 && args[0] === "--from" && /^[a-f0-9]{7,40}$/.test(args[1]))
-  );
-  const target = run("git", ["rev-parse", "--verify", "HEAD"]);
-  const from = args.length ? run("git", ["rev-parse", "--verify", args[1] + "^{commit}"]) : target;
-  if (args.length) {
-    assert.notEqual(from, target);
-    run("git", ["merge-base", "--is-ancestor", from, target]);
+  // Without the separator, npm can consume --from and leave a bare revision
+  // or pass the flag as configuration. Never silently run a fresh-only trial.
+  if (
+    process.env.npm_config_from !== undefined ||
+    (args.length && !(args.length === 2 && args[0] === "--from" && /^[a-f0-9]{7,40}$/.test(args[1])))
+  ) {
+    console.error("Use npm run trial:install or npm run trial:install -- --from COMMIT. Keep the first --.");
+    throw new Error();
   }
+  progress("Checking Git history and trusted revisions");
+  const target = run("git", ["rev-parse", "--verify", "HEAD"]);
+  let from = target;
+  if (args.length) {
+    try {
+      from = run("git", ["rev-parse", "--verify", args[1] + "^{commit}"]);
+      assert.notEqual(from, target);
+      run("git", ["merge-base", "--is-ancestor", from, target]);
+    } catch {
+      console.error("Choose an earlier commit on this branch. Check the hash and fetch missing Git history.");
+      throw new Error();
+    }
+  }
+  progress("Checking local Docker and Compose");
   env = environment();
   // The helpers imported from the fresh build must use the same local engine.
   delete process.env.DOCKER_CONTEXT;
@@ -293,6 +307,6 @@ try {
       "s. Temporary services removed. Public DNS, trusted public HTTPS and real inbox delivery remain separate checks."
   );
 } catch {
-  console.error("Clean installation incomplete at " + stage + ". See docs/SELF_HOSTING.md.");
+  console.error("Clean installation incomplete at " + stage + ". See docs/FRESH_INSTALL.md.");
   process.exitCode = 1;
 }

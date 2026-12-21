@@ -24,7 +24,7 @@ To include an upgrade and rollback, supply a trusted earlier commit that contain
 npm run trial:install -- --from cb67ace
 ```
 
-The argument must be an unambiguous ancestor of `HEAD` in the local history, using 7 to 40 lowercase hexadecimal characters. Both revisions run code with access to Docker. The trial installs the old version, installs dependencies for the target from another empty cache, upgrades a copy and checks the event. After the restore test it switches back to the original database and images and signs in again.
+Keep the first `--` so npm passes `--from` to the trial. The argument must be an unambiguous ancestor of `HEAD` in the local history, using 7 to 40 lowercase hexadecimal characters. Both revisions run code with access to Docker. The trial installs the old version, installs dependencies for the target from another empty cache, upgrades a copy and checks the event. After the restore test it switches back to the original database and images and signs in again.
 
 Success ends with `Clean local installation passed` and the elapsed time. If the trial fails, use the reported stage to check the tools, network access, revision history or available Docker storage. Retry from the checkout. If interrupted during cleanup, identify the disposable project before removing anything. Avoid global Docker cleanup on a shared machine.
 
@@ -39,6 +39,18 @@ On 2026-12-21, both scripted runs passed on the same Mac with Docker Desktop (En
 
 These timings measure automation on an existing Docker host. Public DNS, public certificate trust, real inbox delivery and first-time operator effort remain unverified. Repeat the upgrade between two tagged releases once both include compatible guided installers.
 
+## Hong Kong VM results
+
+On 2026-12-21 a new Google Compute Engine `e2-standard-2` VM in `asia-east2-a` ran Ubuntu 24.04 LTS on x86-64 with 2 vCPUs, 8 GB memory and a 30 GB standard persistent boot disk. The startup script installed Docker Engine 29.10.2, Compose 5.8.1, Node.js 22.24.0 and npm 10.9.9. It checked out the public commit as a dedicated Unix user. Preparing the tools and checkout took 53 seconds from script start, excluding VM provisioning and boot.
+
+The first run started with zero Docker images, containers or volumes. Commit `6e55f8d` passed the fresh installation in 313 seconds, including HTTPS routing, a new organizer code sign-in, free event publication, restart, backup, restore and cleanup. No trial containers, volumes or custom Docker networks remained.
+
+The initial upgrade command omitted npm's `--` separator and stopped before installation. After correcting the startup command and restarting the same VM, the upgrade trial from `cb67ace` to `6e55f8d` passed in 455 seconds. Each revision used a fresh dependency cache. Docker could reuse layers from the first run. The event survived upgrade, restore and rollback. The original images and database accepted a new sign-in after rollback. These timings exclude the command correction and VM restart.
+
+The VM had no inbound firewall rules. HTTPS used a temporary certificate and the test relay stayed inside the private Docker network. An operator still needs to check public DNS, public certificate trust and inbox delivery from a second network.
+
+The trial used one VM with a two-hour deletion deadline. About 18 minutes 34 seconds elapsed from the creation request to confirmed deletion, including provisioning, a stop and restart, and cleanup. The project had no remaining instances, disks, snapshots or reserved addresses. The trial subnet and network were removed, billing was unlinked and Google Cloud confirmed the temporary project was pending deletion.
+
 ## Try a separate host
 
 Use a disposable server with no previous installation, a test subdomain, a dedicated inbox and an authenticated HTTPS mail relay. Use synthetic event data and keep paid checkout disabled.
@@ -52,6 +64,11 @@ Use a disposable server with no previous installation, a test subdomain, a dedic
 
 ### Short Google Cloud trial
 
-One Linux Compute Engine VM can run the proxy and all four Compose services. A starting configuration for an on-host build is `e2-standard-2` (2 vCPUs, 8 GB memory), 30 GB of standard persistent disk and one ephemeral external IPv4 address. This size allows build headroom. It has yet to be measured on a fresh VM. Use the same host for the proxy and keep PostgreSQL, Redis and the API private. No managed database or load balancer is required for this trial.
+One Linux Compute Engine VM can run the proxy and all four Compose services. The [tested configuration](#hong-kong-vm-results) used one ephemeral external IPv4 address. Smaller machines and sustained ticket sales need separate measurements. Use the same host for the proxy and keep PostgreSQL, Redis and the API private. No managed database or load balancer is required for this trial.
 
-Prepare DNS access and the mail relay first. Check [VM rates](https://cloud.google.com/compute/vm-instance-pricing), [disk charges](https://cloud.google.com/compute/disks-image-pricing) and [IPv4 and traffic charges](https://cloud.google.com/vpc/network-pricing) for the selected region. Set a [runtime limit](https://docs.cloud.google.com/compute/docs/instances/limit-vm-runtime) on the disposable VM. After recording the results, delete only the trial VM and its disposable disk and check for retained disks, snapshots or reserved addresses. Stopping a VM alone can leave billable resources.
+Check [VM rates](https://cloud.google.com/compute/vm-instance-pricing), [disk charges](https://cloud.google.com/compute/disks-image-pricing) and [IPv4 and traffic charges](https://cloud.google.com/vpc/network-pricing) for the selected region. Use a dedicated test project. Set a [runtime limit](https://docs.cloud.google.com/compute/docs/instances/limit-vm-runtime) at creation. For a two-hour trial with a disposable boot disk, the relevant Compute Engine CLI flags are `--max-run-duration=2h --instance-termination-action=DELETE --boot-disk-auto-delete`.
+
+- For **automated installation**, use an isolated network with outbound internet access and no inbound rules. A startup script can install the prerequisites and run both trial commands under a dedicated Unix account with local Docker access. Pin the checkout to the reviewed commit and include its history for the upgrade. The instance needs no cloud service account, SSH keys, real mail credentials or public website. Only report test stages, durations and outcomes.
+- For **operator verification**, prepare DNS and the real mail relay before starting the clock. Follow the separate host checklist above. Keep credentials out of instance metadata and startup scripts.
+
+Delete the trial VM as soon as the checks finish. Confirm the boot disk is gone and check for retained disks, snapshots and reserved addresses. Stopping a VM alone can leave billable resources. For a project created solely for this trial, [unlink billing](https://docs.cloud.google.com/billing/docs/how-to/modify-project) and [shut down the project](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects) after cleanup.

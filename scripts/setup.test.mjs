@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -44,6 +45,24 @@ function temporary(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test("the install trial catches misplaced npm flags before Docker and omits argument values", () => {
+  const value = randomUUID();
+  for (const [args, config] of [
+    [["0a10961"], {}],
+    [["--from", value], {}],
+    [[], { npm_config_from: value }]
+  ]) {
+    const result = spawnSync(process.execPath, ["scripts/trial-install.mjs", ...args], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ...config }
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /npm run trial:install -- --from COMMIT/);
+    assert.doesNotMatch(result.stdout, /Checking local Docker/);
+    assert.ok(!(result.stdout + result.stderr).includes(value));
+  }
+});
 
 test("only the three private mail settings configure the initial free-event stack", () => {
   const entry = installation({
