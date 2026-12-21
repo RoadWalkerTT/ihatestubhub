@@ -2,22 +2,54 @@
 // a paid flag or a different successful payment cannot prove a challenge.
 import assert from "node:assert/strict";
 
-export function checkApproval(book, replacement) {
+export function checkApproval(book, replacement, stage = () => {}) {
   const { studio, collection } = book;
   const [first, second] = studio.history;
+  const label = replacement ? "replacement" : "first approval";
+  stage(label + " history length");
   assert.equal(studio.history.length, replacement ? 2 : 1);
+  stage(label + " active consent");
   assert.ok(collection.enabled && !studio.pending && first.actor && first.action === "grant");
+  stage(label + " test card selection");
   assert.equal(studio.last4, replacement ? "3184" : "4242");
   if (replacement) {
+    stage("replacement approval action");
     assert.equal(second.action, "replace");
+    stage("replacement administrator match");
     assert.equal(second.actor, first.actor);
+    stage("replacement method changed");
     assert.notEqual(second.method, first.method);
+    stage("replacement consent revision");
     assert.notEqual(second.revision, first.revision);
+    stage("replacement billing terms");
     assert.equal(second.period, first.period);
     assert.deepEqual(second.plan, first.plan);
   }
+  stage(label + " active method match");
   assert.equal(collection.method, studio.history.at(-1).method);
+  stage(label + " prior collection attempts");
   assert.deepEqual(collection.attempts, {});
+}
+
+export async function checkBeforeBilling(stripe, customer, metadata, book, stage) {
+  checkApproval(book, true, stage);
+  stage("sandbox customer match");
+  assert.ok(customer && customer === book.collection.customer && customer === book.studio.customer);
+  stage("Stripe invoice lookup before billing");
+  const rows = await trialInvoices(stripe, customer, metadata);
+  stage("unexpected existing invoice before billing");
+  assert.equal(rows.length, 0);
+}
+
+export function failureCategory(error) {
+  // Never print the provider response, assertion operands or identifiers.
+  if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 600)
+    return " (HTTP " + error.statusCode + ")";
+  if (error?.name === "AbortError") return " (interrupted)";
+  if (error?.name === "TimeoutError") return " (timed out)";
+  if (error?.type === "StripeConnectionError") return " (Stripe connection)";
+  if (error?.code === "ERR_ASSERTION") return " (check failed)";
+  return "";
 }
 
 export function checkWithdrawal(book, invoice) {
@@ -35,7 +67,8 @@ export function checkWithdrawal(book, invoice) {
   assert.ok(!attempt.dispute && !attempt.refund);
 }
 
-export async function verifyChallenge(stripe, customer, attempt) {
+export async function verifyChallenge(stripe, customer, attempt, stage = () => {}) {
+  stage("paid intent on the replacement card");
   assert.ok(customer && attempt.intent && attempt.method && attempt.status === "paid");
   const intent = await stripe.paymentIntents.retrieve(attempt.intent);
   assert.ok(
@@ -48,6 +81,7 @@ export async function verifyChallenge(stripe, customer, attempt) {
       intent.currency === "usd" &&
       intent.latest_charge
   );
+  stage("charge lookup and payment match");
   const charge = await stripe.charges.retrieve(intent.latest_charge);
   const card = charge.payment_method_details?.card;
   assert.ok(
@@ -61,10 +95,12 @@ export async function verifyChallenge(stripe, customer, attempt) {
       charge.captured === true &&
       charge.amount_captured === 1900 &&
       charge.currency === "usd" &&
-      card?.last4 === "3184" &&
-      card.three_d_secure?.authentication_flow === "challenge" &&
-      card.three_d_secure.result === "authenticated"
+      card?.last4 === "3184"
   );
+  stage("3D Secure challenge flow");
+  assert.equal(card.three_d_secure?.authentication_flow, "challenge");
+  stage("3D Secure authentication result");
+  assert.equal(card.three_d_secure.result, "authenticated");
 }
 
 export async function trialInvoices(stripe, customer, metadata) {

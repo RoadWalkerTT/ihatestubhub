@@ -1,6 +1,7 @@
 // No external access without an interactive terminal, a verified sandbox
 // and explicit confirmation. The simulation ignores all provider credentials.
 import { connectHosted } from "./stripe-sandbox.mjs";
+import { failureCategory } from "./hosted-checks.mjs";
 
 const args = process.argv.slice(2);
 const simulated = args.length === 1 && args[0] === "--simulate";
@@ -86,6 +87,7 @@ try {
     console.error(
       "Hosted organizer trial incomplete at " +
         current +
+        failureCategory(error) +
         (simulated ? "." : ". Check the sandbox before retrying. Share only this status line.")
     );
   process.exitCode = 1;

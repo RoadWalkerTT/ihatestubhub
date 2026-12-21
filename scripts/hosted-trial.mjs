@@ -17,6 +17,7 @@ import { callbacks, serve } from "./hosting-callbacks.mjs";
 import { testScope, scope } from "./hosting-stripe.mjs";
 import {
   checkApproval,
+  checkBeforeBilling,
   checkWithdrawal,
   cleanupTrial,
   trialInvoices,
@@ -85,7 +86,11 @@ export async function hostedTrial({ provider, forward }, { stage, step, deliverC
       const deadline = Date.now() + seconds * 1000;
       while (true) {
         signal.throwIfAborted();
-        assert.ok(web.exitCode === null && web.signalCode === null && Date.now() < deadline);
+        if (web.exitCode !== null || web.signalCode !== null) {
+          stage("local studio exited");
+          throw new Error();
+        }
+        if (Date.now() >= deadline) throw new DOMException("Step expired", "TimeoutError");
         if (await predicate()) return;
         await sleep(350, undefined, { signal });
       }
@@ -118,29 +123,30 @@ export async function hostedTrial({ provider, forward }, { stage, step, deliverC
       stage("organizer sign-in and first approval");
       await step("grant");
       await until(() => book().studio.history.length > 0);
-      checkApproval(book(), false);
+      checkApproval(book(), false, stage);
 
-      stage("replacement card approval");
+      stage("waiting for the organizer to approve the new card");
       await step("replace");
       await until(() => book().studio.history.length > 1);
-      checkApproval(book(), true);
-      assert.ok(customer && customer === book().collection.customer);
-      assert.equal((await trialInvoices(stripe, customer, metadata)).length, 0);
+      await checkBeforeBilling(stripe, customer, metadata, book(), stage);
 
-      stage("billing the replacement card and verifying invoice.payment_action_required");
+      stage("billing the replacement card");
       signal.throwIfAborted();
       await run("billing-run");
+      stage("expected authentication request on the replacement card");
       assert.equal(attempt().status, "action_required");
       assert.equal(attempt().method, book().collection.method);
+      stage("signed invoice.payment_action_required");
       await step("submitted");
       await until(() => seen.has("invoice.payment_action_required"), 60);
 
-      stage("hosted invoice authentication and signed invoice.paid");
+      stage("opening the hosted invoice from Hosting");
       await step("authenticate");
-      await until(() => authenticatedLink && seen.has("invoice.paid") && attempt().status === "paid");
-      stage("Stripe 3D Secure challenge result on the approved card");
+      await until(() => authenticatedLink);
+      stage("hosted authentication and signed invoice.paid");
+      await until(() => seen.has("invoice.paid") && attempt().status === "paid");
       const paid = attempt();
-      await verifyChallenge(stripe, customer, paid);
+      await verifyChallenge(stripe, customer, paid, stage);
 
       stage("organizer withdrawal");
       await step("withdraw");

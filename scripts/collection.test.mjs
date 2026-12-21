@@ -11,7 +11,14 @@ import { consentService } from "./hosting-consent.mjs";
 import { loadAccount } from "./billing-store.mjs";
 import { sandboxProvider } from "./hosting-stripe.mjs";
 import { connectDispute, connectHosted, forwardDispute } from "./stripe-sandbox.mjs";
-import { checkApproval, checkWithdrawal, cleanupTrial, verifyChallenge } from "./hosted-checks.mjs";
+import {
+  checkApproval,
+  checkBeforeBilling,
+  checkWithdrawal,
+  cleanupTrial,
+  failureCategory,
+  verifyChallenge
+} from "./hosted-checks.mjs";
 import { fixture, signedEvent, simulator, testSecret } from "./collection-fixture.mjs";
 
 const plan = ["small", "USD", "1900", "4", "0"];
@@ -112,6 +119,46 @@ test("hosted organizer trial binds consent, a new method and withdrawal to the s
   last.actor = "admin";
   collection.attempts.renewal = { status: "submitted" };
   assert.throws(() => checkWithdrawal(book, "payment"));
+});
+
+test("replacement failures identify the failed guard without exposing customer or card details", async () => {
+  const first = { actor: "admin", action: "grant", method: "initial", revision: "a" };
+  const second = { actor: "admin", action: "replace", method: "replacement", revision: "b" };
+  const customer = "synthetic-customer";
+  const studio = { customer, history: [first, second], last4: "3184" };
+  const collection = { customer, enabled: true, method: second.method, attempts: {} };
+  const metadata = { project: "trial" };
+  let stage;
+  const check = (list, changes) =>
+    checkBeforeBilling(
+      { invoices: { list } },
+      customer,
+      metadata,
+      { studio: { ...studio, ...changes }, collection },
+      (label) => {
+        stage = label;
+      }
+    );
+  const empty = async () => ({ data: [], has_more: false });
+  await check(empty);
+  await assert.rejects(check(empty, { last4: "4242" }));
+  assert.equal(stage, "replacement test card selection");
+  await assert.rejects(check(empty, { customer: "wrong" }));
+  assert.equal(stage, "sandbox customer match");
+  await assert.rejects(
+    check(async () => {
+      throw Object.assign(new Error(customer), { statusCode: 403 });
+    }),
+    (error) => {
+      assert.equal(stage + failureCategory(error), "Stripe invoice lookup before billing (HTTP 403)");
+      return true;
+    }
+  );
+  await assert.rejects(
+    check(async () => ({ data: [{ customer, metadata, livemode: false }], has_more: false }))
+  );
+  assert.equal(stage, "unexpected existing invoice before billing");
+  assert.equal(failureCategory({ message: customer, statusCode: customer, code: customer }), "");
 });
 
 test("a paid invoice only proves hosted 3DS with a linked authenticated challenge on the replacement card", async () => {
