@@ -1,0 +1,26 @@
+# Disposable API-only target. Each company gets a separate Compose project.
+# The runner supplies COMPANY_PORT=0 for a random loopback port.
+services:
+  postgres:
+    extends:
+      file: compose.company.yml
+      service: postgres
+  redis:
+    image: redis:7-alpine
+    environment:
+      - REDIS_PASSWORD
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    tmpfs: ["/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 1s
+      timeout: 3s
+      retries: 45
+  api:
+    extends:
+      file: compose.company.yml
+      service: api
+    environment:
+      REDIS_URL: ${REDIS_URL:?Run the cloud rehearsal}
+volumes:
+  company_data:

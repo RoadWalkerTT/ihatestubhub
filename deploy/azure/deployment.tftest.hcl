@@ -15,6 +15,7 @@ run "private_container_app" {
   command = plan
   assert {
     condition = (
+      !contains(keys(module.runtime.api_env), "COMPANY_ID") &&
       !azurerm_container_app.app.ingress[0].external_enabled &&
       !azurerm_container_app.app.ingress[0].allow_insecure_connections &&
       azurerm_container_app.app.ingress[0].target_port == 8080 &&
@@ -90,4 +91,44 @@ run "isolated_provider_pilot" {
     )
     error_message = "Mail rehearsal needs an origin and must work without Stripe credentials."
   }
+}
+
+run "private_company_api" {
+  command = plan
+  variables {
+    company_id  = "north-1"
+    staff_login = true
+  }
+  assert {
+    condition = (
+      !azurerm_container_app.app.ingress[0].external_enabled &&
+      !azurerm_container_app.app.ingress[0].allow_insecure_connections &&
+      azurerm_container_app.app.ingress[0].target_port == 4000 &&
+      length(azurerm_container_app.app.template[0].container) == 1 &&
+      alltrue([for c in azurerm_container_app.app.template[0].container :
+        c.name == "api" && c.image == "${var.registry}/api:${var.release}" &&
+        c.startup_probe[0].port == 4000 && c.readiness_probe[0].port == 4000 &&
+        c.startup_probe[0].path == "/companies/${var.company_id}/ready" &&
+        c.readiness_probe[0].path == "/companies/${var.company_id}/ready" &&
+        one([for e in c.env : e.value if e.name == "COMPANY_ID"]) == var.company_id
+      ])
+    )
+    error_message = "Only the company API may serve the internal HTTPS endpoint, with company-specific probes."
+  }
+  assert {
+    condition = (
+      length(azurerm_container_app.app.secret) == 8 &&
+      alltrue([for key, id in module.runtime.secret_names : one([
+        for e in azurerm_container_app.app.template[0].container[0].env : e.secret_name if e.name == key
+        ]) == one([for s in azurerm_container_app.app.secret : s.name if s.key_vault_secret_id == "${var.vault_uri}secrets/${id}"]) &&
+      !contains(keys(module.runtime.api_env), key)])
+    )
+    error_message = "The private API must reference Key Vault secrets, including sign-in credentials."
+  }
+}
+
+run "invalid_company_id" {
+  command = plan
+  variables { company_id = "north/east" }
+  expect_failures = [var.company_id]
 }

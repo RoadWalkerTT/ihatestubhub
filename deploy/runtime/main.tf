@@ -1,4 +1,13 @@
-# Common contract for a web process and its private API sidecar.
+# A standalone web/API pair or one company API behind the shared web gateway.
+variable "company_id" {
+  type    = string
+  default = null
+}
+
+output "api_ready_path" {
+  value = var.company_id == null ? "/ready" : "/companies/${var.company_id}/ready"
+}
+
 variable "name" {
   type = string
   validation {
@@ -77,7 +86,7 @@ output "api_env" {
     condition     = !var.provider_pilot || var.staff_login || var.payment_provider == "stripe"
     error_message = "A provider pilot needs staff_login for email or the stripe payment provider."
   }
-  value = {
+  value = merge({
     SITE_CONFIG_JSON  = var.site_config_json
     CLOUD_DEPLOYMENT  = "true"
     NODE_ENV          = "production"
@@ -85,7 +94,7 @@ output "api_env" {
     SEED_DEMO_DATA    = "false"
     PAYMENT_PROVIDER  = var.payment_provider
     PROVIDER_PILOT    = tostring(var.provider_pilot)
-  }
+  }, var.company_id == null ? {} : { COMPANY_ID = var.company_id })
 }
 
 # Generate identifiers only. Secret contents never enter Terraform.

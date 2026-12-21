@@ -92,6 +92,8 @@ jobs:
           npm run build --workspace=@ihatestubhub/api
           npm run build --workspace=@ihatestubhub/web
           npm run test:setup
+      - name: Rehearse private multi-host deployment, repeated provisioning and HTTPS routing
+        run: npm run trial:cloud
       - name: Check two-company sales, admission and registry recovery under a small burst
         run: npm run trial:load
       - name: Rebuild two managed companies on fresh volumes and check for lost writes

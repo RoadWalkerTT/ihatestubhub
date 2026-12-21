@@ -1,6 +1,16 @@
 variable "name" { type = string }
 variable "registry" { type = string }
 variable "release" { type = string }
+variable "company_id" {
+  type        = string
+  default     = null
+  description = "Provide a company ID to deploy its private API behind a separate web gateway."
+  validation {
+    condition     = var.company_id == null || can(regex("^[a-z][a-z0-9-]{0,47}$", var.company_id))
+    error_message = "Use a lowercase company ID of 1–48 letters, digits and hyphens, starting with a letter."
+  }
+}
+
 variable "site_config_json" {
   type        = string
   default     = "{}"
@@ -33,6 +43,7 @@ variable "staff_login" {
 module "runtime" {
   source           = "../runtime"
   name             = var.name
+  company_id       = var.company_id
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
@@ -84,44 +95,54 @@ resource "google_cloud_run_v2_service" "app" {
       }
     }
 
-    containers {
-      name       = "web"
-      image      = module.runtime.images.web
-      depends_on = ["api"]
-      # Cloud Run supplies PORT to the ingress container.
-      ports { container_port = 8080 }
-      dynamic "env" {
-        for_each = module.runtime.web_env
-        content {
-          name  = env.key
-          value = env.value
+    dynamic "containers" {
+      for_each = var.company_id == null ? [module.runtime.images.web] : []
+      iterator = web
+      content {
+        name       = "web"
+        image      = web.value
+        depends_on = ["api"]
+        # Cloud Run supplies PORT to the ingress container.
+        ports { container_port = 8080 }
+        dynamic "env" {
+          for_each = module.runtime.web_env
+          content {
+            name  = env.key
+            value = env.value
+          }
         }
-      }
-      resources {
-        limits   = { cpu = "1", memory = "512Mi" }
-        cpu_idle = false
-      }
-      startup_probe {
-        http_get {
-          path = "/api-proxy/ready"
-          port = 8080
+        resources {
+          limits   = { cpu = "1", memory = "512Mi" }
+          cpu_idle = false
         }
-        timeout_seconds   = 4
-        period_seconds    = 5
-        failure_threshold = 24
+        startup_probe {
+          http_get {
+            path = "/api-proxy/ready"
+            port = 8080
+          }
+          timeout_seconds   = 4
+          period_seconds    = 5
+          failure_threshold = 24
+        }
       }
     }
 
     containers {
       name  = "api"
       image = module.runtime.images.api
+      dynamic "ports" {
+        for_each = var.company_id == null ? [] : [4000]
+        content {
+          container_port = ports.value
+        }
+      }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }
         cpu_idle = false
       }
       startup_probe {
         http_get {
-          path = "/ready"
+          path = module.runtime.api_ready_path
           port = 4000
         }
         timeout_seconds   = 4

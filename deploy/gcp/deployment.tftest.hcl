@@ -15,6 +15,7 @@ run "private_cloud_run" {
   command = plan
   assert {
     condition = (
+      !contains(keys(module.runtime.api_env), "COMPANY_ID") &&
       google_cloud_run_v2_service.app.ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY" &&
       google_cloud_run_v2_service.app.template[0].scaling[0].min_instance_count == 1 &&
       google_cloud_run_v2_service.app.template[0].vpc_access[0].network_interfaces[0].subnetwork == var.subnetwork &&
@@ -101,4 +102,42 @@ run "isolated_provider_pilot" {
     )
     error_message = "Mail rehearsal needs an origin and must work without Stripe credentials."
   }
+}
+
+run "private_company_api" {
+  command = plan
+  variables {
+    company_id  = "north-1"
+    staff_login = true
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_service.app.ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY" &&
+      google_cloud_run_v2_service.app.template[0].vpc_access[0].network_interfaces[0].subnetwork == var.subnetwork &&
+      length(google_cloud_run_v2_service.app.template[0].containers) == 1 &&
+      alltrue([for c in google_cloud_run_v2_service.app.template[0].containers :
+        c.name == "api" && c.image == "${var.registry}/api:${var.release}" &&
+        one(c.ports).container_port == 4000 && !c.resources[0].cpu_idle &&
+        c.startup_probe[0].http_get[0].port == 4000 &&
+        c.startup_probe[0].http_get[0].path == "/companies/${var.company_id}/ready" &&
+        one([for e in c.env : e.value if e.name == "COMPANY_ID"]) == var.company_id
+      ])
+    )
+    error_message = "The only private ingress target must be the scoped company API."
+  }
+  assert {
+    condition = (
+      length(google_secret_manager_secret_iam_member.read) == 8 &&
+      alltrue([for key, id in module.runtime.secret_names : one([
+        for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == key
+      ]) == id && !contains(keys(module.runtime.api_env), key)])
+    )
+    error_message = "The company API must use secret references for storage, payments and sign-in."
+  }
+}
+
+run "invalid_company_id" {
+  command = plan
+  variables { company_id = "north/east" }
+  expect_failures = [var.company_id]
 }

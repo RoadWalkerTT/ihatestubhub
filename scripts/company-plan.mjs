@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { checkCloudReservations } from "./cloud/plan.mjs";
 import { parseManagedRegistry } from "@ihatestubhub/core";
 import {
   directoryFor,
@@ -48,6 +49,7 @@ function prepare(file, registry) {
   const additions = entries.filter((entry) => !current.has(entry.id));
   parseManagedRegistry(JSON.stringify({ version: 1, companies: [...registry.companies, ...additions] }));
 
+  checkCloudReservations(file, additions);
   return entries.map((entry) => {
     const prior = current.get(entry.id);
     if (prior && (prior.host !== entry.host || prior.api !== entry.api))

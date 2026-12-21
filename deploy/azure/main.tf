@@ -1,6 +1,16 @@
 variable "name" { type = string }
 variable "registry" { type = string }
 variable "release" { type = string }
+variable "company_id" {
+  type        = string
+  default     = null
+  description = "Provide a company ID to deploy its private API behind a separate web gateway."
+  validation {
+    condition     = var.company_id == null || can(regex("^[a-z][a-z0-9-]{0,47}$", var.company_id))
+    error_message = "Use a lowercase company ID of 1–48 letters, digits and hyphens, starting with a letter."
+  }
+}
+
 variable "site_config_json" {
   type        = string
   default     = "{}"
@@ -33,6 +43,7 @@ variable "staff_login" {
 module "runtime" {
   source           = "../runtime"
   name             = var.name
+  company_id       = var.company_id
   registry         = var.registry
   release          = var.release
   payment_provider = var.payment_provider
@@ -91,7 +102,7 @@ resource "azurerm_container_app" "app" {
   ingress {
     external_enabled           = false
     allow_insecure_connections = false
-    target_port                = 8080
+    target_port                = var.company_id == null ? 8080 : 4000
     traffic_weight {
       latest_revision = true
       percentage      = 100
@@ -102,24 +113,28 @@ resource "azurerm_container_app" "app" {
     min_replicas = 1
     max_replicas = 1
 
-    container {
-      name   = "web"
-      image  = module.runtime.images.web
-      cpu    = 0.5
-      memory = "1Gi"
-      dynamic "env" {
-        for_each = merge(module.runtime.web_env, { PORT = "8080" })
-        content {
-          name  = env.key
-          value = env.value
+    dynamic "container" {
+      for_each = var.company_id == null ? [module.runtime.images.web] : []
+      iterator = web
+      content {
+        name   = "web"
+        image  = web.value
+        cpu    = 0.5
+        memory = "1Gi"
+        dynamic "env" {
+          for_each = merge(module.runtime.web_env, { PORT = "8080" })
+          content {
+            name  = env.key
+            value = env.value
+          }
         }
-      }
-      readiness_probe {
-        transport        = "HTTP"
-        port             = 8080
-        path             = "/api-proxy/ready"
-        interval_seconds = 10
-        timeout          = 4
+        readiness_probe {
+          transport        = "HTTP"
+          port             = 8080
+          path             = "/api-proxy/ready"
+          interval_seconds = 10
+          timeout          = 4
+        }
       }
     }
 
@@ -142,10 +157,20 @@ resource "azurerm_container_app" "app" {
           secret_name = local.secret_alias[env.key]
         }
       }
+      dynamic "readiness_probe" {
+        for_each = var.company_id == null ? [] : [module.runtime.api_ready_path]
+        content {
+          transport        = "HTTP"
+          port             = 4000
+          path             = readiness_probe.value
+          interval_seconds = 10
+          timeout          = 4
+        }
+      }
       startup_probe {
         transport               = "HTTP"
         port                    = 4000
-        path                    = "/ready"
+        path                    = module.runtime.api_ready_path
         interval_seconds        = 5
         timeout                 = 4
         failure_count_threshold = 24

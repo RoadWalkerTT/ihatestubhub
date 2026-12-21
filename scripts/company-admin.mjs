@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { billingCommands, administerBilling } from "./subscriptions.mjs";
+import { checkCloudReservations, provisionPlan as cloudPlan } from "./cloud/plan.mjs";
 import { moveCommands, moveHelp } from "./move-package.mjs";
 import { loopbackOrigin, manageStack } from "./company-stack.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -26,6 +27,7 @@ const usage = [
   "Usage: npm run company -- COMMAND",
   "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
   "Batch: plan | apply (reads provision.private.json from COMPANY_STATE_DIR)",
+  "Cloud: cloud-plan | cloud-prepare | cloud-register (reads cloud.private.json from COMPANY_STATE_DIR)",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
   "Operations: start ID | stop ID | backup ID | restore ID BACKUP | databases ID | switch ID DATABASE",
   "Host loss: checkpoint ID | recover-registry PRIVATE_BACKUP_PATH | recover-host ID BACKUP",
@@ -250,6 +252,9 @@ export async function administer(file, args, checks = liveChecks) {
     ...Object.fromEntries(moveCommands.map((name) => [name, name === "move-prepare" ? 2 : 3])),
     "stage-managed": 2,
     "stage-self-host": 2,
+    "cloud-plan": 1,
+    "cloud-prepare": 1,
+    "cloud-register": 1,
     plan: 1,
     apply: 1,
     provision: 4,
@@ -281,11 +286,12 @@ export async function administer(file, args, checks = liveChecks) {
 
   const lock = file + ".lock";
   const collection = command.startsWith("collection-") && command !== "collection-off";
-  if (command === "plan" || command === "apply") {
-    const { provisionPlan } = await import("./company-plan.mjs");
+  const cloud = command.startsWith("cloud-");
+  if (cloud || command === "plan" || command === "apply") {
+    const provisionPlan = cloud ? cloudPlan : (await import("./company-plan.mjs")).provisionPlan;
     // Reserve additions while permitting unrelated emergency suspensions,
     // billing writes and renewals. Publish against the latest registry.
-    const release = command === "apply" ? acquire(file + ".provision.lock") : undefined;
+    const release = ["plan", "cloud-plan"].includes(command) ? undefined : acquire(file + ".provision.lock");
     try {
       const registry = lockedRegistry(file, (current) => current);
       const publish = (entry) =>
@@ -374,6 +380,7 @@ export async function administer(file, args, checks = liveChecks) {
       const entry = { id, host, api: loopbackOrigin(api), status: "pending", challenge: nonce() };
       registry.companies.push(entry);
       parseManagedRegistry(JSON.stringify(registry));
+      checkCloudReservations(file, [entry]);
       if (command === "onboard") {
         const { onboard } = await import("./managed-hosting.mjs");
         await onboard(file, entry, checks.ready);
@@ -391,6 +398,8 @@ export async function administer(file, args, checks = liveChecks) {
     if (command === "register") {
       const entry = { id, host, api, status: "pending", challenge: nonce() };
       registry.companies.push(entry);
+      parseManagedRegistry(JSON.stringify(registry));
+      checkCloudReservations(file, [entry]);
       saveRegistry(file, registry);
       return instructions(entry);
     }

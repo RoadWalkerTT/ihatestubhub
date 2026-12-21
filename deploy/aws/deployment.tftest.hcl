@@ -1,4 +1,21 @@
 mock_provider "aws" {
+  mock_data "aws_lb_target_group" {
+    defaults = {
+      load_balancer_arns = ["arn:aws:elasticloadbalancing:us-east-1:000000000000:loadbalancer/app/example/0000000000000000"]
+      target_type        = "ip"
+      protocol           = "HTTP"
+      port               = 4000
+      health_check = [{
+        enabled  = true
+        protocol = "HTTP"
+        port     = "traffic-port"
+        path     = "/companies/north-1/ready"
+      }]
+    }
+  }
+  mock_data "aws_lb" {
+    defaults = { internal = true, load_balancer_type = "application" }
+  }
   mock_data "aws_secretsmanager_secret" {
     defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:example" }
   }
@@ -20,6 +37,7 @@ run "private_fargate" {
   command = plan
   assert {
     condition = (
+      !contains(keys(module.runtime.api_env), "COMPANY_ID") &&
       aws_ecs_task_definition.app.network_mode == "awsvpc" &&
       !aws_ecs_service.app.network_configuration[0].assign_public_ip &&
       one(aws_ecs_service.app.load_balancer).container_name == "web" &&
@@ -81,4 +99,59 @@ run "isolated_provider_pilot" {
     )
     error_message = "Mail rehearsal needs an origin and must work without Stripe credentials."
   }
+}
+
+run "private_company_api" {
+  command = plan
+  variables {
+    company_id  = "north-1"
+    staff_login = true
+  }
+  assert {
+    condition = (
+      !aws_ecs_service.app.network_configuration[0].assign_public_ip &&
+      one(aws_ecs_service.app.load_balancer).container_name == "api" &&
+      one(aws_ecs_service.app.load_balancer).container_port == 4000 &&
+      length(jsondecode(aws_ecs_task_definition.app.container_definitions)) == 1 &&
+      alltrue([for c in jsondecode(aws_ecs_task_definition.app.container_definitions) :
+        c.name == "api" && c.image == "${var.registry}/api:${var.release}" &&
+        one(c.portMappings).containerPort == 4000 &&
+        strcontains(c.healthCheck.command[3], "/companies/${var.company_id}/ready") &&
+        one([for e in c.environment : e.value if e.name == "COMPANY_ID"]) == var.company_id &&
+        one([for e in c.environment : e.value if e.name == "HOST"]) == "0.0.0.0"
+      ])
+    )
+    error_message = "Only the scoped private API should be registered with the internal load balancer."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets) == 8 &&
+      alltrue([for s in jsondecode(aws_ecs_task_definition.app.container_definitions)[0].secrets :
+        startswith(s.valueFrom, "arn:aws:secretsmanager:") && !contains(keys(module.runtime.api_env), s.name)
+      ])
+    )
+    error_message = "All company secret references must stay in ECS secrets."
+  }
+}
+
+run "invalid_company_id" {
+  command = plan
+  variables { company_id = "north/east" }
+  expect_failures = [var.company_id]
+}
+
+run "reject_public_company_balancer" {
+  command = plan
+  variables { company_id = "north-1" }
+  override_data {
+    target = data.aws_lb.company[0]
+    values = { internal = false, load_balancer_type = "application" }
+  }
+  expect_failures = [data.aws_lb.company[0]]
+}
+
+run "reject_another_company_health_path" {
+  command = plan
+  variables { company_id = "south" }
+  expect_failures = [data.aws_lb_target_group.company[0]]
 }
