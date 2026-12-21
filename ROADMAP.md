@@ -31,8 +31,16 @@ The completed checks below use local simulations. See the [customer and payment 
 - [ ] **P0.4 · External verification** · On an isolated organizer pilot, confirm receipt in a dedicated inbox and all three signed Stripe sandbox callbacks. Rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) with test orders and provider redelivery. Record results without credentials or customer data.
 - [ ] Before using a stricter event policy, validate SMS or government ID verification and revocation with the organizer’s identity provider. The local HTTPS relay simulates the vendor’s decisions.
 - [ ] Verify Adyen and TapPay customer payment flows before enabling them for sales.
-- [ ] **Next · P0.5 · Local regression** · Exercise sign-in, a one-seat lottery win, interrupted checkout, payment confirmation, wallet and assigned gate admission in the same test. Replay the callback and rescan the pass.
+- [x] **P0.5 · Local regression** · [Rehearse a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
 - [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
+
+### P1 · Guided self-hosting
+
+The next development priority is a guided setup for a single team. The external P0 checks above remain required before that team opens paid sales.
+
+- [ ] **P1.1** · Guide a first-time operator through a private installation, from prerequisites and a fresh data directory to the first organizer sign-in. Start with free events. Keep credentials outside the checkout.
+- [ ] **P1.2** · Show which readiness checks passed, which need operator action and how to retry. Keep payment and stricter identity checks optional for teams that do not use them.
+- [ ] **P1.3** · Guide a backup, upgrade and restore rehearsal. Verify that published settings, issued tickets and admission history survive the operation.
 
 ## Available in v0.6.0
 

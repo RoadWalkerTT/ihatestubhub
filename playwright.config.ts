@@ -22,7 +22,7 @@ function sandbox(port: number, company = "", demo = true) {
     command: "node apps/api/dist/index.js",
     env: {
       HOST: host, PORT: String(port), COMPANY_ID:company, NODE_ENV: "test", PAYMENT_PROVIDER: "mock",
-      SEED_DEMO_DATA: String(demo), DEMO_SANDBOX_MODE: String(demo),
+      SEED_DEMO_DATA: String(demo), DEMO_SANDBOX_MODE: String(demo), PROVIDER_PILOT: "false",
       IDENTITY_SMS_URL: "", IDENTITY_SMS_TOKEN: "", IDENTITY_KYC_URL: "", IDENTITY_KYC_TOKEN: "",
       OTP_DELIVERY_URL: "", OTP_DELIVERY_TOKEN: "",
       SITE_CONFIG_JSON: "", DATABASE_URL: "", PGLITE_DATA_DIR: "", REDIS_URL: ""
@@ -47,6 +47,8 @@ export default defineConfig({
     sandbox(4426, "hall"),
     sandbox(4427, "other"),
     webServer(3426, {}, api, resolve("test-results/companies.local.json")),
+    // The admission test supplies its own private API with an in-memory Stripe transport.
+    webServer(3431, {}, `http://${host}:4431`),
     sandbox(4428, "", false),
     webServer(3428, {}, `http://${host}:4428`),
     sandbox(4417),

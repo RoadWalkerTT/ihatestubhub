@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Purchase through admission
+- Added a [local HTTPS browser rehearsal](docs/DEPLOYMENT.md#purchase-through-admission) with separate organizer, buyer and gate staff sessions. It resumes an interrupted purchase, repeats the callback and return, scans the wallet QR and checks that one signed admission survives a duplicate scan.
+
 ### Hosted identity verification
 - Organizers can connect [private SMS and government ID relays](docs/IDENTITY.md) independently. Email-only events need no additional service. Customers can start a check in Account or during ticket review.
 - The API binds results to a customer and company, rejects duplicate identity claims and applies expiry and revocation to ticket eligibility. Back up the database before upgrading all replicas. Startup adds `identity_checks` and `identities.verification_expires_at`.

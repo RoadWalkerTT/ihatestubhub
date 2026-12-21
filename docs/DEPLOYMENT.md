@@ -115,13 +115,15 @@ Inside the API image use `node scripts/check-readiness.mjs` with the same option
 
 ### Purchase through admission
 
-Use a private HTTPS rehearsal site with a dedicated Stripe sandbox and separate organizer, customer and staff accounts. Use synthetic event data and a fresh browser profile for each role. Keep the rehearsal environment separate from live sales. Complete the [provider checks](#provider-sandbox-checks) first. Those synthetic callbacks do not exercise the ticket ledger.
+**Local regression** · Build the workspaces and install Chromium and OpenSSL. Run `npm run test:e2e -- e2e/admission.spec.mts`. This also runs as part of the full browser suite. It uses a temporary HTTPS certificate, a disposable PGlite database, in-memory mail and simulated Stripe responses. The scanner decodes the wallet’s QR image using a simulated camera. The test checks the receipt signature and compares the wallet, Finance and attendance records after retries.
+
+**Deployment rehearsal** · Use a private HTTPS rehearsal site with a dedicated Stripe sandbox and separate organizer, customer and staff accounts. Use synthetic event data and a fresh browser profile for each role. Keep the rehearsal environment separate from live sales. Complete the [provider checks](#provider-sandbox-checks) first. Those synthetic callbacks do not exercise the ticket ledger.
 
 | Who | Action | What to verify |
 | --- | --- | --- |
 | Organizer | [Create a test event and assign a gate](ORGANIZER.md#set-up-a-gate). Use one paid seat and schedule the event within the pass release window. | The customer meets the event’s identity policy. The staff member accepts the assignment. Attendance starts at zero. |
 | Customer | Sign in, enter for one seat and ask the administrator to run the draw. Claim the win in **Tickets**. Close checkout before paying, then resume the claim. | The same open checkout resumes. No paid order, ticket or pass exists yet. |
-| Customer and operator | Complete the sandbox payment. Revisit the return URL and [redeliver the completion event](https://docs.stripe.com/webhooks#event-delivery-behaviors) from Stripe. | The provider shows one successful payment for the correct amount and currency. [Finance](ORGANIZER.md#review-payment-activity) shows one paid order. The customer sees one ticket after reloading. |
+| Customer and operator | Complete the sandbox payment. Revisit the return URL and [redeliver the completion event](https://docs.stripe.com/webhooks#event-delivery-behaviors) from Stripe. | The provider shows one successful payment for the correct amount and currency. [Finance → All activity](ORGANIZER.md#review-payment-activity) shows one paid order. The customer sees one ticket after reloading. |
 | Gate staff | Scan the current pass at the assigned gate using the [online entry procedure](VENUE_SCANNING.md#admit-a-guest-online). Present the pass again. | The first entry returns a signed receipt for the correct seat and gate. The second is denied. Attendance increases by exactly one. |
 | Supervisor | Compare the provider, Finance, wallet and gate records after replay. Run the [offline drill](VENUE_SCANNING.md#rehearse-recovery-before-opening) with separate tickets. | All counts agree and each offline queue is reconciled. |
 
