@@ -224,7 +224,9 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). The [Beta execution plan](docs/plans/BETA.md) separates local engineering, first-time user trials and optional hosting. Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
+The next development priority is [P2.4 · Fan experience](ROADMAP.md#p24-fan-experience), starting with mobile sign-in that preserves ticket selections. Direct sales and reusable React components are planned. The [Beta execution plan](docs/plans/BETA.md#first-purchase-trial) sets a three-minute target for a first direct purchase.
+
+The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 
 | Version | Focus |
 | --- | --- |

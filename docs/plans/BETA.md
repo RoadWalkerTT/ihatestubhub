@@ -2,9 +2,36 @@
 
 Use the [roadmap](../../ROADMAP.md#beta-delivery-plan) for status. This plan orders the work by what can run locally and what needs people, devices or external services. All releases before v1.0.0 are Beta. The first required upgrade test starts from v1.0.0 and targets its successor.
 
-## Next local work
+## Fan purchase flow
 
-Start with the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks). Run the existing browser tests from a built checkout with Chromium installed to establish a baseline.
+Start with [P2.4](../../ROADMAP.md#p24-fan-experience). Extend the existing fan site and keep lottery, waitlist, resale and wallet behavior covered. These are the current regression suites to run from a built checkout with Chromium installed.
+
+```sh
+npm run test:e2e -- e2e/customer.spec.ts e2e/tickets.spec.ts e2e/widgets.spec.ts e2e/admission.spec.mts
+```
+
+| Order | Implementation | Evidence to collect |
+| --- | --- | --- |
+| P2.4.1 | Keep the fan's selection through email sign-in on mobile. | Choose a non-default tier and multiple tickets. Retry an invalid code, sign in and verify the same selection. Show changes in price or availability before submission. Clear selections on sign-out or company change. |
+| P2.4.2 | Add a standalone event page that works from a shared link. | Open it signed out on a phone. Verify the event, venue, time zone, price and next action. Check sold-out, unavailable and wrong-company links. Preserve existing `/?event=` links. |
+| P2.4.3 | Add an organizer choice between lottery and direct sales. Reserve direct-sale inventory on the server with an expiry. | Race two customers for the last ticket. Verify purchase limits, cancellation, expiry, late payment and retry. Reconcile any late charge without issuing an oversold ticket. Existing events retain their allocation rules. |
+| P2.4.4 | Guide buyers from checkout back to their wallet. | Cancel, resume, retry and replay the payment callback. Confirm exactly one order and ticket for a single-ticket purchase. Show pending or failed states accurately and explain delayed QR release. |
+| P2.4.5 | Provide installable React components for listings, details and selection. | Mount on a sample team website. Verify the chosen company, event, language, tier and quantity on the ticketing site. Revalidate all selections there. Keep account credentials and payment details off the embedding site. |
+| P2.4.6 | Rehearse the timer locally with simulated services. | Verify the start and stop conditions below, including a pending payment, the 180-second boundary and an incomplete attempt. Keep the human trial open until first-time fans take part. |
+
+## First purchase trial
+
+After the [P0.4 ticket payment pilot](#paid-ticket-sales) and direct checkout are ready, give a first-time fan a mobile event link, a working test inbox and sandbox payment instructions. Use an available direct-sale ticket. Run without a real charge.
+
+1. Start when the signed-out fan sees the event page. Include ticket selection, sign-in, required verification, checkout and any retries. Keep the clock running across redirects and reloads.
+2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
+3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
+
+Continue with company isolation while arranging participants. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+
+## Company isolation
+
+After the local fan rehearsal, run the [v0.8 company isolation checks](../../ROADMAP.md#company-isolation-checks) before increasing load. Establish a baseline with the existing browser tests.
 
 ```sh
 npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.ts
@@ -46,7 +73,7 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 | --- | --- |
 | 1,000 concurrent visitors | Homepage and catalog response times, errors and company routing |
 | 500 concurrent lottery entrants | Accepted entries, quotas and repeated requests |
-| 100 concurrent buyers | Inventory, completed orders and issued tickets after retries |
+| 100 concurrent buyers | Direct sales and lottery claims, including the last ticket, expired holds and payment retries. Reconcile inventory, orders and issued tickets. |
 | 50 simulated scanners | Accepted admissions, rejected repeats, pending scans and final attendance |
 
 Record hardware, revision, concurrency, duration, throughput, errors and p95 latency per operation. Evaluate the proposed **500 ms p95** for successful API calls separately from provider waits, intentional rejections and outages. Require zero oversales, duplicate tickets, duplicate admissions and cross-company disclosures. Repeat with a slow or unavailable [registry reader](../REPLICAS.md#check-operation-and-recovery). Check suspension and recovery before replaying queued operations.

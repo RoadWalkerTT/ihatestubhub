@@ -6,13 +6,22 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 **v0.6.0 is the latest tag.** The next public Beta milestone is v0.7.0. Its remaining checks cover email and venue entry. Work on later milestones can proceed in parallel. A checked box records only the environment and scenario named in that item.
 
+**Development order**
+
+1. [P2.4 · Fan experience](#p24-fan-experience). Start with mobile sign-in and selection recovery. Build and rehearse the full purchase flow before load testing.
+2. [v0.8 · Company isolation](#company-isolation-checks). Test exports and scanner retirement with two companies.
+3. [P5.2 · Load testing](docs/plans/BETA.md#load-and-recovery). Exercise direct sales, lottery entry, admission and registry outages across replicas.
+4. [P5.3 · Disaster recovery](#p5-scaling-and-cloud-operations). Restore an operator host and reconcile inventory, orders and admissions.
+5. [P5.4 · Cloud deployments](#p54-deployment-checks). Verify each authorized cloud target separately.
+
+Run the following work in parallel as the required people, devices and services become available.
+
 | Workstream | What to do next | What it establishes |
 | --- | --- | --- |
 | Public v0.7 Beta | [Verify the intended email service and rehearse entry at a venue](#remaining-before-a-public-v07-release). | Staff can sign in, scan and reconcile an outage on the actual equipment. |
-| Small teams | Arrange separate [first-time installation and publishing trials](docs/plans/BETA.md#first-time-users) for P1.4 and P2.3. | Measure the help needed to install and the share of new organizers publishing in under 15 minutes. Both human results are pending. |
-| Paid ticket sales | Finish [P0.4 customer, Stripe and recovery checks](#p0-launch-checks), then P0.5 on the intended deployment. | One payment produces one ticket and one admission, even after retries. |
-| Local engineering | [Check two-company exports and scanner retirement](#company-isolation-checks), then run P5.2 load tests and P5.3 recovery. | Establish correctness before measuring concurrent sales, entry and outage recovery. |
-| Optional hosting | Schedule P3.5 field migration and P4.4 invoice delivery separately. Track each P5.4 cloud deployment independently. | Operators have evidence for the hosting features they enable. Free self-hosting stays independent. |
+| Small teams | Arrange [first-time installation and publishing trials](docs/plans/BETA.md#first-time-users) for P1.4 and P2.3. Schedule the [P2.4 fan trial](docs/plans/BETA.md#first-purchase-trial) once direct checkout and the payment pilot are ready. | Measure installation assistance, time to publish and time to buy separately. All three human results are pending. |
+| Paid ticket sales | Prepare the [P1 self-hosted payment pilot](docs/plans/BETA.md#paid-ticket-sales). Finish [P0.4 customer, Stripe and recovery checks](#p0-launch-checks), then P0.5 on the intended deployment. | One single-ticket payment produces one ticket and one admission, even after retries. |
+| Optional hosting | Schedule P3.5 field migration and P4.4 invoice delivery separately. | Operators have evidence for the hosting features they enable. Free self-hosting stays independent. |
 
 The [Beta execution plan](docs/plans/BETA.md) lists the test environments, dependencies and evidence to collect. The checklists below track completion.
 
@@ -26,7 +35,7 @@ All versions before v1.0.0 are **Beta**. During Beta, verify fresh installations
 | --- | --- | --- |
 | **P0 · In progress** | Trustworthy sign-in and checkout | A customer can sign in without demo access. Only confirmed payments produce paid orders and usable tickets. Repeated callbacks cannot duplicate issuance. |
 | **P1 · In progress** | Guided self-hosting | A small team can install on its own server, configure email and payments, check readiness and restore a backup without a hosted account. |
-| **P2 · In progress** | Templates and organizer onboarding | Guide an organizer through branding, publishing the first event and inviting gate staff. Test a target of under 15 minutes to publish with a prepared payment account. |
+| **P2 · In progress** | Organizer onboarding and fan experience | Test two first-time tasks. An organizer publishes in under 15 minutes with a prepared payment account. A fan completes a direct purchase within 3 minutes. |
 | **P3 · In progress** | Optional managed hosting | Add hosted onboarding, organization management and tested migration in both directions. Measure per-company costs before pooling resources. Keep isolated storage available. |
 | **P4 · In progress** | Subscriptions and platform administration | Separate hosting invoices and usage limits from organizer ticket revenue. A past-due subscription must preserve existing tickets, gate entry, synchronization, payment callbacks and data export. Reserve emergency suspension for explicit operator action. |
 | **P5 · In progress** | Scaling and cloud operations | Automate company provisioning and registry distribution across web replicas. Load-test sales and gates, rehearse disaster recovery and verify the three cloud targets before managed rollout. |
@@ -50,7 +59,7 @@ The completed checks below use local simulations. The P1.4 organizer inbox test 
 - [ ] **P0.4 · Ticket payment sandbox** · Verify signed [Stripe expiry, refund and dispute callbacks](docs/DEPLOYMENT.md#stripe-test-account) for the ticketing API.
 - [ ] **P0.4 · Order recovery** · Rehearse [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) on actual sandbox orders. Check provider redelivery against payment, ticket, refund and dispute records.
 - [x] **P0.5 · Local regression** · [Rehearse a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
-- [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
+- [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Repeat for direct sales once implemented. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
 
 #### Checks for optional providers
 
@@ -73,7 +82,7 @@ The [single-team installer](docs/SELF_HOSTING.md) supports free events. Paid tic
 - [ ] **P1.4 · First-time operator verification** · Have a new operator [install on a separate machine](docs/FRESH_INSTALL.md#try-a-separate-host), configure mail and run `npm run setup -- verify-public`. In the same trial, publish a free event, check it after restart from a second network and rehearse backup restoration. [Record time, assistance and blockers](docs/FRESH_INSTALL.md#record-the-operator-result).
 - [ ] **P1 · Paid self-hosting** · Document and test how a small team prepares a separate payment pilot without a managed hosting account. Verify the free installation remains usable and guide the operator through readiness checks and P0.4.
 
-### P2 · Website templates and organizer onboarding
+### P2 · Website templates, organizer onboarding and fan experience
 
 - [x] **P2.1** · Offer three [editable website templates](docs/CUSTOMIZATION.md#visual-editor) with local artwork and starter text in five languages. Preview changes, undo, save a shared private draft and confirm publication.
 - [x] **P2.2 · Local rehearsal** · [Guide an administrator](docs/ORGANIZER.md#publish-your-first-free-event) through publishing a free event and inviting staff to its gate. Test resuming after a reload, mobile layouts and role restrictions.
@@ -81,6 +90,17 @@ The [single-team installer](docs/SELF_HOSTING.md) supports free events. Paid tic
 - [x] **P2.3 · First-event guide** · Show the next editor action, suggest an editable event address, flag hidden listings and offer a live-site link before staff invitations. [Scripted trials](docs/ORGANIZER_TRIAL.md#scripted-results) check the public site name and event in a separate signed-out browser on desktop and mobile layouts.
 - [ ] **P2.3 · First-time organizers** · Run [the local participant trial](docs/ORGANIZER_TRIAL.md#run-one-local-participant-trial) with new participants. Report independent and assisted outcomes, incomplete attempts and gate invitations.
 - [ ] **P2.3 · Pilot timing** · After P0.4, repeat with first-time organizers on an [isolated deployment with a prepared payment account and working inbox](docs/ORGANIZER_TRIAL.md#verify-the-deployment-target). Measure from the sign-in form to the correct event visible on a signed-out homepage. The target is strictly under 15 minutes.
+
+#### P2.4 Fan experience
+
+The Beta already supports lottery entry, waitlists, winner checkout and a mobile ticket wallet. [Existing widgets](docs/EMBEDDING.md) show listings and link to ticket selection. The following [fan purchase work](docs/plans/BETA.md#fan-purchase-flow) is planned in order.
+
+- [ ] **P2.4.1 · Mobile sign-in** · Preserve the event, ticket tier and quantity through sign-in. Recheck price, eligibility and availability before confirmation.
+- [ ] **P2.4.2 · Event details** · Give each event a shareable page with venue, local start time, pricing, availability, entry rules and the correct purchase or registration action.
+- [ ] **P2.4.3 · Direct sales** · Let organizers opt into first-come, first-served sales per event. Keep the lottery as the default. Enforce purchase limits and prevent overselling when holds expire or buyers retry.
+- [ ] **P2.4.4 · Payment and tickets** · Show how to recover a cancelled, failed or pending payment. After confirmed payment, link to the issued ticket and explain when its QR code becomes available.
+- [ ] **P2.4.5 · React components** · Package reusable listings, event details and ticket selection for team websites. Hand off sign-in and payment to the ticketing site.
+- [ ] **P2.4.6 · First purchase** · Rehearse locally, then [time first-time fans](docs/plans/BETA.md#first-purchase-trial) on the P0.4 pilot. Target one direct purchase within 3 minutes from the event page to an issued ticket in the wallet.
 
 ### P3 · Optional managed hosting
 
@@ -115,7 +135,7 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 
 - [x] **P5.1 · Batch provisioning** · [Plan and apply](docs/REPLICAS.md#prepare-a-batch) isolated company stacks on one operator host. Keep new sites pending, retry failed builds independently and preserve emergency suspensions.
 - [x] **P5.1 · Web replicas** · [Rehearse two web processes](docs/REPLICAS.md#run-local-checks) with private route lookups, key rotation, suspension and recovery after a registry outage.
-- [ ] **P5.2 · Sales and gate load** · Run the [proposed workloads](docs/plans/BETA.md#load-and-recovery) against two isolated companies across web replicas. Report throughput, latency, errors, inventory and duplicate checks.
+- [ ] **P5.2 · Sales and gate load** · Run the [proposed workloads](docs/plans/BETA.md#load-and-recovery) against two isolated companies across web replicas. Include simultaneous requests for the last direct-sale ticket, expired holds and lottery claims. Report throughput, latency, errors, inventory and duplicate checks.
 - [ ] **P5.2 · Registry outage** · Measure slow lookups and an unavailable reader under load. Check that suspensions hold, requests recover on the correct company and retries create no duplicate sales or admissions.
 - [ ] **P5.3 · Disaster recovery** · Rebuild an operator host and registry from protected backups. Measure downtime and data loss. Reconcile routes, billing, tickets, signed admissions and scanner queues before reopening.
 - [ ] **P5.4 · Provisioning** · Automate private multi-host provisioning and test repeat runs without duplicating resources. [Local Terraform checks](docs/MULTICLOUD.md#local-verification) cover mocked plans and containers.
