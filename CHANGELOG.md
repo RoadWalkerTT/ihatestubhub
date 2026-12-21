@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Optional managed hosting
+- Fixed Stripe disputes arriving before a hosting payment response. The [external recovery trial](docs/HOSTING_COLLECTION.md#p46-external-verification-result) verified refund recovery and a signed dispute opening with a restricted test key. Unverified dispute outcomes block collection and refunds. External dispute closure remains pending.
 - Added an [opt-in Stripe recovery trial](docs/HOSTING_COLLECTION.md#verify-recovery-callbacks) and local CI coverage. A verified late bank rejection now corrects the displayed hosting refund total without retrying the payment or refund.
 - Added a [private organizer rehearsal](docs/HOSTING_COLLECTION.md#rehearse-with-an-organizer) for monthly payment consent, card replacement, withdrawal, bank authentication and operator-reviewed refunds. Disputes pause collection. `npm run trial:consent` checks the browser flow locally with simulated Stripe pages.
 - Added [optional automatic hosting collection](docs/HOSTING_COLLECTION.md) for synthetic companies in a dedicated Stripe sandbox. `npm run trial:collection` checks signed callbacks, duplicate delivery, payment recovery and cancellation locally. A [separate external check](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one test payment and no duplicate. Manual billing remains the default.

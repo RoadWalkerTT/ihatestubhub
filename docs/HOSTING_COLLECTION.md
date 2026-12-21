@@ -76,7 +76,7 @@ The decline, retry, lost response and out-of-order callback cases ran locally. T
 npm run trial:recovery -- --stripe-sandbox
 ```
 
-This opt-in command creates test records and submits test evidence. It uses separate temporary companies and [Stripe test methods](https://docs.stripe.com/testing). It never reads a deployed registry. Expect the following outcomes before recording a pass.
+This opt-in command creates test records and can submit test evidence. For a complete run, use a dedicated sandbox that permits both reading disputes and submitting evidence. A temporary key can still verify the other scenarios. The command runs authentication before the dispute so that restricted access leaves only dispute resolution incomplete. It uses separate temporary companies and [Stripe test methods](https://docs.stripe.com/testing). It never reads a deployed registry. Expect the following outcomes before recording a pass.
 
 | Scenario | Required evidence |
 | --- | --- |
@@ -88,6 +88,24 @@ This opt-in command creates test records and submits test evidence. It uses sepa
 The trial allows 60 seconds for each required event. It attempts to expire pending sessions, void open test invoices and delete only its own verified customers. If a check fails, inspect the provider and forwarding log privately before rerunning. Store only a redacted result. Test payment and dispute history can remain at Stripe.
 
 This check uses the operator’s synthetic authorization and a test method substitution. Follow the [organizer walkthrough](#rehearse-with-an-organizer) separately to verify card entry, consent, replacement and completion of a bank challenge on hosted pages. Stripe describes the limitations of [browser automation](https://docs.stripe.com/automated-testing).
+
+### P4.6 external verification result
+
+**Partially verified on 2026-12-21 UTC.** The recovery trial ran against a fresh temporary Stripe sandbox with CLI 1.57.0 and SDK 23.4.0. The final run used the collector and callback fixes in `c60fe75`. The command exited with a failure at dispute resolution. The test key returned HTTP 403 when reading disputes.
+
+| Check | Evidence from the final run |
+| --- | --- |
+| Incomplete setup | Stripe created a hosted setup session. The studio refused approval. Expiration and withdrawal left zero invoices for that customer. |
+| Replacement and refund | The receiver verified `invoice.payment_failed` and `invoice.paid`. The operator fixture switched test methods and retried on the same invoice. Repeating the approved refund left one successful USD 19 refund. The receiver verified `refund.created`. |
+| Bank authentication | Stripe required action and sent `invoice.payment_action_required`. The verified hosted invoice link became unavailable through the app after collection was disabled. The unpaid invoice was voided during cleanup. |
+| Dispute opening | The receiver verified `charge.dispute.created`. Stripe marked the charge disputed. The app stopped collection, refused a refund and showed that the outcome needed verification. |
+| Dispute closure | **Pending.** The restricted key could not read the dispute. No evidence was submitted and no signed closure was verified. Repeat the recovery trial in a dedicated sandbox with dispute read and write access. |
+
+Two issues surfaced during the earlier attempts. Stripe delivered a dispute before the original payment response. The receiver now looks up the [invoice payment](https://docs.stripe.com/api/invoice-payment/list) by payment intent and verifies it against the company ledger. When Stripe denies dispute details, the collector checks the [charge](https://docs.stripe.com/api/charges/object) linked to the verified payment. An unknown outcome stays `unverified` and blocks refunds and new collection. A permission error by itself never authorizes a refund.
+
+A separate Stripe read covered all diagnostic attempts and reruns in the temporary sandbox. Each of six paid test invoices belonged to a different temporary project and had one paid invoice payment. Two other invoices were void. Two refunds succeeded on different invoices, three charges were marked disputed and three setup sessions expired. No customers or open invoices remained. The callback listener stopped and the temporary profile was removed. Stripe retains the test history. No live payments or organizer ticket accounts were used.
+
+The automated check did not enter card details on a hosted page or complete a bank challenge. Use the separate organizer walkthrough below for those steps.
 
 ## Rehearse with an organizer
 
@@ -172,4 +190,4 @@ A signed callback or explicit sync can discover a dispute. Review the evidence d
 
 The collector [finalizes](https://docs.stripe.com/api/invoices/finalize) one invoice with automatic advancement disabled and [requests payment](https://docs.stripe.com/api/invoices/pay) using a persisted attempt number and [idempotency key](https://docs.stripe.com/api/idempotent_requests). It excludes unrelated pending items and verifies the exact amount and currency. Hosting stores whole TWD, so the adapter converts TWD to hundredths for [Stripe charges](https://docs.stripe.com/currencies). JPY remains in whole units.
 
-Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. A provider-hosted organizer run remains a separate check before considering live collection.
+Signed events prompt a fresh read. The collector verifies the invoice binding, a single full [invoice payment](https://docs.stripe.com/api/invoice-payment/object) and a successful payment on the saved method. An event or a paid flag alone cannot settle the local balance. The P4.5 external result covers the original payment and callback. The P4.6 Chromium rehearsal uses simulated Stripe pages. The [external recovery result](#p46-external-verification-result) covers the provider API and signed events. Complete the remaining dispute and hosted organizer checks before considering live collection.
