@@ -37,6 +37,7 @@
     "trial:collection": "node scripts/trial-collection.mjs",
     "trial:billing": "node scripts/trial-billing.mjs",
     "trial:migration": "node scripts/trial-migration.mjs",
+    "test:storefronts": "node scripts/test-storefronts.mjs",
     "test:fan": "playwright test --config=playwright.fan.config.ts --project=scripted",
     "trial:fan": "playwright test --config=playwright.fan.config.ts --project=participant",
     "trial:organizer": "playwright test --config=playwright.trial.config.ts",

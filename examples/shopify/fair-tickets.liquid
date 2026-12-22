@@ -1,0 +1,78 @@
+{% comment %}
+  Replace this hostname in theme code. Keep destinations out of section settings.
+{% endcomment %}
+{% liquid
+  assign ticket_host = 'tickets.example.invalid'
+  assign encoded_host = ticket_host | url_encode
+  assign event_slug = section.settings.event | strip
+  assign layout = section.settings.layout
+  assign limit = section.settings.limit
+  assign locale = section.settings.locale
+  assign locales = 'en,zh-TW,fr,de,ja' | split: ','
+  assign title = section.settings.title | strip | default: 'Tickets'
+  assign height = 600
+  if layout == 'button'
+    assign height = 112
+  elsif event_slug != '' or limit == 1
+    assign height = 300
+  endif
+
+  assign valid = true
+  if ticket_host == '' or ticket_host contains '.invalid' or encoded_host != ticket_host
+    assign valid = false
+  elsif layout == 'button' and event_slug == ''
+    assign valid = false
+  elsif layout != 'button' and layout != 'list'
+    assign valid = false
+  elsif limit < 1 or limit > 20 or event_slug.size > 160
+    assign valid = false
+  endif
+  unless locales contains locale
+    assign valid = false
+  endunless
+%}
+{% if valid %}
+  {% capture selection %}locale={{ locale | url_encode }}{% if event_slug != '' %}&amp;event={{ event_slug | url_encode }}{% endif %}{% endcapture %}
+  <iframe
+    title="{{ title | escape }}"
+    src="https://{{ ticket_host | escape }}/embed?{{ selection }}&amp;limit={{ limit | escape }}{% if layout == 'button' %}&amp;layout=button{% endif %}"
+    height="{{ height }}"
+    loading="lazy"
+    referrerpolicy="no-referrer"
+    style="display:block;width:100%;border:0"
+  ></iframe>
+  <a href="https://{{ ticket_host | escape }}/?{{ selection }}" target="_blank" rel="noopener noreferrer">
+    {{ title | escape }}
+  </a>
+{% elsif request.design_mode %}
+  <p>Set the ticket hostname in the section file and choose an event slug for the button layout.</p>
+{% endif %}
+
+{% schema %}
+{
+  "name": "FairFirst tickets",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Frame title and fallback link", "default": "Tickets" },
+    { "type": "text", "id": "event", "label": "Event slug", "info": "Leave empty to list upcoming events." },
+    {
+      "type": "select", "id": "layout", "label": "Layout", "default": "list",
+      "options": [
+        { "value": "list", "label": "Event details" },
+        { "value": "button", "label": "Single event button" }
+      ]
+    },
+    { "type": "range", "id": "limit", "label": "Maximum events", "min": 1, "max": 20, "step": 1, "default": 3 },
+    {
+      "type": "select", "id": "locale", "label": "Ticket language", "default": "en",
+      "options": [
+        { "value": "en", "label": "English" },
+        { "value": "zh-TW", "label": "繁體中文" },
+        { "value": "fr", "label": "Français" },
+        { "value": "de", "label": "Deutsch" },
+        { "value": "ja", "label": "日本語" }
+      ]
+    }
+  ],
+  "presets": [{ "name": "FairFirst tickets" }]
+}
+{% endschema %}

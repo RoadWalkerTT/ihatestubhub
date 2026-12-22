@@ -47,7 +47,8 @@ async function scanDisplayedPass(wallet: Page, scanner: Page) {
   return input.inputValue();
 }
 
-test("a resumed paid lottery claim admits one guest across callback, return and scan retries", async ({
+for (const allocation of ["LOTTERY", "DIRECT"] as const)
+test(`a resumed paid ${allocation} checkout admits one guest across callback, return and scan retries`, async ({
   browser,
   playwright
 }) => {
@@ -120,6 +121,7 @@ test("a resumed paid lottery claim admits one guest across callback, return and 
     const { event, tiers } = await post(operator, "/events", {
       slug: "dress-rehearsal",
       name: "Dress rehearsal",
+      allocation,
       city: "Test City",
       venueName: "Hall",
       startsAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -137,21 +139,26 @@ test("a resumed paid lottery claim admits one guest across callback, return and 
     await staff.getByRole("button", { name: "Open scanner" }).click();
     await expect(staff.getByLabel("Gate ID")).toHaveValue(gateId);
     await signIn(buyer, addressForTest(), "FAN");
-    await post(buyer, path + "/lottery/entries", { tierId: tiers[0].id, requestedQuantity: 1 });
-    await post(operator, path + "/lottery/draw", { publicBeacon: randomUUID() });
+    if (allocation === "LOTTERY") {
+      await post(buyer, path + "/lottery/entries", { tierId: tiers[0].id, requestedQuantity: 1 });
+      await post(operator, path + "/lottery/draw", { publicBeacon: randomUUID() });
+    }
     await buyer.route(provider.url, (route) =>
       route.fulfill({
         contentType: "text/html",
         body: `<a href="${provider.cancel}">Cancel</a><a href="${provider.success}">Return</a>`
       })
     );
-    await buyer.goto("/");
-    await buyer
-      .locator(".nav-links")
-      .getByRole("button", { name: /^Tickets/ })
-      .click();
     const claim = buyer.getByRole("button", { name: /Claim and pay/ });
-    await claim.click();
+    if (allocation === "DIRECT") {
+      await buyer.goto("/events/dress-rehearsal");
+      await buyer.getByRole("button", { name: "Buy tickets", exact: true }).click();
+      await buyer.getByRole("button", { name: /Buy tickets.*25/ }).click();
+    } else {
+      await buyer.goto("/");
+      await buyer.locator(".nav-links").getByRole("button", { name: /^Tickets/ }).click();
+      await claim.click();
+    }
     await expect(buyer).toHaveURL(provider.url);
     await buyer.getByText("Cancel").click();
     await expect(buyer.getByRole("status").filter({ hasText: "Checkout was not completed" })).toBeVisible();
@@ -160,7 +167,10 @@ test("a resumed paid lottery claim admits one guest across callback, return and 
     const wallet = async () => (await buyer.request.get(api + "/wallet")).json();
     expect((await wallet()).tickets).toEqual([]);
     expect(await store.db.select().from(orders)).toHaveLength(0);
-    await claim.click();
+    if (allocation === "DIRECT") {
+      await expect(buyer.locator(".purchase-receipt")).toContainText("Held until");
+      await buyer.getByRole("button", { name: "Check payment", exact: true }).click();
+    } else await claim.click();
     await expect(buyer).toHaveURL(provider.url);
     expect(provider.creations).toBe(1);
 

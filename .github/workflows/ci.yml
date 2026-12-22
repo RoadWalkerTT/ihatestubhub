@@ -57,6 +57,12 @@ jobs:
       - name: Rehearse organizer consent, card changes and recovery with simulated Stripe pages
         run: npm run trial:consent
 
+      - name: Render the WordPress and Shopify examples and verify handoff
+        run: npm run test:storefronts
+
+      - name: Rehearse a first purchase on desktop and mobile
+        run: npm run test:fan
+
       - name: Exercise checkout, wallet and scanner
         run: npm run test:e2e
 
