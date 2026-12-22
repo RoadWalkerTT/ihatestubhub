@@ -5,13 +5,16 @@ import { Agent } from "node:http";
 import { arch, cpus, platform, totalmem } from "node:os";
 import { environment } from "./load/environment.mjs";
 import { gates, prepareGate } from "./load/gates.mjs";
-import { lottery } from "./load/lottery.mjs";
+import { lottery, prepareLottery } from "./load/lottery.mjs";
 import { Metrics, TrialError } from "./load/metrics.mjs";
 import { prepareSale, sales } from "./load/sales.mjs";
+import { maxRounds, sustained, verifySustainedRequests } from "./load/sustained.mjs";
 
 const args = process.argv.slice(2);
-if (args.some(arg => !["--stress", "--json", "--cold", "--check-p95"].includes(arg))) {
-  console.error("Usage: npm run trial:load -- [--stress] [--json] [--cold] [--check-p95]");
+const longRun = args.includes("--sustained");
+if ((longRun && !args.includes("--stress")) ||
+    args.some(arg => !["--stress", "--sustained", "--json", "--cold", "--check-p95"].includes(arg))) {
+  console.error("Usage: npm run trial:load -- [--stress [--sustained]] [--json] [--cold] [--check-p95]");
   process.exit(2);
 }
 const cold = args.includes("--cold");
@@ -142,6 +145,22 @@ async function combined(h, { buyers, scanners }, outage) {
   return { paid: buyers, admitted: scanners };
 }
 
+async function sustainedStress(h) {
+  const result = await sustained(h, size, {
+    interrupted: () => interrupted, isolation,
+    async prepare(site, round) {
+      const count = size.buyers / h.sites.length;
+      return {
+        lottery: await prepareLottery(site, "sustained-lottery-" + round, count),
+        sale: await prepareSale(site, count),
+        gate: await prepareGate(site, size.scanners / h.sites.length, false, "sustained-gate-" + round)
+      };
+    }
+  });
+  verifySustainedRequests(metrics.report().requests, result);
+  return result;
+}
+
 function where(error) {
   if (error instanceof TrialError) return error.message;
   const frame = error.stack?.match(/(?:scripts\/load\/|scripts\/)([a-z-]+\.mjs:\d+)/);
@@ -158,7 +177,7 @@ function revision() {
 }
 
 const report = {
-  profile: stress ? "stress" : "control", cold, size, ...revision(),
+  profile: longRun ? "sustained" : stress ? "stress" : "control", cold, size, ...revision(),
   host: { os: platform(), arch: arch(), cpu: cpus()[0].model, threads: cpus().length,
     memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.version },
   checks
@@ -166,15 +185,18 @@ const report = {
 let interrupted = false;
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { interrupted = true; });
 try {
-  const h = await environment(metrics, size.entries / 2, cleanup);
-  for (const [name, run] of [
+  const monthlyEvents = 100 + (longRun ? 3 * maxRounds : 0);
+  const h = await environment(metrics, size.entries / 2, cleanup, monthlyEvents);
+  const stages = [
     ["lottery", () => lottery(h, size.entries, size.buyers)],
     ["direct", () => sales(h, size.buyers)],
     ["gate", () => gates(h, size.scanners)],
     ["mixed", () => combined(h, size, false)],
     ["recovery", () => combined(h, size, true)],
     ["browse", () => browse(h, size.visitors)]
-  ]) {
+  ];
+  if (longRun) stages.push(["sustained", () => sustainedStress(h)]);
+  for (const [name, run] of stages) {
     if (interrupted) throw new TrialError("Interrupted");
     stage = name;
     console.error("Checking " + name);

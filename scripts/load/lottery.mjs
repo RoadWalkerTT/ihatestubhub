@@ -8,7 +8,7 @@ import { settle } from "./provider.mjs";
 
 const price = 1200;
 
-async function prepare(site, slug, capacity) {
+export async function prepareLottery(site, slug, capacity) {
   const { event, tiers: [tier] } = await site.services.ticketing.createEvent({
     slug, name: site.id + " lottery", city: "London", venueName: "Hall",
     startsAt: new Date(Date.now() + 86400000), currency: "USD", allocation: "LOTTERY",
@@ -29,10 +29,21 @@ async function prepare(site, slug, capacity) {
       const result = await enter(i, 2, 400, "lottery.quota");
       assert.match(result.error, /Requested quantity must be between 1 and 1/);
     },
-    async enter(i) {
-      const { entry } = await enter(i, 1, 201, "lottery.enter");
+    async enter(i, metric = "lottery.enter") {
+      const { entry } = await enter(i, 1, 201, metric);
       assert.ok(entry.eventId === event.id && entry.tierId === tier.id && entry.identityId === site.fans[i].id);
       entered.set(entry.id, site.fans[i]);
+    },
+    async verifyPending(count) {
+      const rows = await site.db.select().from(lotteryEntries).where(eq(lotteryEntries.eventId, event.id));
+      assert.equal(entered.size, count);
+      assert.equal(rows.length, count);
+      assert.equal(new Set(rows.map(row => row.identityId)).size, count);
+      for (const row of rows) {
+        assert.equal(entered.get(row.id)?.id, row.identityId);
+        assert.equal(row.tierId, tier.id);
+        assert.ok(row.status === "PENDING" && row.requestedQuantity === 1 && row.allocatedQuantity === 0);
+      }
     },
     async repeat(i) {
       const result = await enter(i, 1, 400, "lottery.repeat");
@@ -119,7 +130,7 @@ async function prepare(site, slug, capacity) {
 export async function lottery(h, entries, buyers) {
   const slug = "lottery-" + randomUUID();
   const runs = new Map(await Promise.all(h.sites.map(async site =>
-    [site, await prepare(site, slug, buyers / h.sites.length)]
+    [site, await prepareLottery(site, slug, buyers / h.sites.length)]
   )));
   const wave = (name, n) => h.wave("lottery." + name, n, (site, i) => runs.get(site)[name](i));
   await wave("quota", h.sites.length);

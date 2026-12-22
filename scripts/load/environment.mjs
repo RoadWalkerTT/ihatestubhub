@@ -65,7 +65,7 @@ function infrastructure(cleanup) {
   };
 }
 
-async function company(id, urls, count, root, cleanup) {
+async function company(id, urls, count, root, cleanup, monthlyEvents) {
   const store = await createDatabase({ companyId: id, databaseUrl: urls.database(id) });
   cleanup.push(() => store.close());
   const db = store.db;
@@ -78,7 +78,7 @@ async function company(id, urls, count, root, cleanup) {
   const now = Date.now();
   const period = hostingMonth(now);
   const invoice = randomUUID();
-  const plan = { code: id, currency: "USD", monthlyEvents: 100, amountMinor: 1000, termsDays: 0 };
+  const plan = { code: id, currency: "USD", monthlyEvents, amountMinor: 1000, termsDays: 0 };
   writeFileSync(hosting.file, JSON.stringify({
     version: 1, project: hosting.project, company: id, changes: [{ effective: period, recordedAt: now, plan }],
     invoices: [{ id: invoice, period, plan, issuedAt: now, dueAt: now, resolution: { kind: "paid", at: now } }]
@@ -163,12 +163,12 @@ async function replica(registry, cleanup) {
   throw new TrialError("Web replica unavailable. Check the build and Docker readiness.");
 }
 
-export async function environment(metrics, count, cleanup) {
+export async function environment(metrics, count, cleanup, monthlyEvents = 100) {
   const root = mkdtempSync(join(tmpdir(), "ticket-load-"));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const urls = infrastructure(cleanup);
   const sites = [];
-  for (const id of ["north", "south"]) sites.push(await company(id, urls, count, root, cleanup));
+  for (const id of ["north", "south"]) sites.push(await company(id, urls, count, root, cleanup, monthlyEvents));
   const reader = await registry(root, sites, cleanup);
   const ports = [await replica(reader, cleanup), await replica(reader, cleanup)];
   for (const site of sites) {

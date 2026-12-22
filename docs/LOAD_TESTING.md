@@ -1,6 +1,6 @@
 # P5.2 · Sales, admission and registry load
 
-Repeat the test on hardware representative of the planned deployment before setting a capacity limit. These are short bursts against disposable local services. They measure the complete HTTP response at the load generator. Browser rendering, human sign-in, payment provider latency, real scanners and public network latency are outside the measurement.
+Repeat the test on hardware representative of the planned deployment before setting a capacity limit. The local profiles measure complete HTTP responses at the load generator, either in short bursts or over a sustained minute. Browser rendering, human sign-in, payment provider latency, real scanners and public network latency are outside the measurement.
 
 ## Run the rehearsal
 
@@ -12,6 +12,7 @@ npm run build
 npm run trial:load
 npm run trial:load -- --stress --check-p95
 npm run trial:load -- --stress --cold --check-p95
+npm run --silent trial:load -- --stress --sustained --check-p95 --json
 ```
 
 Use `npm run --silent trial:load -- --stress --json` for an aggregate JSON report on standard output. The default control runs in CI. Larger profiles are opt-in. Check the revision, dirty flag, completed scenarios, HTTP errors and cleanup result before comparing timings. On an interrupted run allow the current workload to finish and cleanup to run.
@@ -22,6 +23,16 @@ Use `npm run --silent trial:load -- --stress --json` for an aggregate JSON repor
 | Stress | 1,000 | 500 | 100 | 50 |
 
 Each number is the total across both companies. Each wave starts the listed number of operations together. The mixed wave starts buyers and scanners together. In the standard browsing profile, groups of up to 100 visitors establish connections with a health request first. The `--cold` variant sends the homepage requests on new connections. Each visitor then requests the catalog. Check `reused` for actual socket reuse. The web processes are running before either profile begins.
+
+## Sustained local traffic
+
+`--sustained` requires `--stress`. It runs the standard stress scenarios first, then uses the same processes, company databases and Redis service for a continuous minute. Allow several minutes for the full command. The runner prepares 120 sets of fresh lottery, sale and gate events per company before starting the clock. Only the disposable hosting plans receive the additional event allowance. It checks isolation through both replicas after preparation and again after reconciliation.
+
+Each wave starts 500 registrations, 100 direct buyers and 50 online scanners together, split evenly between companies. Each buyer reserves a seat, races a signed payment callback, its replay and a status request, then retries the purchase. That makes 1,050 measured HTTP requests per wave. The next wave starts as soon as all workers finish, using fresh events and the same fan pool. This is a closed workload. Slower responses reduce the arrival rate.
+
+The runner finishes the wave that reaches 60 seconds. It fails if it exhausts all 120 sets earlier. `checks.sustained` gives active seconds, completed rounds and reconciled registration, payment and admission counts. Setup, verification and cleanup are outside this timer. For each used event the runner checks pending lottery entries and identity ownership, paid orders and tickets, seat inventory, signed gate receipts and attendance. It also checks the number of successful requests on each payment path.
+
+Use the `sustained.*` request rows to compare performance. The p95 for each operation and status uses individual responses pooled across all rounds. The original burst scenarios retain their own rows and the same 500 ms threshold. Check `waves` for changes in completion rate over time. This local run shares CPU and memory with the load generator. Repeat on representative hardware with an independent generator and report external payment delays separately.
 
 ## What runs
 

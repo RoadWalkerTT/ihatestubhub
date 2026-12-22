@@ -4,8 +4,17 @@ import { performance } from "node:perf_hooks";
 // Only bounded operation names and aggregates leave this process. Never include
 // URLs, response bodies, session tokens, charge references or ticket data.
 export function summary(samples) {
-  const sorted = samples.map(s => s.ms).sort((a, b) => a - b);
-  const duration = Math.max(...samples.map(s => s.end)) - Math.min(...samples.map(s => s.end - s.ms));
+  // Spreading a long run into Math.min/max can exceed the engine's argument limit.
+  let first = Infinity;
+  let last = -Infinity;
+  const sorted = [];
+  for (const { ms, end } of samples) {
+    first = Math.min(first, end - ms);
+    last = Math.max(last, end);
+    sorted.push(ms);
+  }
+  sorted.sort((a, b) => a - b);
+  const duration = last - first;
   const percentile = p => Math.ceil(sorted[Math.ceil(sorted.length * p) - 1]);
   return {
     count: samples.length, seconds: +(duration / 1000).toFixed(3),
