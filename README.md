@@ -121,6 +121,8 @@ For a persistent, free-event site, follow the [guided self-hosting installation]
 
 To [pilot paid ticket sales](docs/PAID_SELF_HOSTING.md) without a hosting account, use `npm run setup -- pilot plan` to check the separate site's test settings. Run `npm run trial:paid` after building for a local rehearsal with disposable Docker services, simulated email and payments. The guided pilot accepts Stripe test credentials only.
 
+For an opt-in [public HTTPS ticket trial](docs/PAID_SELF_HOSTING.md#public-https-ticket-trial), `npm run trial:ticket` registers a temporary Stripe sandbox webhook and opens a hosted Checkout. It checks recovery after a missed payment notification, provider redelivery and a disputed resale. This creates external test payments.
+
 For a [first-time operator trial](docs/FRESH_INSTALL.md#try-a-separate-host), use `npm run setup -- verify-public` on the server and sign in from a second network using a real inbox. To [rehearse a clean installation](docs/FRESH_INSTALL.md) without a domain or real mail account, use `npm run trial:install` in a trusted Git checkout with local Docker. The trial installs a committed source snapshot and removes its disposable services afterwards.
 
 After signing in at `/organizer`, use **Get started** to [choose a website template, publish a free event and invite gate staff](docs/ORGANIZER.md#publish-your-first-free-event).

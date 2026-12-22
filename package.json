@@ -27,6 +27,7 @@
     "trial:load": "node scripts/trial-load.mjs",
     "trial:replicas": "node scripts/trial-replicas.mjs",
     "trial:paid": "node scripts/trial-paid.mjs",
+    "trial:ticket": "node scripts/trial-ticket.mjs",
     "trial:install": "node scripts/trial-install.mjs",
     "trial:recovery": "node scripts/trial-recovery.mjs",
     "trial:dispute": "node scripts/trial-recovery.mjs --connect-dispute",

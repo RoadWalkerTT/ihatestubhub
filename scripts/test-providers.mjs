@@ -40,7 +40,10 @@ try {
   if (config.mode === "local") {
     const tests = [
       "scripts/provider-checks.test.mjs", "scripts/ticket-sandbox.test.mjs",
-      "scripts/ticket-recovery.test.mjs", "scripts/ticket-auto-recovery.test.mjs"
+      "scripts/ticket-recovery.test.mjs", "scripts/ticket-auto-recovery.test.mjs",
+      "scripts/ticket-dispute.test.mjs", "scripts/ticket-hosted-sale.test.mjs",
+      "scripts/ticket-endpoint.test.mjs", "scripts/ticket-tunnel.test.mjs",
+      "scripts/ticket-public.test.mjs"
     ];
     for (const args of [["--test", ...tests], ["scripts/test-signin.mjs"]]) {
       execFileSync(process.execPath, args, { stdio: "inherit", env: { PATH: process.env.PATH } });

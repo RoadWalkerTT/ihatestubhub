@@ -82,10 +82,10 @@ function paid(intent) {
     intent.currency === "usd" && intent.amount === cents && intent.amount_received === cents);
 }
 
-async function seedReceipts({ db, services, stripe }, run, customer, stage) {
+async function seedReceipts({ db, services, stripe }, run, customer, stage, buyerCard) {
   const { seller, buyer, eventId, tierId, consentId, waitlistId } = run;
   const setup = await stripe.setupIntents.create({
-    customer, payment_method: testCard, automatic_payment_methods: methods, usage: "off_session", confirm: true,
+    customer, payment_method: buyerCard, automatic_payment_methods: methods, usage: "off_session", confirm: true,
     metadata: { checkoutId: consentId, maxAmount: String(cents), currency: "USD" }
   }, { idempotencyKey: "pilot-setup-" + consentId });
   check(setup.livemode === false && setup.id?.startsWith("seti_") && setup.status === "succeeded" &&
@@ -121,7 +121,7 @@ async function seedReceipts({ db, services, stripe }, run, customer, stage) {
 
 // Interrupt only the return from the real adapter. Production code still
 // reserves the seat, persists the intent, confirms it and checks its receipt.
-async function interrupt({ app, services }, { seller, ticketId, consentId }) {
+async function interrupt({ app, services }, { seller, ticketId, consentId }, expectBuyerIntent) {
   const checkout = services.exchange.checkout;
   const provider = checkout.provider;
   let lost, created;
@@ -130,6 +130,7 @@ async function interrupt({ app, services }, { seller, ticketId, consentId }) {
       check(!created && price.consentId === consentId && price.amountCents === cents &&
         price.limit === cents && price.currency === "USD");
       created = await provider.createAuto(price);
+      expectBuyerIntent?.(created);
       return created;
     },
     async readAuto(price, id, mode) {
@@ -219,7 +220,15 @@ async function settle({ db, app, services }, run, operator, stripe, verifyRefund
   only(await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SELLER_REFUND_CONFIRMED")));
 }
 
-export async function recoverAuto({ stripe, app, services, db, restart, stage, verifyRefund }) {
+export function recoverAuto(options) {
+  return exerciseAuto(options);
+}
+
+// The dispute trial shares the same paid order and recheck path. Its payment
+// method triggers a real test dispute and it must never issue a seller refund.
+export async function exerciseAuto({
+  stripe, app, services, db, restart, stage, verifyRefund, expectBuyerIntent
+}, verifyFreeze) {
   const initial = { stripe, db, services, app };
   let step, customerId;
   const at = label => {
@@ -239,9 +248,10 @@ export async function recoverAuto({ stripe, app, services, db, restart, stage, v
     check(customer.livemode === false && customer.id?.startsWith("cus_") &&
       customer.metadata?.ticketRehearsal === run.consentId);
     customerId = customer.id;
-    Object.assign(run, await seedReceipts(initial, run, customerId, at));
+    const buyerCard = verifyFreeze ? "pm_card_createDispute" : testCard;
+    Object.assign(run, await seedReceipts(initial, run, customerId, at, buyerCard));
     at("interruption after payment confirmation");
-    Object.assign(run, await interrupt(initial, run));
+    Object.assign(run, await interrupt(initial, run, expectBuyerIntent));
     await checkAttempt(db, run, "PENDING");
     const payment = await stripe.paymentIntents.retrieve(run.paymentId);
     paid(payment);
@@ -249,18 +259,25 @@ export async function recoverAuto({ stripe, app, services, db, restart, stage, v
       payment.payment_method === run.method && payment.metadata?.checkoutId === run.attemptId &&
       payment.metadata.consentId === run.consentId);
 
-    at("restart with a pending payment");
-    const resumed = await restart();
-    check(resumed.app !== app);
-    await checkSandbox({ ...resumed, stripe });
-    await checkAttempt(resumed.db, run, "PENDING");
+    let resumed = initial;
+    if (!verifyFreeze) {
+      at("restart with a pending payment");
+      resumed = await restart();
+      check(resumed.app !== app);
+      await checkSandbox({ ...resumed, stripe });
+      await checkAttempt(resumed.db, run, "PENDING");
+    }
     at("operator recheck and ticket reissue");
     const operator = await token(resumed.services, run.admin);
     const buyer = await token(resumed.services, run.buyer);
     await recheck(resumed, run, operator, buyer);
     run.buyerOrderId = await checkReissue(resumed, run, buyer);
-    at("seller refund");
-    await settle(resumed, run, operator, stripe, verifyRefund, at);
+    if (verifyFreeze) {
+      await verifyFreeze(run, (path, body, status) => request(app, path, operator, body, status), at);
+    } else {
+      at("seller refund");
+      await settle(resumed, run, operator, stripe, verifyRefund, at);
+    }
     check(await checkReissue(resumed, run, buyer) === run.buyerOrderId);
   } catch {
     // Provider errors can expose payloads, credentials and customer identifiers.
@@ -274,6 +291,10 @@ export async function recoverAuto({ stripe, app, services, db, restart, stage, v
         throw new Error("Auto-Buy customer cleanup incomplete after " + step);
       }
     }
+  }
+  if (verifyFreeze) {
+    at("dispute freeze and customer cleanup verified");
+    return { interrupted: true, rechecked: true, reissued: 1, frozen: 1, refunded: 0, customerDeleted: true };
   }
   at("recovery, refund and customer cleanup verified");
   return { interrupted: true, restarted: true, rechecked: true, reissued: 1, refunded: 1, customerDeleted: true };

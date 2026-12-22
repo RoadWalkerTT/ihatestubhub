@@ -35,7 +35,32 @@ The Docker rehearsal is offline. The following checks used external services sep
 | Seller refund | The settlement job returned the original seller payment. The signed refund and its replay left one confirmed refund in the audit log. Running the job again released nothing. |
 | Independent Stripe read | Three unpaid sessions expired. Four distinct USD 1.00 test payments reconciled to two full refunds, one disputed test payment and one paid buyer order. Zero customers remained. The temporary listener, data and CLI profile were removed. Stripe retains the test history. |
 
-The local listener replayed the original signed requests. The [deployment checks](#external-checks-still-required) still need the site's own mail relay, public HTTPS route, registered Stripe endpoint, provider redelivery with fresh signatures and a customer completing hosted Checkout. Rehearse a dispute against an actual order and verify the settlement hold. Physical admission is a separate P0.5 check.
+The local listener replayed original signed requests. The next trial used a registered public endpoint and fresh delivery from Stripe.
+
+## Public HTTPS ticket trial
+
+Use a **dedicated Stripe sandbox** with no active webhook endpoints. This optional trial creates a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) to a disposable local API. Cloudflare handles the HTTPS traffic. The public routes serve a reachability check, a one-use invitation to Stripe, a neutral return page and a signature-checked webhook. The general API, wallet and organizer studio stay private. Use synthetic customer details only.
+
+1. After `npm ci` and the workspace builds above, install `cloudflared` and the [Stripe CLI](https://docs.stripe.com/stripe-cli) on your path. Install the browser with `npx playwright install chromium`. Use an interactive terminal on a machine with a display.
+2. Set `TICKET_TRIAL_ACCOUNT_ID` and `TICKET_TRIAL_TEST_KEY` privately in the process environment. Check the account ID independently. Use a test key with account and test card reads, customer and payment management, refund reads, [webhook management](https://docs.stripe.com/api/webhook_endpoints/create) and [event resend](https://docs.stripe.com/webhooks#manual-retries). Keep these separate from deployed and subscription keys. Do not put credentials in commands, logs, files under source control or chat.
+3. Run `npm run trial:ticket`. Confirm with `TEST` only after verifying the sandbox. A full run creates **three USD 1.00 test payments**. The exchange creates a seller payment and a disputed buyer payment. Direct sale creates one hosted Checkout. To exercise a single scenario, use `npm run trial:ticket -- --dispute` or `npm run trial:ticket -- --checkout`.
+4. For Checkout, confirm the sandbox indicator and USD 1.00 total in the browser. Submit once with [Stripe test card details](https://docs.stripe.com/testing) and leave the window open. The terminal checks the recovered order, the redelivery and the browser return separately. The first paid callback deliberately receives HTTP 503. Do not submit another payment in response.
+5. Look for a successful final status. On interruption, inspect the sandbox for active endpoints, incomplete sessions, test customers and charges before repeating any step. Each new run creates new records. Remove only resources you have matched to this trial. A failed endpoint removal needs immediate attention in Stripe. Unset the trial credentials when finished.
+
+### Public trial results
+
+**2026-12-22 UTC** · The public route used temporary hostnames and a separately connected Stripe sandbox. The operator supplied the test credentials privately. An automated Chromium browser completed hosted Checkout with test data. The ticketing API used synthetic fan and organizer sessions and disposable on-disk PGlite storage.
+
+| Check | Evidence |
+| --- | --- |
+| Public routing | DNS publication sometimes lagged. The successful tunnel passed public DNS, certificate and challenge checks. The gateway rejected missing and incorrect signatures and returned 404 for the organizer route. |
+| Registered webhook | Stripe returned an enabled test endpoint at the public URL. A separate read confirmed all eight [ticket subscriptions](DEPLOYMENT.md#prepare-an-isolated-pilot). The two events exercised here were `checkout.session.completed` and `charge.dispute.created`. |
+| Direct sale | The reservation retry reused the same Checkout Session. Stripe collected one test payment. The API still had a pending reservation and no order or ticket after the first signed callback was withheld. The browser reached the HTTPS return page. |
+| Recovery | The trial closed and reopened the database and rebuilt the app. A fan could not perform the organizer recheck. One organizer recheck verified the Stripe receipt and issued a ticket. The API rejected a duplicate recheck. Stripe redelivered the same event with a later signed timestamp. The same paid order and wallet ticket remained. |
+| Dispute | A real sandbox dispute against the exchange buyer froze the corresponding seller settlement. Replaying that signed notification left one audit entry and one risk adjustment. Two release jobs paid nothing. Stripe showed no seller refund. This checks dispute opening and freezing only. |
+| Cleanup | Earlier browser and URL compatibility attempts left four expired, unpaid sessions. The fifth session was paid. Independent reads found three distinct USD 1.00 charges across both scenarios, one dispute, zero refunds and no open sessions, trial customers or webhook endpoints. The temporary tunnel, local stores and credential session were closed. Stripe retains its sandbox history. |
+
+The [deployment checks](#external-checks-still-required) still apply to the intended site's domain, mail service, full customer journey, PostgreSQL, Redis and proxy. This public trial did not use a live payment key or a physical scanner.
 
 ## Prepare a separate pilot
 

@@ -10,71 +10,7 @@ import { provisionOperator } from "../apps/api/dist/services/staff.service.js";
 import { signStripeWebhookPayload } from "../apps/api/dist/services/webhook.service.js";
 import { pilotId } from "./company-stack.mjs";
 import { recoverAuto } from "./ticket-auto-recovery.mjs";
-
-// Keep the fake at the Stripe SDK boundary. The application still does all
-// reservation, confirmation, fulfillment, reconciliation and refund work.
-function fakeStripe(writes) {
-  const objects = new Map();
-  const add = (prefix, fields) => {
-    const id = prefix + randomUUID();
-    const row = { id, livemode: false, ...fields };
-    writes.push(prefix);
-    objects.set(id, row);
-    return row;
-  };
-  const retrieve = async id => objects.get(id);
-  return {
-    paymentMethods: {
-      async retrieve(method) {
-        assert.equal(method, "pm_card_visa");
-        return { object: "payment_method", livemode: false, type: "card", card: { brand: "visa" }, customer: null };
-      }
-    },
-    customers: {
-      create: async body => add("cus_", body),
-      async del(id) {
-        writes.push("delete");
-        return { id, deleted: objects.delete(id) };
-      }
-    },
-    setupIntents: {
-      async create(body) {
-        assert.ok(body.confirm && objects.has(body.customer) && body.payment_method === "pm_card_visa");
-        return add("seti_", { ...body, status: "succeeded", payment_method: "pm_" + randomUUID() });
-      },
-      retrieve
-    },
-    paymentIntents: {
-      async create(body) {
-        assert.equal(body.amount, 100);
-        assert.equal(body.currency, "usd");
-        if (body.confirm) assert.equal(body.payment_method, "pm_card_visa");
-        return add("pi_", {
-          ...body, status: body.confirm ? "succeeded" : "requires_confirmation",
-          amount_received: body.confirm ? body.amount : 0
-        });
-      },
-      async confirm(id, body, options) {
-        writes.push("confirm");
-        const intent = objects.get(id);
-        assert.equal(intent.status, "requires_confirmation");
-        assert.equal(body.off_session, true);
-        assert.equal(options.idempotencyKey, "waitlist-confirm:" + intent.metadata.checkoutId);
-        return Object.assign(intent, { status: "succeeded", amount_received: intent.amount });
-      },
-      retrieve
-    },
-    refunds: {
-      async create(body, options) {
-        const seller = objects.get(body.payment_intent);
-        assert.ok(seller.confirm && seller.amount_received === body.amount);
-        assert.equal(options.idempotencyKey, body.metadata.settlement);
-        return add("re_", { ...body, currency: seller.currency, status: "succeeded" });
-      },
-      retrieve
-    }
-  };
-}
+import { fakeStripe } from "./ticket-auto-fixture.mjs";
 
 async function pilot(t) {
   const store = await createDatabase({ companyId: pilotId });

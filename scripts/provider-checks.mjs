@@ -100,7 +100,7 @@ export async function verifyDelivery(origin, proof, request = fetch, pause = sle
   );
 }
 
-const events = [
+export const events = [
   "checkout.session.completed",
   "checkout.session.expired",
   "checkout.session.async_payment_succeeded",

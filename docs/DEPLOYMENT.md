@@ -111,7 +111,7 @@ Run this optional check before the public pilot. It makes real requests to a ded
 3. Run `npm run test:providers -- --stripe-forwarded`. Check all three signed events, two reservation expiries, a missed callback, a lost paid response, ticket replacement and the seller refund. The command reopens disposable PGlite databases during recovery and checks repeated delivery using the original signatures. It deletes test customers on completion. Review [the recorded results and limits](PAID_SELF_HOSTING.md#external-provider-results).
 4. If the command stops, inspect Stripe's test records before retrying. Check open sessions, customer cleanup, payments and refunds. Each new run creates new test records. Remove the trial credentials from the private environment afterwards.
 
-The forwarding check does not register or test a public endpoint. Continue with the isolated HTTPS site below. The deployed command still checks the configured destination and balance.
+The forwarding check does not register or test a public endpoint. To verify hosted Checkout, a registered webhook, fresh provider redelivery and a seller dispute hold, follow the [temporary public HTTPS trial](PAID_SELF_HOSTING.md#public-https-ticket-trial). Then run the checks below on the intended isolated site. The deployed command still checks the configured destination and balance.
 
 #### Enable the isolated rehearsal
 

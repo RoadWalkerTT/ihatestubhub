@@ -86,6 +86,8 @@ const binary = fileURLToPath(
   )
 );
 
+export const stripeCli = existsSync(binary) ? binary : "stripe";
+
 // Only start forwarding after our receiver has bound its own ephemeral port.
 // Suppress both CLI streams, including the signing secret and payment IDs.
 export function forwardDispute(port, key, launch = spawn) {
@@ -109,7 +111,7 @@ async function forwardEvents(port, key, events, launch, path = callbackPath) {
   }
   try {
     listener = launch(
-      existsSync(binary) ? binary : "stripe",
+      stripeCli,
       [
         "listen",
         "--skip-update",
