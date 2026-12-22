@@ -119,6 +119,8 @@ flowchart LR
 
 For a persistent, free-event site, follow the [guided self-hosting installation](docs/SELF_HOSTING.md). Prepare a local Docker host, HTTPS hostname and code delivery relay. From a fresh checkout, run `npm ci` and `npm run setup`. The installer keeps private settings outside the repository, starts the web service, API, PostgreSQL and Redis, and prints the organizer sign-in link. Run `npm run setup -- status` for [local diagnostics](docs/SELF_HOSTING.md#read-the-readiness-report). After connecting your hostname, run `npm run setup -- verify` to check HTTPS and a fresh organizer sign-in.
 
+To [pilot paid ticket sales](docs/PAID_SELF_HOSTING.md) without a hosting account, use `npm run setup -- pilot plan` to check the separate site's test settings. Run `npm run trial:paid` after building for a local rehearsal with disposable Docker services, simulated email and payments. The guided pilot accepts Stripe test credentials only.
+
 For a [first-time operator trial](docs/FRESH_INSTALL.md#try-a-separate-host), use `npm run setup -- verify-public` on the server and sign in from a second network using a real inbox. To [rehearse a clean installation](docs/FRESH_INSTALL.md) without a domain or real mail account, use `npm run trial:install` in a trusted Git checkout with local Docker. The trial installs a committed source snapshot and removes its disposable services afterwards.
 
 After signing in at `/organizer`, use **Get started** to [choose a website template, publish a free event and invite gate staff](docs/ORGANIZER.md#publish-your-first-free-event).

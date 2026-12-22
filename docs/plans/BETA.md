@@ -29,7 +29,7 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Proceed with [paid self-hosting preparation](#paid-ticket-sales) while arranging participants and independent hosts for [load and recovery checks](#load-and-recovery). Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Continue with [P0.4 provider verification](#paid-ticket-sales) while arranging participants and independent hosts for [load and recovery checks](#load-and-recovery). Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
@@ -63,7 +63,7 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 ## Paid ticket sales
 
-1. **Self-hosting.** Keep the free installer working without payment settings. Rehearse the [separate company configuration](../COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) without a hosting subscription. Document the handoff from a free evaluation to an isolated paid pilot. The free-site migration workflow does not cover provider-bound data.
+1. **Self-hosting.** The [local rehearsal](../PAID_SELF_HOSTING.md#local-results) passed with two isolated sites and a separate simulated sale. Run `npm run trial:paid` to repeat it. Follow the [pilot guide](../PAID_SELF_HOSTING.md#prepare-a-separate-pilot) to set up an independent HTTPS site using test data and Stripe test credentials. Keep the free installation available. The free-site migration workflow does not cover provider-bound data.
 2. **P0.4.** Run [pilot readiness and provider checks](../DEPLOYMENT.md#provider-sandbox-checks) for customer mail and the ticketing Stripe sandbox. Match all three signed callbacks, then [replay recovery scenarios](../DEPLOYMENT.md#payment-recovery-tests) on actual test orders. Verify each additional identity or payment service before using it.
 3. **P0.5.** On the intended site [trace a purchase through admission](../DEPLOYMENT.md#purchase-through-admission) with a physical reader. Confirm one paid order, one ticket and one admission after repeated returns, webhooks and scans. Resolve any mismatch before live sales.
 

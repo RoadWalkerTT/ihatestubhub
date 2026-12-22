@@ -13,7 +13,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). All six optimized local runs passed reconciliation and kept every successful API operation below 500 ms at p95. Repeat under sustained load on representative hardware.
 4. [P5.3 · Disaster recovery](docs/DISASTER_RECOVERY.md#local-results). Local recovery and missing-write detection passed. Repeat on independent hardware with off-host backups and physical scanners.
 5. [P5.4 · Multi-host provisioning](docs/CLOUD_PROVISIONING.md#local-results). Three generated mock plans and repeated local deployment passed. Each provider still needs an authorized live trial.
-6. **Next** · [Paid self-hosting pilot](docs/plans/BETA.md#paid-ticket-sales). Rehearse enabling ticket payments on a self-hosted site, then verify the provider and admission flow. Schedule [sustained load checks](docs/plans/BETA.md#load-and-recovery) when independent hardware is available.
+6. [P1 · Paid self-hosting](docs/PAID_SELF_HOSTING.md#local-results). Local installation, simulated ticket sales, refund and admission passed. The free site remained available through the pilot restart.
+7. **Next** · [P0.4 · Ticket provider verification](docs/plans/BETA.md#paid-ticket-sales). Check customer email and signed Stripe callbacks on the isolated HTTPS site, then reconcile sandbox orders before P0.5 physical admission. Schedule [sustained load checks](docs/plans/BETA.md#load-and-recovery) when independent hardware is available.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -21,7 +22,7 @@ Run the following work in parallel as the required people, devices and services 
 | --- | --- | --- |
 | Public v0.7 Beta | [Verify the intended email service and rehearse entry at a venue](#remaining-before-a-public-v07-release). | Staff can sign in, scan and reconcile an outage on the actual equipment. |
 | Small teams | Arrange [first-time installation and publishing trials](docs/plans/BETA.md#first-time-users) for P1.4 and P2.3. Schedule the [P2.4 fan trial](docs/plans/BETA.md#first-purchase-trial) once the payment pilot is ready. | Measure installation assistance, time to publish and time to buy separately. All three human results are pending. |
-| Paid ticket sales | Prepare the [P1 self-hosted payment pilot](docs/plans/BETA.md#paid-ticket-sales). Finish [P0.4 customer, Stripe and recovery checks](#p0-launch-checks), then P0.5 on the intended deployment. | One single-ticket payment produces one ticket and one admission, even after retries. |
+| Paid ticket sales | Use the [P1 self-hosted payment pilot](docs/PAID_SELF_HOSTING.md). Finish [P0.4 customer, Stripe and recovery checks](#p0-launch-checks), then P0.5 on the intended deployment. | One single-ticket payment produces one ticket and one admission, even after retries. |
 | Optional hosting | Schedule P3.5 field migration and P4.4 invoice delivery separately. | Operators have evidence for the hosting features they enable. Free self-hosting stays independent. |
 
 The [Beta execution plan](docs/plans/BETA.md) lists the test environments, dependencies and evidence to collect. The checklists below track completion.
@@ -70,7 +71,7 @@ The completed checks below use local simulations. The P1.4 organizer inbox test 
 
 ### P1 · Guided self-hosting
 
-The [single-team installer](docs/SELF_HOSTING.md) supports free events. Paid ticketing uses a [separately configured deployment](docs/DEPLOYMENT.md#prepare-an-isolated-pilot). The applicable external P0 checks remain open.
+The [single-team installer](docs/SELF_HOSTING.md) defaults to free events. The [guided paid pilot](docs/PAID_SELF_HOSTING.md) uses separate storage and Stripe test credentials. External P0 checks and a separate sales deployment are required before live payments.
 
 - [x] **P1.1** · Guide a first-time operator from a private installation to organizer sign-in. Rehearse setup, code delivery, login, restart and logout with disposable Docker services and a local HTTPS relay. Keep credentials outside the checkout.
 - [x] **P1.2** · Show [local readiness results, fixes and retry commands](docs/SELF_HOSTING.md#read-the-readiness-report). Rehearse outdated API settings and recovery from a stopped service. Identify optional payment and identity services in [offline provider checks](docs/DEPLOYMENT.md#provider-sandbox-checks).
@@ -81,7 +82,7 @@ The [single-team installer](docs/SELF_HOSTING.md) supports free events. Paid tic
 - [x] **P1.4 · Assisted public rehearsal** · Verify [public HTTPS and SMTP delivery](docs/FRESH_INSTALL.md#public-https-and-email-rehearsal) on a temporary subdomain. Check routing from the Hong Kong host and a separate machine. Automate login using an isolated mailbox, publish a free event, sign out, restart and restore a backup.
 - [x] **P1.4 · Assisted mobile sign-in** · A participant [received a real email and signed in over mobile data](docs/FRESH_INSTALL.md#assisted-mobile-sign-in). The server verified public HTTPS, a fresh organizer code and an active session. Public readiness passed again after restart.
 - [ ] **P1.4 · First-time operator verification** · Have a new operator [install on a separate machine](docs/FRESH_INSTALL.md#try-a-separate-host), configure mail and run `npm run setup -- verify-public`. In the same trial, publish a free event, check it after restart from a second network and rehearse backup restoration. [Record time, assistance and blockers](docs/FRESH_INSTALL.md#record-the-operator-result).
-- [ ] **P1 · Paid self-hosting** · Document and test how a small team prepares a separate payment pilot without a managed hosting account. Verify the free installation remains usable and guide the operator through readiness checks and P0.4.
+- [x] **P1 · Paid self-hosting, local rehearsal** · [Configure an isolated ticket pilot](docs/PAID_SELF_HOSTING.md) without a hosting account. Check both sites, test-mode readiness, private sign-in, signed callback replay, pilot restart and simulated purchase through admission. Follow the [external checks](docs/PAID_SELF_HOSTING.md#external-checks-still-required) before enabling sales.
 
 ### P2 · Website templates, organizer onboarding and fan experience
 

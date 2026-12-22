@@ -1,0 +1,88 @@
+# Pilot paid ticket sales on your own server
+
+Use this Beta workflow to rehearse ticket sales without a managed hosting account. The guided pilot accepts **Stripe test credentials only**. It has a separate hostname, loopback port, Docker project, PostgreSQL volume and Redis service. Your [free-event site](SELF_HOSTING.md) can stay online.
+
+## Try it locally without an account
+
+Use a trusted checkout, Node.js 22 or newer, OpenSSL and a local Docker Engine with Compose. Run from the repository root.
+
+```sh
+npm ci
+npm run build --workspace=@ihatestubhub/core
+npm run build --workspace=@ihatestubhub/api
+npm run trial:paid
+```
+
+The command accepts no arguments. It generates temporary inputs, runs two disposable installations and removes the test resources on completion. A cold build may need to download images and dependencies. It sends no mail outside the test network and makes no Stripe requests.
+
+### Local results
+
+- **Two Docker sites.** The free site remained in free mode and rejected the pilot hostname and session. The pilot accepted organizer and customer sign-in through a local HTTPS relay and rejected code reuse. The website forwarded a signed synthetic checkout expiry and its replay. The wrong signing secret was rejected. The free site stayed available through the pilot stop and restart. The pilot retained the customer session and a paid event with its original price after restarting. The free catalog stayed empty.
+- **Simulated ticket purchase.** A separate in-memory API used a simulated Stripe adapter. One buyer resumed checkout for the last seat. A browser return and repeated signed callbacks produced one paid order and one wallet ticket. A late payment for an expired reservation resulted in one refund and no additional ticket. The assigned scanner rejected the wrong gate, verified one signed admission and rejected a duplicate.
+
+These checks leave public HTTPS, real inboxes, external Stripe delivery, actual sandbox orders and physical scanning open.
+
+## Prepare a separate pilot
+
+If you already run a free site, leave its directory, port, hostname and proxy unchanged. Keep `SELF_HOST_DIR` set to its original absolute path if you used a custom directory. The installer compares the pilot with that installation. It cannot discover every site on the host. Check other DNS and proxy mappings yourself.
+
+**Start with fresh test data.** Create a test event in the pilot. Do not copy an instance file, database, customer account, ticket or scanner queue from the free site. The [free-site migration workflow](MIGRATION.md) does not transfer payment records. The pilot does not convert or replace an existing site.
+
+1. Prepare the [server and mail relay](SELF_HOSTING.md#1-prepare-the-server). Reserve a second hostname and an unused loopback port. Use a test inbox for the organizer and a separate test address for the customer.
+2. Configure a dedicated sandbox for ticket sales, separate from any hosting subscription. Register the pilot HTTPS origin followed by `/api-proxy/webhooks/stripe` and use the [ticket event subscriptions](DEPLOYMENT.md#prepare-an-isolated-pilot). Preserve the raw request body and signature header.
+3. Run the following commands from a checkout with dependencies installed. Supply private values at the hidden prompts or through a private process environment. Keep them out of command arguments, shell history, Git and support reports.
+
+```sh
+npm run setup -- pilot plan
+npm run setup -- pilot start
+npm run setup -- pilot status
+```
+
+| Input | Purpose |
+| --- | --- |
+| `PILOT_DIR` | Optional absolute private directory outside the checkout and free installation. Defaults to `$HOME/.local/share/fairfirst/ticket-pilot`. |
+| `PILOT_WEB_ORIGIN` | Exact HTTPS origin for the new website, with no path, explicit port or trailing slash. |
+| `PILOT_PORT` | Unused loopback port. Defaults to `3100`. |
+| `PILOT_ORGANIZER_EMAIL` | Bootstrap organizer inbox for this test site. |
+| `PILOT_OTP_DELIVERY_URL` | HTTPS delivery relay endpoint. |
+| `PILOT_OTP_DELIVERY_TOKEN` | Private relay bearer credential. |
+| `PILOT_STRIPE_SECRET_KEY` | Ticketing API credential for the dedicated test account. |
+| `PILOT_STRIPE_WEBHOOK_SECRET` | Signing secret for the pilot ticketing webhook endpoint. |
+
+`plan` checks the inputs or saved settings offline. It creates no installation state, contacts no provider and does not reserve the port. Supply the values again on first start. The npm setup command also builds local workspace dependencies.
+
+`start` creates the isolated stack and stores settings in `instance.private.json` in the pilot directory. Keep the directory at mode `0700` and the file at `0600`. Keep both the file and the corresponding volume private. Only the website port is published, on loopback. The API runs with demo access and seeding disabled. It receives the ticketing credentials directly. The web service receives the site defaults and company route.
+
+`status` checks Compose settings, database binding, administrator access, running API settings, Redis, route health, pilot capabilities and the effective wallet setting. A pass cannot verify who owns a credential or whether Stripe can deliver events to the endpoint.
+
+## Connect HTTPS and verify a fresh sign-in
+
+Use the [reverse proxy instructions](SELF_HOSTING.md#3-connect-the-https-hostname) with the pilot hostname and port. Preserve the Host header and forward both the website and `/api-proxy`. Keep the API, PostgreSQL and Redis private.
+
+```sh
+npm run setup -- pilot verify
+```
+
+The verifier checks the HTTPS organizer page, API health, readiness, pilot origin, test payment mode, email capability and wallet. Sign in to the new organizer site in a private browser window. Enter the code only in the browser. Confirm in the terminal when prompted. The installer checks for a new organizer session in this pilot database. For the second-network public check, use `npm run setup -- pilot verify-public` instead.
+
+## Resolve a failed check
+
+| Symptom | Fix and retry |
+| --- | --- |
+| Wrong mode, duplicate route, port or project | Check both directory variables. Use a fresh pilot directory, a different hostname and an unused port. Run `npm run setup -- pilot plan`. Leave the free site untouched. |
+| Missing or incorrect credentials | Confirm the dedicated test account and endpoint. A saved pilot reads the private file on restart. Changing environment variables cannot override saved values. Correct the affected fields privately, retain the generated installation credentials and retry `pilot plan` and `pilot start`. Avoid changing accounts with outstanding payments. |
+| Runtime differs from saved settings | Reapply the reviewed configuration with `npm run setup -- pilot start`. Then repeat `npm run setup -- pilot status`. |
+| Wallet unavailable | Check the public site route. Enable the wallet in the active website configuration and publish. Repeat `pilot status`. |
+| Wrong site or no code | Check the proxy hostname, certificate, relay and original organizer inbox. Retry `npm run setup -- pilot verify` with a new private window. |
+
+To pause the pilot, run `npm run setup -- pilot stop`. The data remains available for `pilot start`. Use the original free hostname and `npm run setup -- status` to confirm the free site is still available. The guided pilot does not support free-site migration, database switching or conversion to live payments.
+
+## External checks still required
+
+Only proceed when the isolated HTTPS pilot, test inbox and ticketing sandbox are approved for external tests. These steps send real test email or create sandbox records.
+
+1. **P0.4 customer access.** Follow the [customer inbox check](DEPLOYMENT.md#test-inbox-and-customer-identity). Verify the fan role, secure session, code replay rejection and logout.
+2. **P0.4 signed callbacks.** Follow the [Stripe test account check](DEPLOYMENT.md#stripe-test-account). Its private client uses `PILOT_STRIPE_TEST_KEY` separately from the API configuration. Match expiry, refund and dispute receipts. Check [order recovery](DEPLOYMENT.md#payment-recovery-tests) on actual sandbox orders.
+3. **P0.5 admission.** [Rehearse purchase through admission](DEPLOYMENT.md#purchase-through-admission) for both direct and lottery sales. For a single-ticket purchase confirm one paid order, one ticket and one admission on a physical reader after retries.
+
+Record only aggregate outcomes and issues. Prepare a separate sales deployment and complete the [launch checklist](DEPLOYMENT.md#production-go-live-checklist) before accepting live payments.

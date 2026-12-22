@@ -2,6 +2,8 @@
 
 Use this guide for a private installation on one server. You can sign in as the organizer, customize the website, issue free tickets and invite gate staff. No managed hosting or payment account is required.
 
+To rehearse paid sales, [prepare a separate ticket pilot](PAID_SELF_HOSTING.md). Use `npm run trial:paid` for a disposable local rehearsal after building, or `npm run setup -- pilot plan` to check a dedicated test configuration offline. Both workflows leave the free installation independent of managed hosting.
+
 For an evaluation without a domain or email relay, use the [local demo](../README.md#quickstart-zero-docker-local-development). For multiple teams on a shared web service, see [optional managed hosting](MANAGED_HOSTING.md). You can [stage a copy in either direction](MANAGED_HOSTING.md#move-a-free-event-site) on the same host or [move between separate servers with verified rollback](MIGRATION.md).
 
 ## 1. Prepare the server

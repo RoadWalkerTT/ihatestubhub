@@ -10,7 +10,6 @@ import {
   realpathSync,
   unlinkSync
 } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -19,6 +18,10 @@ import { moveCommands, moveHelp } from "./move-package.mjs";
 import { maintenance, maintenanceArgs, SetupError } from "./setup-recovery.mjs";
 import { configuration, diagnose, proxyReady } from "./setup-diagnostics.mjs";
 import { verifyInstallation } from "./setup-verify.mjs";
+import {
+  checkPilotIsolation, defaultFreeDirectory, paymentSettings, pilotCommands,
+  pilotLocation, pilotNext, pilotUsage
+} from "./setup-pilot.mjs";
 import { parseCompanyRoutes } from "@ihatestubhub/core";
 import { deliveryFromEnvironment } from "../apps/api/dist/adapters/code-delivery.js";
 import { staffEmail } from "../apps/api/dist/services/staff.service.js";
@@ -27,6 +30,7 @@ import {
   localDocker,
   loopbackOrigin,
   openState,
+  pilotId,
   readPrivate,
   relayCertificate,
   startStack
@@ -38,6 +42,7 @@ const id = "venue";
 const stateName = "instance.private.json";
 const usage = [
   "Run npm run setup to install or resume. Use npm run setup -- status or npm run setup -- stop.",
+  pilotUsage,
   "After connecting your HTTPS hostname, use npm run setup -- verify for a fresh inbox sign-in.",
   "For the public operator trial, use npm run setup -- verify-public and a second network.",
   "Use npm run setup -- backup, restore BACKUP_ID or databases. Restore creates an inactive copy.",
@@ -74,7 +79,8 @@ export function privateDirectory(path, create) {
   return dir;
 }
 
-export function installation(env) {
+export function installation(env, payment) {
+  const company = payment ? pilotId : id;
   const origin = env.SELF_HOST_ORIGIN;
   const url = origin && URL.parse(origin);
   requireSetting(
@@ -83,7 +89,7 @@ export function installation(env) {
   );
   const host = url.hostname;
   try {
-    parseCompanyRoutes(JSON.stringify([{ id, host, api }]));
+    parseCompanyRoutes(JSON.stringify([{ id: company, host, api }]));
   } catch {
     throw new SetupError("Use a DNS hostname for the website.");
   }
@@ -95,7 +101,9 @@ export function installation(env) {
     throw new SetupError("Choose a web port between 1024 and 65535.");
   }
   const mail = mailSettings(env);
-  return { id, host, api, selfHost: { port, mail } };
+  const selfHost = { port, mail };
+  if (payment) selfHost.pilot = paymentSettings(payment, mail);
+  return { id: company, host, api, selfHost };
 }
 
 export function mailSettings(env) {
@@ -120,7 +128,7 @@ export function mailSettings(env) {
   return mail;
 }
 
-export function existing(dir) {
+export function existing(dir, pilot = false) {
   const file = join(dir, stateName);
   requireSetting(lstatSync(file).isFile(), "The saved instance must be a regular private file.");
   let saved;
@@ -135,17 +143,22 @@ export function existing(dir) {
     saved?.selfHost?.mail && typeof saved.selfHost.port === "string",
     "This is not a guided installation. Use the original data directory."
   );
+  requireSetting(
+    pilot ? saved.id === pilotId && !!saved.selfHost.pilot : saved.id === id && !saved.selfHost.pilot,
+    "Wrong installation mode. Keep the free site and ticket pilot in separate private directories."
+  );
+  const start = pilot ? "npm run setup -- pilot start" : "npm run setup";
   let entry;
   try {
     entry = installation({
       ...saved.selfHost.mail,
       SELF_HOST_ORIGIN: "https://" + saved.host,
       SELF_HOST_PORT: saved.selfHost.port
-    });
+    }, pilot ? saved.selfHost.pilot : undefined);
   } catch (error) {
     if (!(error instanceof SetupError)) throw error;
     throw new SetupError(
-      "Review instance.private.json. " + error.message + " Run npm run setup after correcting saved settings."
+      "Review instance.private.json. " + error.message + " Run " + start + " after correcting saved settings."
     );
   }
   let state;
@@ -156,7 +169,7 @@ export function existing(dir) {
       "Restore the matching instance.private.json and database volume. Do not generate replacement credentials."
     );
   }
-  // Only the validated mail fields may reach Compose, even after a manual edit.
+  // Only validated fields may reach Compose, even after a manual edit.
   state.selfHost = entry.selfHost;
   return state;
 }
@@ -167,14 +180,7 @@ const mailFields = [
   ["OTP_DELIVERY_TOKEN", "Relay bearer token (hidden)"]
 ];
 
-export async function guidedEntry(env, mailOnly = false) {
-  const fields = mailOnly
-    ? mailFields
-    : [
-        ["SELF_HOST_ORIGIN", "Public HTTPS origin"],
-        ["SELF_HOST_PORT", "Loopback web port [3000]"],
-        ...mailFields
-      ];
+async function promptInputs(env, fields) {
   const inputs = {};
   const interactive = process.stdin.isTTY && process.stderr.isTTY;
   let hidden = false;
@@ -197,7 +203,7 @@ export async function guidedEntry(env, mailOnly = false) {
     terminal.once("close", () => abort.abort());
   }
   try {
-    for (const [key, label] of fields) {
+    for (const [key, label, fallback] of fields) {
       let value = env[key];
       if (value === undefined && terminal) {
         hidden = label.includes("(hidden)");
@@ -206,14 +212,43 @@ export async function guidedEntry(env, mailOnly = false) {
         value = (await terminal.question(hidden ? "" : prompt, { signal: abort.signal })).trim();
         if (hidden) process.stderr.write("\n");
       }
-      if (key === "SELF_HOST_PORT" && !value) value = "3000";
+      if (fallback && !value) value = fallback;
       requireSetting(value, "Set " + key + " privately or retry in an interactive terminal.");
       inputs[key] = value;
     }
-    return mailOnly ? mailSettings(inputs) : installation(inputs);
+    return inputs;
   } finally {
     if (terminal) terminal.close();
   }
+}
+
+export async function guidedEntry(env, mailOnly = false) {
+  const inputs = await promptInputs(env, mailOnly ? mailFields : [
+    ["SELF_HOST_ORIGIN", "Public HTTPS origin"],
+    ["SELF_HOST_PORT", "Loopback web port [3000]", "3000"],
+    ...mailFields
+  ]);
+  return mailOnly ? mailSettings(inputs) : installation(inputs);
+}
+
+export async function guidedPilot(env) {
+  const inputs = await promptInputs(env, [
+    ["PILOT_WEB_ORIGIN", "Separate pilot HTTPS origin"],
+    ["PILOT_PORT", "Pilot loopback web port [3100]", "3100"],
+    ...mailFields.map(([key, label]) => ["PILOT_" + key, label]),
+    ["PILOT_STRIPE_SECRET_KEY", "Stripe ticketing test API key (hidden)"],
+    ["PILOT_STRIPE_WEBHOOK_SECRET", "Test endpoint signing secret (hidden)"]
+  ]);
+  return installation({
+    SELF_HOST_ORIGIN: inputs.PILOT_WEB_ORIGIN,
+    SELF_HOST_PORT: inputs.PILOT_PORT,
+    ORGANIZER_EMAIL: inputs.PILOT_ORGANIZER_EMAIL,
+    OTP_DELIVERY_URL: inputs.PILOT_OTP_DELIVERY_URL,
+    OTP_DELIVERY_TOKEN: inputs.PILOT_OTP_DELIVERY_TOKEN
+  }, {
+    STRIPE_SECRET_KEY: inputs.PILOT_STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: inputs.PILOT_STRIPE_WEBHOOK_SECRET
+  });
 }
 
 function prerequisites(log) {
@@ -266,12 +301,46 @@ export function checkRelayCA(dir) {
   }
 }
 
+function freshDirectory(names) {
+  requireSetting(
+    names.every((name) => ["setup.lock", "relay-ca.pem"].includes(name)),
+    "Use a fresh data directory. Setup will not overwrite existing files."
+  );
+}
+
+// Offline preview. Avoid a lock, generated credentials or any filesystem
+// writes. Start repeats every check while holding the installation lock.
+async function planPilot({ path, free }, env, log) {
+  const dir = existsSync(path) ? privateDirectory(path, false) : undefined;
+  const names = dir ? readdirSync(dir) : [];
+  requireSetting(!names.includes("setup.lock"), "Wait for the running setup command before planning.");
+  if (dir) checkRelayCA(dir);
+  let entry;
+  if (names.includes(stateName)) {
+    entry = existing(dir, true);
+    log("[PASS] Using saved pilot settings. Environment changes are ignored.");
+  } else {
+    freshDirectory(names);
+    entry = await guidedPilot(env);
+  }
+  checkPilotIsolation(entry, free, env);
+  log("[PASS] Separate ticket pilot with an HTTPS origin, mail relay and Stripe test settings.");
+  log("Offline plan only. No changes made. Docker, port availability and providers have not been checked.");
+  log("[NEXT] Run npm run setup -- pilot start. Supply the same inputs again on first start.");
+}
+
 export async function setup(args, env = process.env, log = console.log) {
-  const command = args[0] ?? "start";
+  const pilot = args[0] === "pilot";
+  const command = pilot ? args[1] : args[0] ?? "start";
+  if (pilot && command === "--help" && args.length === 2) {
+    log(pilotUsage);
+    return;
+  }
+  if (pilot) requireSetting(args.length === 2 && pilotCommands.includes(command), pilotUsage);
   const recovery = maintenanceArgs(command, args);
   const moving = moveCommands.includes(command) && args.length === (command === "move-prepare" ? 1 : 2);
   requireSetting(
-    moving ||
+    pilot || moving ||
       recovery ||
       (args.length <= 1 &&
         ["start", "status", "verify", "verify-public", "stop", "--help"].includes(command)),
@@ -281,10 +350,19 @@ export async function setup(args, env = process.env, log = console.log) {
     log(usage);
     return;
   }
-  log("Single-team installation for free events. Demo access is disabled. No payment account is needed.");
+  const location = pilot ? pilotLocation(env, root) : undefined;
+  if (pilot) {
+    log("Isolated ticket pilot. Stripe test mode only. No hosting subscription or free-site data transfer.");
+    if (!env.PILOT_DIR) log("Private pilot directory — ~/.local/share/fairfirst/ticket-pilot");
+    if (command === "plan") return planPilot(location, env, log);
+  } else {
+    log("Single-team installation for free events. Demo access is disabled. No payment account is needed.");
+    if (!env.SELF_HOST_DIR) log("Private data directory — ~/.local/share/fairfirst/self-host");
+  }
   prerequisites(log);
-  if (!env.SELF_HOST_DIR) log("Private data directory — ~/.local/share/fairfirst/self-host");
-  const path = env.SELF_HOST_DIR ?? join(homedir(), ".local", "share", "fairfirst", "self-host");
+  const path = location?.path ?? env.SELF_HOST_DIR ?? defaultFreeDirectory;
+  if (pilot && command !== "start")
+    requireSetting(existsSync(path), "Check PILOT_DIR or run npm run setup -- pilot start.");
   const dir = privateDirectory(path, command === "start");
   log("[PASS] Private data directory");
   const lock = join(dir, "setup.lock");
@@ -300,16 +378,17 @@ export async function setup(args, env = process.env, log = console.log) {
       checkRelayCA(dir);
     let state;
     if (names.includes(stateName)) {
-      state = existing(dir);
+      state = existing(dir, pilot);
+      if (pilot) checkPilotIsolation(state, location.free, env);
       log("[PASS] Private instance file — Using saved settings.");
     } else {
-      requireSetting(command === "start", "No installation here. Check SELF_HOST_DIR or run npm run setup.");
-      requireSetting(
-        names.every((name) => ["setup.lock", "relay-ca.pem"].includes(name)),
-        "Use a fresh data directory. Setup will not overwrite existing files."
-      );
+      requireSetting(command === "start", pilot
+        ? "Check PILOT_DIR or run npm run setup -- pilot start."
+        : "No installation here. Check SELF_HOST_DIR or run npm run setup.");
+      freshDirectory(names);
       log("Supply the HTTPS site, a dedicated organizer inbox and the HTTPS code delivery relay.");
-      const entry = await guidedEntry(env);
+      const entry = pilot ? await guidedPilot(env) : await guidedEntry(env);
+      if (pilot) checkPilotIsolation(entry, location.free, env);
       await checkPort(entry.selfHost.port);
       state = openState(dir, entry, true);
       log(
@@ -334,7 +413,8 @@ export async function setup(args, env = process.env, log = console.log) {
     if (recovery) return await maintenance(command, args[1], state, dir, compose, log);
     if (command === "stop") {
       compose(["stop"]);
-      log("Stopped. Storage retained. Run npm run setup to resume.");
+      log(pilot ? "Pilot stopped. Storage retained. Run npm run setup -- pilot start to resume."
+        : "Stopped. Storage retained. Run npm run setup to resume.");
       return;
     }
     const envPlan = configuration(state, compose, log);
@@ -354,10 +434,12 @@ export async function setup(args, env = process.env, log = console.log) {
     requireSetting(healthy, "Local checks failed. Resolve the items marked FIX.");
     if (command === "verify" || command === "verify-public") {
       await verifyInstallation(state, compose, log, { publicSite: command === "verify-public" });
-      log("HTTPS and organizer sign-in verified. See docs/SELF_HOSTING.md to rehearse backup and restore.");
+      log(pilot ? "Pilot organizer sign-in verified. Continue with P0.4 in docs/PAID_SELF_HOSTING.md."
+        : "HTTPS and organizer sign-in verified. See docs/SELF_HOSTING.md to rehearse backup and restore.");
       return;
     }
     log("Local checks passed. Public HTTPS and inbox delivery need separate verification.");
+    if (pilot) return pilotNext(log);
     log("After connecting your hostname, run npm run setup -- verify.");
     log("Recheck with npm run setup -- status.");
   } finally {
@@ -374,7 +456,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
         : "Check the private installation directory, file permissions and local services. See docs/SELF_HOSTING.md.";
     console.error("[FIX] " + detail);
     const action = process.argv[2];
-    if (detail === usage) {
+    if (action === "pilot") {
+      if (detail !== pilotUsage) {
+        const retry = pilotCommands.includes(process.argv[3]) ? process.argv[3] : "plan";
+        console.error("After correcting the issue, retry with npm run setup -- pilot " + retry + ".");
+      }
+    } else if (detail === usage) {
       console.error("Check the command and arguments with npm run setup -- --help.");
     } else if (moveCommands.includes(action) || detail.startsWith("Migration in progress")) {
       console.error("Keep traffic paused. Check the current migration step in docs/MIGRATION.md.");

@@ -4,6 +4,7 @@ import { get } from "node:https";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { sql } from "./company-stack.mjs";
+import { matchesAPI, matchesPilot, pilotWalletEnabled } from "./setup-diagnostics.mjs";
 import { SetupError } from "./setup-recovery.mjs";
 import { publicSiteAgent } from "./setup-public.mjs";
 
@@ -23,7 +24,7 @@ export function siteProbe(url, agent = false) {
       res.setEncoding("utf8");
       res.on("data", (chunk) => {
         body += chunk;
-        if (body.length > (html ? 2097152 : 16384)) res.destroy(new Error());
+        if (body.length > (html || url.pathname === "/api-proxy/api/site" ? 2097152 : 16384)) res.destroy(new Error());
       });
       res.on("end", () => {
         try {
@@ -85,17 +86,15 @@ export async function verifyInstallation(
     log("[PASS] The configured HTTPS hostname serves the organizer page.");
     fix = "Forward /api-proxy requests to the same loopback port. Check the API and its dependencies.";
     const health = await check("/api-proxy/health");
-    if (
-      health?.service !== "ihatestubhub-api" ||
-      health.status !== "ok" ||
-      health.dbDriver !== "postgres" ||
-      health.coordinator !== "redis" ||
-      health.demoSandboxMode !== false ||
-      health.paymentProvider !== "mock-psp" ||
-      (await check("/api-proxy/ready"))?.status !== "ready"
-    )
+    if (!matchesAPI(state, health) || (await check("/api-proxy/ready"))?.status !== "ready")
       throw new Error();
-    log("[PASS] The HTTPS proxy reached a ready private free-event API.");
+    if (state.selfHost.pilot) {
+      fix = "Check the pilot origin, Stripe test mode and mail settings with npm run setup -- pilot status.";
+      if (!matchesPilot(state, await check("/api-proxy/api/pilot"))) throw new Error();
+      fix = "Check the site route and enable the wallet on the published pilot website.";
+      if (!pilotWalletEnabled(await check("/api-proxy/api/site"))) throw new Error();
+      log("[PASS] The HTTPS proxy reached the configured ticket pilot with email and Stripe test mode.");
+    } else log("[PASS] The HTTPS proxy reached a ready private free-event API.");
     fix = "Check access to the installation database and the original organizer account.";
     const query = (statement) => sql(compose, state.current, statement);
     const start = query("SELECT extract(epoch FROM clock_timestamp());");

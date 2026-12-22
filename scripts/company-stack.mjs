@@ -29,6 +29,7 @@ const handle = () => randomBytes(12).toString("hex");
 const buildName = /^recovery_[a-f0-9]{24}$/;
 const databaseName = /^(tickets|recovery_[a-f0-9]{24})$/;
 const privateFile = "instance.private.json";
+export const pilotId = "ticket-pilot";
 const secretFields = [
   "POSTGRES_PASSWORD",
   "APP_PASSWORD",
@@ -174,7 +175,16 @@ export function openState(dir, entry, create) {
 
 export function settings(dir, selfHost) {
   const path = join(dir, "settings.private.json");
-  const config = selfHost ? selfHost.mail : existsSync(path) ? readPrivate(path) : {};
+  let config = selfHost ? selfHost.mail : existsSync(path) ? readPrivate(path) : {};
+  if (selfHost?.pilot) {
+    config = {
+      ...config,
+      PROVIDER_PILOT: "true",
+      PAYMENT_PROVIDER: "stripe",
+      STRIPE_SECRET_KEY: selfHost.pilot.STRIPE_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: selfHost.pilot.STRIPE_WEBHOOK_SECRET
+    };
+  }
   const allowed = [
     "ORGANIZER_EMAIL",
     "OTP_DELIVERY_URL",

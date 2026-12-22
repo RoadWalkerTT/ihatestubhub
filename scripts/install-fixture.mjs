@@ -3,8 +3,40 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, readFileSync } from "node:fs";
+import { request } from "node:http";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
+
+// Model the trusted TLS terminator's loopback hop to the web container.
+export function siteRequest(port, path, data, cookie, hostname, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: "127.0.0.1",
+        // Do not reuse a socket after the web container has restarted.
+        agent: false,
+        port,
+        path,
+        method: data ? "POST" : "GET",
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          ...headers,
+          host: hostname,
+          ...(cookie && { cookie }),
+          ...(data && { origin: "https://" + hostname, "content-type": "application/json" })
+        }
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (part) => (body += part));
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      }
+    );
+    req.on("error", reject);
+    req.end(data ? JSON.stringify(data) : undefined);
+  });
+}
 
 export async function portNumber() {
   const server = createServer();

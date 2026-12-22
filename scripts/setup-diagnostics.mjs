@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { get } from "node:http";
 import { readinessChecks } from "../apps/api/dist/readiness.js";
-import { loopbackOrigin } from "./company-stack.mjs";
+import { loopbackOrigin, pilotId } from "./company-stack.mjs";
 
 const timeout = 10000;
 
@@ -30,7 +30,7 @@ function localJSON(state, path) {
         res.on("error", () => resolve(null));
         res.on("data", (chunk) => {
           body += chunk;
-          if (body.length > 16384) res.destroy(new Error());
+          if (body.length > (path === "api/site" ? 2097152 : 16384)) res.destroy(new Error());
         });
         res.on("end", () => {
           try {
@@ -45,8 +45,66 @@ function localJSON(state, path) {
   });
 }
 
+export function matchesAPI(state, health) {
+  return (
+    health?.service === "ihatestubhub-api" &&
+    health.status === "ok" &&
+    health.dbDriver === "postgres" &&
+    health.coordinator === "redis" &&
+    health.demoSandboxMode === false &&
+    health.paymentProvider === (state.selfHost.pilot ? "stripe" : "mock-psp")
+  );
+}
+
+export function matchesPilot(state, pilot) {
+  return pilot?.origin === "https://" + state.host && pilot.email === true && pilot.stripe === true;
+}
+
+export function pilotWalletEnabled(site) {
+  return (site?.published ?? site?.defaults)?.features?.wallet === true;
+}
+
 export async function proxyReady(state) {
-  return (await localJSON(state, "ready"))?.status === "ready";
+  if ((await localJSON(state, "ready"))?.status !== "ready") return false;
+  if (!state.selfHost.pilot) return true;
+  return (
+    matchesAPI(state, await localJSON(state, "health")) &&
+    matchesPilot(state, await localJSON(state, "api/pilot"))
+  );
+}
+
+function pilotSettings(state, env, web, log) {
+  const { pilot, mail } = state.selfHost;
+  if (
+    !["ORGANIZER_EMAIL", "OTP_DELIVERY_URL", "OTP_DELIVERY_TOKEN"].every(
+      (key) => env[key]?.trim() && env[key] === mail?.[key]
+    ) ||
+    !["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"].every((key) => env[key] && env[key] === pilot[key])
+  ) {
+    log(
+      "[FIX] Pilot settings — Restore the saved organizer, HTTPS relay and Stripe test credentials for this pilot."
+    );
+    return false;
+  }
+  // Only the single public configuration and its private route belong on the web service.
+  const routes = JSON.stringify([{ id: state.id, host: state.host, api: state.api }]);
+  if (
+    state.hostingVersion !== undefined ||
+    Object.keys(env).some((key) => key.startsWith("HOSTING_")) ||
+    web?.COMPANY_ROUTES_JSON !== routes ||
+    Object.keys(web).length !== 2 ||
+    typeof web.SITE_CONFIG_JSON !== "string" ||
+    web.SITE_CONFIG_JSON.replaceAll("$$", "$") !== env.SITE_CONFIG_JSON ||
+    [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.OTP_DELIVERY_TOKEN].some(
+      (value) => env.SITE_CONFIG_JSON.includes(JSON.stringify(value).slice(1, -1))
+    )
+  ) {
+    log(
+      "[FIX] Pilot isolation — Restore the self-host Compose files and remove private values from public site settings."
+    );
+    return false;
+  }
+  return true;
 }
 
 export function configuration(state, compose, log) {
@@ -84,22 +142,31 @@ export function configuration(state, compose, log) {
   const env = Object.fromEntries(
     Object.entries(services.api.environment).map(([key, value]) => [key, value.replaceAll("$$", "$")])
   );
-  const checks = readinessChecks(env, "launch");
+  const pilot = !!state.selfHost.pilot;
   if (
-    env.PAYMENT_PROVIDER !== "mock" ||
+    pilot !== (state.id === pilotId) ||
+    env.PAYMENT_PROVIDER !== (pilot ? "stripe" : "mock") ||
     env.COMPANY_ID !== state.id ||
     env.WEB_ORIGIN !== "https://" + state.host
   ) {
     log(
-      "[FIX] Site binding — Restore the original free-event settings and Compose files for this installation."
+      pilot
+        ? "[FIX] Site binding — Check the isolated pilot directory, hostname, Stripe provider and Compose files."
+        : "[FIX] Site binding — Restore the original free-event settings and Compose files for this installation."
     );
     return;
   }
+  if (pilot && !pilotSettings(state, env, services.web.environment, log)) return;
+  const checks = readinessChecks(env, pilot ? "pilot" : "launch");
   for (const { status, name, detail } of checks) {
     if (status !== "PASS") log("[" + status + "] " + name + " — " + detail);
   }
   if (checks.some((check) => check.status === "FIX")) return;
-  log("[PASS] Saved settings — Free events, production access and HTTPS mail configuration.");
+  log(
+    pilot
+      ? "[PASS] Saved settings — Isolated ticket pilot with Stripe test mode and HTTPS mail configuration."
+      : "[PASS] Saved settings — Free events, production access and HTTPS mail configuration."
+  );
   return env;
 }
 
@@ -133,7 +200,9 @@ const storageQuery = `SELECT company_id,
 
 export async function diagnose(state, compose, env, log, request = localJSON) {
   let passed = true;
-  let retry = "Run npm run setup to start or reapply settings.";
+  let retry = state.selfHost.pilot
+    ? "Run npm run setup -- pilot start to reapply pilot settings."
+    : "Run npm run setup to start or reapply settings.";
   function fix(name, detail) {
     passed = false;
     log("[FIX] " + name + " — " + detail);
@@ -212,17 +281,21 @@ export async function diagnose(state, compose, env, log, request = localJSON) {
     const [health, ready] = await Promise.all(
       ["health", "ready"].map((path) => request(state, path).catch(() => null))
     );
-    if (
-      health?.service !== "ihatestubhub-api" ||
-      health.status !== "ok" ||
-      health.dbDriver !== "postgres" ||
-      health.coordinator !== "redis" ||
-      health.demoSandboxMode !== false ||
-      health.paymentProvider !== "mock-psp"
-    ) {
+    if (!matchesAPI(state, health)) {
       fix("Website and API", "Check the saved hostname, loopback port and private API connection. " + retry);
+    } else if (
+      state.selfHost.pilot &&
+      !matchesPilot(state, await request(state, "api/pilot").catch(() => null))
+    ) {
+      fix("Ticket pilot", "Check pilot routing, Stripe test mode and email delivery settings. " + retry);
+    } else if (state.selfHost.pilot && !pilotWalletEnabled(await request(state, "api/site").catch(() => null))) {
+      fix("Ticket wallet", "Check the site route and enable the wallet in the published website. Then run npm run setup -- pilot status.");
     } else {
-      log("[PASS] Website and API — The loopback proxy reached the private free-event API.");
+      log(
+        state.selfHost.pilot
+          ? "[PASS] Website and API — The loopback proxy reached the configured ticket pilot."
+          : "[PASS] Website and API — The loopback proxy reached the private free-event API."
+      );
       if (ready?.status === "ready") log("[PASS] API dependencies — The API reached PostgreSQL and Redis.");
       else
         fix(

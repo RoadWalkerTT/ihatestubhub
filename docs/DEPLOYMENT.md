@@ -78,6 +78,8 @@ Services:
 
 ### Prepare an isolated pilot
 
+For one team, the [guided ticket pilot](PAID_SELF_HOSTING.md) creates its own website, API, PostgreSQL and Redis with test mode enabled. Start with `npm run setup -- pilot plan`. Follow the same webhook and customer checks below. Use fresh test data and keep your free installation separate.
+
 1. Back up the database. Upgrade all web and API replicas together. Startup adds a pending signup email to `auth_challenges` and creates `hosted_checkouts` and `exchange_payments`. It also adds `attempted_at` to `pending_settlements`. Reconcile existing orders with provider records before upgrading. This change cannot establish that earlier orders were paid.
 2. Disable seeding and sandbox access. Configure the [private mail relay](ORGANIZER.md#configure-a-real-deployment). Customers request a code from **Account**. A verified address creates a fan account with email access only. Confirm that the [event identity requirements](ORGANIZER.md#customer-access) match the checks your team can perform.
 3. For Stripe test mode, set the API's `PAYMENT_PROVIDER` to `stripe`. Supply the test API credential as `STRIPE_SECRET_KEY` and the endpoint signing secret as `STRIPE_WEBHOOK_SECRET` using private runtime settings. Set `WEB_ORIGIN` to the exact customer-facing HTTPS origin, without a path or trailing slash. The [company CLI](COMPANY_OPERATIONS.md#provision-a-persistent-company) derives it from the registered hostname. Keep the wallet enabled. The default mock provider supports free claims in private production mode and refuses simulated charges.
