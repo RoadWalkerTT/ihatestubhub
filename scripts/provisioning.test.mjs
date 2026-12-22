@@ -12,6 +12,7 @@ import {
   symlinkSync,
   writeFileSync
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lookupCompany, readerToken, registryOrigin } from "@ihatestubhub/core/registry-client";
@@ -208,20 +209,21 @@ test("replicas reject cached, expired, cross-company and malformed responses wit
     cached = false,
     status = 200;
   const requests = new Set();
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, endpoint + "/v1/route");
-    assert.ok(options.headers.authorization === "Bearer " + token);
-    assert.equal(options.headers["x-company-host"], north.host);
-    assert.equal(options.redirect, "error");
-    assert.equal(options.cache, "no-store");
-    const id = options.headers["x-registry-request"];
-    assert.ok(!requests.has(id));
+  let valid = true;
+  const server = createServer((req, res) => {
+    const id = req.headers["x-registry-request"];
+    valid &&= req.url === "/v1/route" && req.method === "GET" &&
+      req.headers.authorization === "Bearer " + token && req.headers["x-company-host"] === north.host &&
+      req.headers["cache-control"] === "no-store" && typeof id === "string" && !requests.has(id);
     requests.add(id);
-    return Response.json(
-      { ...good, ...patch },
-      { status, headers: { "x-registry-request": cached ? "old" : id } }
-    );
+    res.writeHead(status, {
+      "x-registry-request": cached ? "old" : id, "content-type": "application/json", location: "/other"
+    });
+    res.end(JSON.stringify({ ...good, ...patch }));
   });
+  await new Promise((resolve, reject) => server.on("error", reject).listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const endpoint = "http://127.0.0.1:" + server.address().port;
   const resolve = () => lookupCompany("NORTH.example.invalid:443", endpoint, tokenFile, "3000");
   assert.equal((await resolve()).base, good.api + "/companies/north");
   for (patch of [
@@ -229,6 +231,7 @@ test("replicas reject cached, expired, cross-company and malformed responses wit
     { api: endpoint },
     { api: "http://127.0.0.1:3000" },
     { challenge: "private" },
+    { host: "a".repeat(20000) },
     { id: "../north" },
     { api: "http://bad.invalid/extra" }
   ])
@@ -243,6 +246,11 @@ test("replicas reject cached, expired, cross-company and malformed responses wit
   assert.equal(await resolve(), null);
   status = 503;
   await assert.rejects(resolve(), /registry unavailable/);
+  const beforeRedirect = requests.size;
+  status = 307;
+  await assert.rejects(resolve(), /registry unavailable/);
+  assert.equal(requests.size, beforeRedirect + 1);
+  assert.equal(valid, true);
   const calls = requests.size;
   assert.equal(await lookupCompany("bad.host/forged", endpoint, tokenFile), null);
   assert.equal(requests.size, calls);

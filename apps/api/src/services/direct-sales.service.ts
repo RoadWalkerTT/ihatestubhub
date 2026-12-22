@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, exists, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { isVerifiedFan, type IdentityVerificationAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, type PaymentAdapter } from "../adapters/payment.js";
 import type { AppDb } from "../db/client.js";
@@ -10,6 +10,10 @@ import { TicketingService } from "./ticketing.service.js";
 
 type Sale = typeof sales.$inferSelect;
 type Selection = Pick<Sale, "requestId" | "eventId" | "tierId" | "identityId" | "quantity" | "amountCents" | "currency">;
+const eligibility = {
+  role: identities.role, isBanned: identities.isBanned,
+  verificationLevel: identities.verificationLevel, verificationExpiresAt: identities.verificationExpiresAt
+};
 const holdMs = 10 * 60_000;
 
 function receipt(sale: Sale, checkoutUrl?: string) {
@@ -30,7 +34,7 @@ export class DirectSalesService {
     const sale = await this.db.transaction(async tx => {
       // All reservations and settlements lock the buyer before the tier.
       // A retry after a lost response must also work when inventory is now zero.
-      const [buyer] = await tx.select().from(identities).where(eq(identities.id, input.identityId)).for("update");
+      const [buyer] = await tx.select(eligibility).from(identities).where(eq(identities.id, input.identityId)).for("update");
       const [previous] = await tx.select().from(sales).where(and(
         eq(sales.identityId, input.identityId), eq(sales.requestId, input.requestId)
       ));
@@ -41,7 +45,7 @@ export class DirectSalesService {
         return previous;
       }
       const service = new TicketingService(tx, this.payments, this.identity);
-      const quote = await service.directQuote(input);
+      const quote = await service.directQuote(input, "reserve");
       const { ev, tier, subtotalCents } = quote;
       if (ev.allocation !== "DIRECT" || ev.startsAt.getTime() <= Date.now())
         throw new Error("Direct sales are closed.");
@@ -49,16 +53,8 @@ export class DirectSalesService {
         throw new Error("Verify your account before purchasing.");
       if (subtotalCents !== input.amountCents || ev.currency !== input.currency)
         throw new Error("Price changed. Review the tickets again.");
-      // Take a fresh snapshot after waiting for the tier lock. The buyer's
-      // pending payment can be for a different tier or an expired hold.
-      const [held] = await tx.select({
-        pending: exists(tx.select({ id: sales.id }).from(sales).where(and(
-          eq(sales.identityId, input.identityId), eq(sales.eventId, input.eventId), eq(sales.status, "PENDING")
-        ))),
-        count: sql<number>`coalesce(sum(quantity), 0)::int`
-      }).from(sales).where(and(eq(sales.tierId, tier.id), eq(sales.status, "PENDING"), gt(sales.expiresAt, new Date())));
-      if (held!.pending) throw new Error("Check the existing payment in your wallet first.");
-      if (tier.allocatedCount + held!.count + input.quantity > tier.totalCapacity)
+      if (quote.pending) throw new Error("Check the existing payment in your wallet first.");
+      if (tier.allocatedCount + quote.held + input.quantity > tier.totalCapacity)
         throw new Error("Not enough tickets available. Choose another quantity or tier.");
       const [created] = await tx.insert(sales).values({
         ...input, id: randomUUID(), expiresAt: new Date(Math.min(ev.startsAt.getTime(), Date.now() + holdMs))
@@ -121,7 +117,7 @@ export class DirectSalesService {
     if (cancel || sale.expiresAt.getTime() <= Date.now()) await provider.expire(sessionId);
     const result = await provider.read(sale, sessionId, failed);
     const settle = () => this.db.transaction(async tx => {
-      const [buyer] = await tx.select().from(identities).where(eq(identities.id, sale.identityId)).for("update");
+      const [buyer] = await tx.select(eligibility).from(identities).where(eq(identities.id, sale.identityId)).for("update");
       const [current] = await tx.select().from(sales).where(eq(sales.id, sale.id)).for("update");
       if (!current || (current.sessionId && current.sessionId !== sessionId)) throw new Error("Checkout changed.");
       if (current.paymentIntentId || (current.status !== "PENDING" && result.status !== "PAID")) return current;
@@ -131,7 +127,7 @@ export class DirectSalesService {
         // Reacquire the inventory lock before checking the deadline. After
         // expiry another buyer may already hold the last seat.
         const service = new TicketingService(tx, this.payments, this.identity);
-        const quote = await service.directQuote(current, true);
+        const quote = await service.directQuote(current, "settle");
         const { ev, tier, subtotalCents, withinLimit } = quote;
         if (current.status !== "PENDING" || current.expiresAt.getTime() <= Date.now() ||
           ev.startsAt.getTime() <= Date.now() || ev.allocation !== "DIRECT" ||

@@ -34,6 +34,8 @@ function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
 }
 
+type QuoteMode = "issue" | "reserve" | "settle";
+
 interface PrimaryOrderInput {
   eventId: string;
   tierId: string;
@@ -442,7 +444,7 @@ export class TicketingService {
     );
   }
 
-  private async primaryQuote(input: PrimaryOrderInput, settling = false) {
+  private async primaryQuote(input: PrimaryOrderInput, mode: QuoteMode = "issue") {
     const [quote] = await this.db
       .select({
         ev: {
@@ -462,9 +464,21 @@ export class TicketingService {
 
     const { ev, tier } = quote;
     // Start a new statement after waiting for the tier. At READ COMMITTED
-    // this sees the previous holder's committed tickets.
+    // this sees the previous holder's committed tickets. Reservations check
+    // both the buyer (any unresolved tier) and inventory (unexpired seats on
+    // this tier only) in the same snapshot. Settlement already owns its hold.
     const [counts] = await this.db
-      .select({ active: sql<number>`count(*)::int` })
+      .select({
+        active: sql<number>`count(*)::int`,
+        pending: mode === "reserve"
+          ? sql<boolean>`exists(select 1 from ${directSales}
+              where identity_id = ${input.identityId} and event_id = ${ev.id} and status = 'PENDING')`
+          : sql<boolean>`false`,
+        held: mode === "reserve"
+          ? sql<number>`(select coalesce(sum(quantity), 0)::int from ${directSales}
+              where tier_id = ${tier.id} and status = 'PENDING' and expires_at > ${new Date().toISOString()})`
+          : sql<number>`0`
+      })
       .from(tickets)
       .where(
         and(
@@ -475,21 +489,21 @@ export class TicketingService {
       );
     const currentCount = counts!.active;
     const withinLimit = currentCount + input.quantity <= ev.policyConfig.maxTicketsPerIdentity;
-    if (!withinLimit && !settling) {
+    if (!withinLimit && mode !== "settle") {
       throw new Error(
         `Per-identity ticket limit exceeded (${ev.policyConfig.maxTicketsPerIdentity} max per event).`
       );
     }
 
     const subtotalCents = tier.faceValueCents * input.quantity;
-    return { ev, tier, subtotalCents, withinLimit };
+    return { ev, tier, subtotalCents, withinLimit, pending: counts!.pending, held: counts!.held };
   }
 
   // Only use inside the transaction holding the tier lock. Bind issuance to
   // this selection so a caller cannot substitute a different buyer or price.
-  async directQuote(input: PrimaryOrderInput, settling = false) {
+  async directQuote(input: PrimaryOrderInput, mode: QuoteMode = "issue") {
     const selection = { ...input };
-    const quote = await this.primaryQuote(selection, settling);
+    const quote = await this.primaryQuote(selection, mode);
     let used = false;
     const issue = async (charge?: ChargeResult) => {
       if (used || !quote.withinLimit) throw new Error("Invalid ticket reservation.");

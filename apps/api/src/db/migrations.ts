@@ -321,6 +321,8 @@ CREATE TABLE IF NOT EXISTS site_images (
 );
 -- Count issued seats while holding the tier lock.
 CREATE INDEX IF NOT EXISTS tickets_tier_idx ON tickets (tier_id);
+-- The per-event quota check runs while holding the inventory lock.
+CREATE INDEX IF NOT EXISTS tickets_event_owner_idx ON tickets (event_id, owner_identity_id);
 -- Wallet lookups are scoped to one fan across all events.
 CREATE INDEX IF NOT EXISTS tickets_owner_created_idx ON tickets (owner_identity_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS listings_seller_status_idx ON exchange_listings (seller_identity_id, status);

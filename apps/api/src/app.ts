@@ -61,6 +61,20 @@ class HttpError extends Error {
   }
 }
 
+// Reuse the request parsers across concurrent registrations, purchases and scans.
+const lotteryRegistration = z.object({
+  tierId: z.string(),
+  requestedQuantity: z.number().int().min(1)
+});
+const directPurchase = z.object({
+  tierId: z.string().min(1), quantity: z.number().int().positive(), requestId: z.string().uuid(),
+  amountCents: z.number().int().nonnegative(), currency: z.string().min(1)
+}).strict();
+const gateAdmission = z.object({
+  token: z.string().min(10),
+  gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
+});
+
 export function createApp(deps: AppDependencies) {
   const company = databaseCompany(deps.db);
   const sessionCookie = sessionCookieName(company);
@@ -519,12 +533,7 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/events/:eventId/lottery/entries", async (c) => {
     const sessionToken = requireToken(c);
-    const body = z
-      .object({
-        tierId: z.string(),
-        requestedQuantity: z.number().int().min(1)
-      })
-      .parse(await c.req.json());
+    const body = lotteryRegistration.parse(await c.req.json());
 
     const entry = await ticketing.enterLottery({
       eventId: c.req.param("eventId"),
@@ -561,10 +570,7 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/events/:eventId/purchase", async c => {
     const actor = await requireRole(c, ["FAN"]);
-    const body = z.object({
-      tierId: z.string().min(1), quantity: z.number().int().positive(), requestId: z.string().uuid(),
-      amountCents: z.number().int().nonnegative(), currency: z.string().min(1)
-    }).strict().parse(await c.req.json());
+    const body = directPurchase.parse(await c.req.json());
     const result = await direct.start({ ...body, eventId: c.req.param("eventId"), identityId: actor.id });
     return c.json(result, result.status === "PENDING" ? 202 : 200);
   });
@@ -749,12 +755,7 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/events/:eventId/gate/checkin", async (c) => {
     const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
-    const body = z
-      .object({
-        token: z.string().min(10),
-        gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
-      })
-      .parse(await c.req.json());
+    const body = gateAdmission.parse(await c.req.json());
 
     const result = await gate.checkInAtGate({
       scoped: await checkScope(staff, c.req.param("eventId"), [body.gateId]),

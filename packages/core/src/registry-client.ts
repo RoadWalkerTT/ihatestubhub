@@ -1,6 +1,7 @@
 // Server-only entry point. Never include the reader credential in a browser bundle.
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
+import { get } from "node:http";
 import { isAbsolute } from "node:path";
 import { companyHostname, companyPath, resolvedCompany } from "./company.js";
 
@@ -35,8 +36,11 @@ export function registryOrigin(value?: string) {
 // by origin. Never share results, cache authorization, or retry a write.
 const pending = new Map<string, { active: number; queue: Set<() => void> }>();
 
-export async function fetchPrivate(url: string, init: RequestInit) {
-  const origin = new URL(url).origin;
+export function fetchPrivate(url: string, init: RequestInit) {
+  return withCapacity(new URL(url).origin, init.signal, () => fetch(url, init));
+}
+
+async function withCapacity<T>(origin: string, signal: AbortSignal | null | undefined, run: () => Promise<T>) {
   const pool = pending.get(origin) ?? { active: 0, queue: new Set<() => void>() };
   pending.set(origin, pool);
   if (pool.active < 24) {
@@ -56,8 +60,8 @@ export async function fetchPrivate(url: string, init: RequestInit) {
     });
   }
   try {
-    init.signal?.throwIfAborted();
-    return await fetch(url, init);
+    signal?.throwIfAborted();
+    return await run();
   } finally {
     const next = pool.queue.values().next().value;
     if (next) {
@@ -67,6 +71,39 @@ export async function fetchPrivate(url: string, init: RequestInit) {
       pending.delete(origin);
     }
   }
+}
+
+// The local reader returns one small JSON object per request. Use the Node
+// loopback transport directly, outside the web framework's fetch pipeline.
+// Never follow redirects or reuse a route decision between requests.
+function localLookup(origin: string, options: { headers: Record<string, string>; signal: AbortSignal }) {
+  return withCapacity(origin, options.signal, () => new Promise<unknown>((resolve, reject) => {
+    const req = get(origin + lookupPath, {
+      signal: options.signal, headers: { ...options.headers, "cache-control": "no-store" }
+    }, response => {
+      response.on("error", reject);
+      if (response.headers["x-registry-request"] !== options.headers["x-registry-request"] ||
+          (response.statusCode !== 200 && response.statusCode !== 421)) {
+        response.destroy();
+        reject(new Error("Invalid registry reply."));
+        return;
+      }
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", chunk => {
+        body += chunk;
+        if (body.length > 16384) response.destroy(new Error("Registry reply too large."));
+      });
+      response.on("end", () => {
+        try {
+          resolve(response.statusCode === 421 ? undefined : JSON.parse(body));
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+    req.on("error", reject);
+  }));
 }
 
 export async function lookupCompany(
@@ -96,11 +133,18 @@ export async function lookupCompany(
         "x-registry-request": requestId
       }
     } as const;
-    const response = await fetchPrivate(endpoint + lookupPath, options);
-    if (response.headers.get("x-registry-request") !== requestId) throw new Error();
-    if (response.status === 421) return null;
-    if (response.status !== 200) throw new Error();
-    const row = resolvedCompany.parse(await response.json());
+    let data: unknown;
+    if (endpoint.startsWith("http://127.0.0.1:")) {
+      data = await localLookup(endpoint, options);
+      if (data === undefined) return null;
+    } else {
+      const response = await fetchPrivate(endpoint + lookupPath, options);
+      if (response.headers.get("x-registry-request") !== requestId) throw new Error();
+      if (response.status === 421) return null;
+      if (response.status !== 200) throw new Error();
+      data = await response.json();
+    }
+    const row = resolvedCompany.parse(data);
     if (row.host !== name || row.api === endpoint || row.api === local) throw new Error();
     // A remote web process cannot use the operator's loopback API.
     const api = new URL(row.api);

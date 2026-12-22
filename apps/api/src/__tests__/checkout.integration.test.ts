@@ -661,13 +661,13 @@ describe("Hosted primary checkout", () => {
   });
 });
 
-async function directVenue(price = 17600) {
+async function directVenue(price = 17600, maxTicketsPerIdentity = 1, fieldPrice = price) {
   const v = await venue();
   const { event, tiers } = await v.services.ticketing.createEvent({
     name: "Cup final", slug: "final", city: "Tokyo", venueName: "Stadium", allocation: "DIRECT",
     startsAt: new Date(Date.now() + 86400000), timeZone: "Asia/Tokyo", currency: "JPY",
-    policyConfig: { ...POLICY_PRESETS.JP_ANTI_SCALP_ACT, maxTicketsPerIdentity: 1, identityVerificationLevel: "EMAIL_ONLY" },
-    tiers: [{ name: "Stand", totalCapacity: 1, faceValueCents: price }, { name: "Field", totalCapacity: 3, faceValueCents: price }]
+    policyConfig: { ...POLICY_PRESETS.JP_ANTI_SCALP_ACT, maxTicketsPerIdentity, identityVerificationLevel: "EMAIL_ONLY" },
+    tiers: [{ name: "Stand", totalCapacity: 1, faceValueCents: price }, { name: "Field", totalCapacity: 3, faceValueCents: fieldPrice }]
   });
   const login = () => v.login(randomUUID() + "@example.invalid");
   const one = await login(), two = await login();
@@ -678,6 +678,18 @@ async function directVenue(price = 17600) {
 }
 
 describe("Direct admission", () => {
+  it("reserves the requested quantity on one tier without blocking another buyer on a different tier", async () => {
+    // Two field seats and one stand seat each match the simulated Checkout total.
+    const v = await directVenue(17600, 3, 8800);
+    const pair = { tierId: v.tiers[1]!.id, quantity: 2, amountCents: 2 * v.tiers[1]!.faceValueCents };
+    expect((await v.purchase(undefined, pair)).status).toBe(202);
+    const refused = await v.purchase(v.two.sessionToken, pair);
+    expect(await refused.json()).toMatchObject({ error: expect.stringContaining("Not enough tickets") });
+    expect((await v.purchase(v.two.sessionToken)).status).toBe(202);
+    const [listing] = await v.services.ticketing.listEvents();
+    expect(listing!.tiers.map(tier => tier.heldCount)).toEqual([1, 2]);
+  });
+
   it("checks a buyer's unresolved payment across tiers even after the seat hold expires", async () => {
     const v = await directVenue();
     await v.purchase();

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import {
   type FairPassPayload,
   createGateCheckInReceipt,
@@ -117,7 +117,11 @@ export class GateService {
   }
 
   private async getEvent(eventId: string) {
-    const [event] = await this.db.select().from(events).where(eq(events.id, eventId));
+    const [event] = await this.db.select({
+      id: events.id,
+      ed25519PublicKeyHex: events.ed25519PublicKeyHex,
+      ed25519PrivateKeyHex: events.ed25519PrivateKeyHex
+    }).from(events).where(eq(events.id, eventId));
     if (!event) throw new Error("Event not found.");
     return event;
   }
@@ -125,7 +129,7 @@ export class GateService {
   // All gates must take the same ticket lock before issuing a receipt. Recheck
   // ownership, version and status here even when a prior offline check passed.
   private async recordEntry(
-    event: typeof events.$inferSelect,
+    event: Pick<typeof events.$inferSelect, "id" | "ed25519PrivateKeyHex">,
     pass: FairPassPayload,
     gateId: string,
     at: Date,
@@ -135,14 +139,25 @@ export class GateService {
     scanId?: string
   ) {
     return this.db.transaction(async tx => {
-      if (scoped) {
-        const [grant] = await tx.select({ id: gateAssignments.id }).from(gateAssignments)
-          .where(activeAssignment(staffId!, event.id, gateId)).for("share");
-        if (!grant) throw new Error("Gate assignment has been revoked.");
-      }
-      const [ticket] = await tx.select().from(tickets)
-        .where(and(eq(tickets.id, pass.tid), eq(tickets.eventId, event.id)))
+      const lockTicket = (eventId: string | SQLWrapper) => tx.select({
+        id: tickets.id, status: tickets.status, ownerIdentityId: tickets.ownerIdentityId,
+        credentialVersion: tickets.credentialVersion, seatLabel: tickets.seatLabel
+      }).from(tickets)
+        .where(and(eq(tickets.id, pass.tid), eq(tickets.eventId, eventId)))
         .for("update");
+      let ticket;
+      if (scoped) {
+        // The lateral lookup depends on the locked grant, preserving lock order.
+        // A missing ticket leaves the grant row intact. A revoked grant returns no row.
+        const grant = tx.select({ eventId: gateAssignments.eventId }).from(gateAssignments)
+          .where(activeAssignment(staffId!, event.id, gateId)).for("share").as("permission");
+        const [row] = await tx.select().from(grant)
+          .leftJoinLateral(lockTicket(grant.eventId).as("ticket"), sql`true`);
+        if (!row) throw new Error("Gate assignment has been revoked.");
+        ticket = row.ticket;
+      } else {
+        [ticket] = await lockTicket(event.id);
+      }
       const actorIdentityId = staffId ?? null;
       if (ticket?.status === "CHECKED_IN") {
         if (offline) {
@@ -197,16 +212,19 @@ export class GateService {
       const receipt = createGateCheckInReceipt({
         ticketId: ticket.id, eventId: event.id, gateId, checkedInAtUnixSec, ownerHash: pass.oh
       }, event.ed25519PrivateKeyHex);
-      await tx.insert(gateCheckins).values({
-        id: uid("chk"), ticketId: ticket.id, eventId: event.id, gateId,
-        operatorId: actorIdentityId, offlineScanId: offline ? scanId ?? null : null,
-        ownerHash: pass.oh, receiptSignatureHex: receipt.signatureHex, checkedInAt: at
-      });
-      await tx.update(tickets).set({ status: "CHECKED_IN", updatedAt: at }).where(eq(tickets.id, ticket.id));
-      await tx.insert(ticketAuditEvents).values({
+      // Write the status, audit and unique receipt in one round trip while
+      // holding the same ticket lock. Any constraint failure rolls back all three.
+      const admitted = tx.$with("admitted").as(tx.update(tickets)
+        .set({ status: "CHECKED_IN", updatedAt: at }).where(eq(tickets.id, ticket.id)));
+      const audit = tx.$with("admission_audit").as(tx.insert(ticketAuditEvents).values({
         id: uid("aud"), ticketId: ticket.id, eventId: event.id, actorIdentityId,
         action: offline ? "GATE_OFFLINE_BATCH_SYNCED" : "GATE_CHECKED_IN",
         metadata: { gateId, scannedAtUnixSec: checkedInAtUnixSec, receiptSignatureHex: receipt.signatureHex }
+      }));
+      await tx.with(admitted, audit).insert(gateCheckins).values({
+        id: uid("chk"), ticketId: ticket.id, eventId: event.id, gateId,
+        operatorId: actorIdentityId, offlineScanId: offline ? scanId ?? null : null,
+        ownerHash: pass.oh, receiptSignatureHex: receipt.signatureHex, checkedInAt: at
       });
       return { admitted: true as const, ticketId: ticket.id, seatLabel: ticket.seatLabel, receipt };
     });
