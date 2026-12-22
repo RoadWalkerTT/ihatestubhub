@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { callbackPath, callbackSecret } from "./hosting-callbacks.mjs";
 import { sandboxProvider, verifyProvider } from "./hosting-stripe.mjs";
 
-async function prompt(label) {
+export async function prompt(label) {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new Error("Private terminal required.");
   const terminal = createInterface({
     input: process.stdin,

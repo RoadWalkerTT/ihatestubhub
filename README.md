@@ -123,6 +123,8 @@ To [pilot paid ticket sales](docs/PAID_SELF_HOSTING.md) without a hosting accoun
 
 For an opt-in [public HTTPS ticket trial](docs/PAID_SELF_HOSTING.md#public-https-ticket-trial), `npm run trial:ticket` registers a temporary Stripe sandbox webhook and opens a hosted Checkout. It checks recovery after a missed payment notification, provider redelivery and a disputed resale. This creates external test payments.
 
+Use [`npm run trial:deployment`](docs/PAID_SELF_HOSTING.md#rehearse-a-complete-fan-purchase) to follow a fan from a real inbox through one USD 1 sandbox purchase on a disposable production stack. It checks the wallet QR, restarts the website and API, verifies signed Stripe redelivery and confirms logout.
+
 For a [first-time operator trial](docs/FRESH_INSTALL.md#try-a-separate-host), use `npm run setup -- verify-public` on the server and sign in from a second network using a real inbox. To [rehearse a clean installation](docs/FRESH_INSTALL.md) without a domain or real mail account, use `npm run trial:install` in a trusted Git checkout with local Docker. The trial installs a committed source snapshot and removes its disposable services afterwards.
 
 After signing in at `/organizer`, use **Get started** to [choose a website template, publish a free event and invite gate staff](docs/ORGANIZER.md#publish-your-first-free-event).

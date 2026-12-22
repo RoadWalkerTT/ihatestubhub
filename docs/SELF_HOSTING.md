@@ -20,7 +20,10 @@ node --version
 npm --version
 docker info --format '{{.ServerVersion}}'
 docker compose version
+docker buildx version
 ```
+
+Install the [Buildx plugin](https://docs.docker.com/engine/install/ubuntu/) alongside Compose. On a fresh Ubuntu host the legacy builder omitted nested TypeScript sources even though they were present on disk. If a container build reports missing local modules, check Buildx and rebuild with BuildKit before changing imports or broadening the Docker build context.
 
 ## 2. Run the installer
 

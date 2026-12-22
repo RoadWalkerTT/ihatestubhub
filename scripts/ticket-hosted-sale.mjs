@@ -36,7 +36,7 @@ async function sandbox(db, services, stripe) {
   }
 }
 
-async function sessionFor(stripe, sale) {
+export async function sessionFor(stripe, sale) {
   const session = await stripe.checkout.sessions.retrieve(sale.sessionId, { expand: ["payment_intent"] });
   check(session.id === sale.sessionId && session.livemode === false && session.mode === "payment" &&
     session.client_reference_id === sale.id && session.metadata?.checkoutId === sale.id &&
@@ -44,7 +44,7 @@ async function sessionFor(stripe, sale) {
   return session;
 }
 
-async function expireUnpaid(stripe, sale) {
+export async function expireUnpaid(stripe, sale) {
   const session = await sessionFor(stripe, sale);
   if (session.status !== "open" || session.payment_status !== "unpaid") return;
   // A payment may win the race with expiration. Never refund or retry it here.

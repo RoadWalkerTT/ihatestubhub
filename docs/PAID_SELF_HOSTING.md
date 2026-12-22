@@ -62,6 +62,31 @@ Use a **dedicated Stripe sandbox** with no active webhook endpoints. This option
 
 The [deployment checks](#external-checks-still-required) still apply to the intended site's domain, mail service, full customer journey, PostgreSQL, Redis and proxy. This public trial did not use a live payment key or a physical scanner.
 
+## Rehearse a complete fan purchase
+
+Run `npm run trial:deployment` in a private interactive terminal on a disposable Docker host with a desktop browser. The command creates its own production web and API containers, PostgreSQL database, Redis service and test event. It opens a temporary Cloudflare Quick Tunnel and registers an endpoint on a dedicated Stripe sandbox. Cloudflare handles the HTTPS traffic. A private browser cookie restricts access to the fan site. The callback accepts signed test deliveries independently of the browser.
+
+1. Complete the [local build](#try-it-locally-without-an-account) and check `docker buildx version`. Install Chromium with `npx playwright install chromium`. Have `cloudflared` and the Stripe CLI available as for the [public trial](#public-https-ticket-trial).
+2. Supply `TICKET_TRIAL_ACCOUNT_ID` and `TICKET_TRIAL_TEST_KEY` for an isolated sandbox with no active endpoints. Supply one dedicated `PILOT_INBOX` and the HTTPS relay's `PILOT_OTP_DELIVERY_URL` and `PILOT_OTP_DELIVERY_TOKEN` through a private environment. The relay must deliver to this test inbox. Keep these values out of command arguments and source control.
+3. Run `npm run trial:deployment` and confirm with `TEST`. Enter the new inbox code at the hidden terminal prompt. On the Stripe page verify test mode and the USD 1.00 total. Submit once with [test payment details](https://docs.stripe.com/testing). Leave Chromium open.
+4. The verifier checks the secure session, reserved seat, payment receipt, signed callback, browser return, wallet ticket and visible QR. It restarts the API and website, requests redelivery of the same event, checks that PostgreSQL still has one order and one ticket, then verifies logout and loss of wallet access.
+5. Wait for cleanup. The command removes its temporary stack and data, endpoint and tunnel. Stripe retains test history. If interrupted, check Docker and Stripe for remaining resources and payments before retrying. A new run requests another email and creates a new reservation.
+
+The command uses a fresh deployment. Verify the permanent site's own domain, mail delivery and proxy separately before accepting sales.
+
+### Cloud purchase results
+
+**2026-12-22 UTC** · A temporary 8 GB Google Cloud VM in Hong Kong ran the production web and API images with PostgreSQL 17 and Redis 7. The public HTTPS gateway ran on the operator's computer and reached the VM's loopback website over an encrypted IAP connection. The operator connected a dedicated Stripe sandbox. This trial used a private relay to Apple Mail in place of a standing transactional email service.
+
+| Check | Evidence |
+| --- | --- |
+| Customer | A fresh Chromium profile selected the only seat from the marketplace. One real email reached the test inbox. The operator entered the code privately. The browser verified a secure HttpOnly session, an empty wallet and a pending reservation before payment. |
+| Purchase | Stripe hosted Checkout accepted one USD 1.00 test payment. The registered callback passed signature verification at the gateway and application. The browser returned over HTTPS and displayed the active ticket and QR. |
+| Restart and replay | PostgreSQL matched the customer, payment, order, allocated seat and issuance record. After the API and website restarted, Stripe redelivered the same event with a later signed timestamp. The original session still showed the same ticket and order, with a visible QR. Logout revoked the session and the wallet returned HTTP 401. |
+| Reconciliation | An independent Stripe read found one matching paid Checkout Session, one successful charge, one completion event, zero refunds, zero open sessions, no linked customer and no active endpoints. The endpoint, browser, private relay, tunnel and disposable stack were removed. Google Cloud reported zero VMs, disks and reserved addresses in the temporary project and accepted its deletion request. Stripe retains sandbox history. |
+
+This assisted trial covered one direct purchase. The final site's own domain, proxy, transactional relay, recovery after missed delivery and dispute holds still need verification there. Physical admission and timed first-time user trials remain separate.
+
 ## Prepare a separate pilot
 
 If you already run a free site, leave its directory, port, hostname and proxy unchanged. Keep `SELF_HOST_DIR` set to its original absolute path if you used a custom directory. The installer compares the pilot with that installation. It cannot discover every site on the host. Check other DNS and proxy mappings yourself.
