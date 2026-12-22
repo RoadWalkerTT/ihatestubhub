@@ -20,7 +20,7 @@ import { MockPaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
 import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
 import { OPENAPI_SPEC } from "./openapi.js";
 import { AnalyticsService } from "./services/analytics.service.js";
-import { AuthService, type UserRole } from "./services/auth.service.js";
+import { AuthService, InvalidSessionError, type UserRole } from "./services/auth.service.js";
 import { ExchangeService } from "./services/exchange.service.js";
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
@@ -127,6 +127,7 @@ export function createApp(deps: AppDependencies) {
     if (err instanceof z.ZodError) return c.json({ error: "Invalid request fields." }, 400);
     if (err.message.startsWith("Failed query:")) return c.json({ error: "Unable to complete database operation." }, 400);
     if (err instanceof HostingError) return c.json({ error: err.message }, err.status);
+    if (err instanceof InvalidSessionError) return c.json({ error: err.message }, 401);
     if (err instanceof HttpError) {
       return c.json({ error: err.message }, err.statusCode);
     }
@@ -142,15 +143,17 @@ export function createApp(deps: AppDependencies) {
     return getCookie(c, sessionCookie) ?? null;
   }
 
-  async function requireAuth(c: Context) {
+  function requireToken(c: Context) {
     const token = extractToken(c);
     if (!token) {
       throw new HttpError(401, "Authentication required. Sign in via OTP or Passkey first.");
     }
-    const resolved = await auth.resolveSession(token);
-    if (!resolved) {
-      throw new HttpError(401, "Invalid or expired session token.");
-    }
+    return token;
+  }
+
+  async function requireAuth(c: Context) {
+    const resolved = await auth.resolveSession(requireToken(c));
+    if (!resolved) throw new InvalidSessionError();
     return resolved.identity;
   }
 
@@ -443,10 +446,10 @@ export function createApp(deps: AppDependencies) {
   // --- Events & Lottery ---
   // A burst of identical public catalog reads shares only the current query on
   // this company's API. Never retain a completed result or share private reads.
-  let catalog: ReturnType<typeof ticketing.listEvents> | undefined;
+  let catalog: Promise<string> | undefined;
   app.get("/api/events", async (c) => {
-    catalog ??= ticketing.listEvents().finally(() => { catalog = undefined; });
-    return c.json({ events: await catalog });
+    catalog ??= ticketing.listEvents().then(events => JSON.stringify({ events })).finally(() => { catalog = undefined; });
+    return c.body(await catalog, 200, { "Content-Type": "application/json" });
   });
 
   app.post("/api/events", async (c) => {
@@ -495,7 +498,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/events/:eventId/lottery/entries", async (c) => {
-    const actor = await requireAuth(c);
+    const sessionToken = requireToken(c);
     const body = z
       .object({
         tierId: z.string(),
@@ -506,7 +509,7 @@ export function createApp(deps: AppDependencies) {
     const entry = await ticketing.enterLottery({
       eventId: c.req.param("eventId"),
       tierId: body.tierId,
-      identityId: actor.id,
+      sessionToken,
       requestedQuantity: body.requestedQuantity
     });
     return c.json({ entry }, 201);

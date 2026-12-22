@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   createLotteryCommitment,
+  IDENTITY_VERIFICATION_LEVELS,
   generateEventKeyPair,
   PolicyConfigSchema,
   runVerifiableLotteryDraw,
@@ -9,6 +10,7 @@ import {
   type PolicyConfig
 } from "@ihatestubhub/core";
 import { databaseCompany, type AppDb } from "../db/client.js";
+import { activeSession, InvalidSessionError } from "./auth.service.js";
 import { checkEventAllowance, type HostingSource } from "../hosting.js";
 import {
   directSales,
@@ -22,7 +24,6 @@ import {
   waitlistEntries
 } from "../db/schema.js";
 import {
-  effectiveVerificationLevel,
   isVerifiedFan,
   type IdentityVerificationAdapter,
   type VerifiedIdentityInput
@@ -210,69 +211,70 @@ export class TicketingService {
   async enterLottery(input: {
     eventId: string;
     tierId: string;
-    identityId: string;
     requestedQuantity: number;
-  }) {
-    // Registrations run together but must commit before a draw reads its entrants.
-    return this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({
-          allocation: events.allocation, lotteryStatus: events.lotteryStatus, policyConfig: events.policyConfig,
-          tierId: ticketTiers.id,
-          fan: {
-            role: identities.role,
-            isBanned: identities.isBanned,
-            verificationLevel: identities.verificationLevel,
-            verificationExpiresAt: identities.verificationExpiresAt
-          }
-        })
-        .from(events)
-        .leftJoin(ticketTiers, and(eq(ticketTiers.eventId, events.id), eq(ticketTiers.id, input.tierId)))
-        .leftJoin(identities, eq(identities.id, input.identityId))
-        .where(eq(events.id, input.eventId))
-        .for("share", { of: events });
-      if (!row) throw new Error(`Event not found: ${input.eventId}`);
-      const { fan: ident, tierId, ...ev } = row;
-      if (ev.allocation !== "LOTTERY" || ev.lotteryStatus !== "OPEN") {
-        throw new Error("Lottery registration window is already closed for this event.");
-      }
-
-      if (!ident) throw new Error("Identity not found.");
-      if (ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
-
-      if (!isVerifiedFan(ident, ev.policyConfig.identityVerificationLevel)) {
-        throw new Error(
-          `Event requires ${ev.policyConfig.identityVerificationLevel}, identity has ${effectiveVerificationLevel(ident)}.`
-        );
-      }
-
-      if (
-        input.requestedQuantity < 1 ||
-        input.requestedQuantity > ev.policyConfig.maxTicketsPerIdentity
-      ) {
-        throw new Error(
-          `Requested quantity must be between 1 and ${ev.policyConfig.maxTicketsPerIdentity}.`
-        );
-      }
-
-      if (!tierId) throw new Error("Ticket tier not found for event.");
-
-      const [entry] = await tx
-        .insert(lotteryEntries)
-        .values({
-          id: uid("lot"),
-          eventId: input.eventId,
-          tierId: input.tierId,
-          identityId: input.identityId,
-          requestedQuantity: input.requestedQuantity,
-          allocatedQuantity: 0,
-          status: "PENDING"
-        })
-        .onConflictDoNothing({ target: [lotteryEntries.eventId, lotteryEntries.identityId] })
-        .returning();
-      if (!entry) throw new Error("Identity already entered this event's verified lottery.");
-      return entry;
-    });
+  } & ({ identityId: string } | { sessionToken: string })) {
+    // HTTP requests always supply a session. Only trusted in-process callers
+    // such as the demo seeder can register by identity directly.
+    const applicant = "sessionToken" in input
+      ? sql`SELECT identities.* FROM identities
+            JOIN auth_sessions ON auth_sessions.identity_id = identities.id
+            WHERE ${activeSession(input.sessionToken)}`
+      : sql`SELECT * FROM identities WHERE id = ${input.identityId}`;
+    // One statement holds a shared lock through the insert. A competing draw
+    // takes FOR UPDATE and must either include this entry or close it out.
+    // Use the same ordered levels as isVerifiedFan. Unknown ranks fail closed.
+    const levels = sql`ARRAY[${sql.join(IDENTITY_VERIFICATION_LEVELS.map(level => sql`${level}`), sql`, `)}]::text[]`;
+    const id = uid("lot");
+    // Keep out-of-range quantities on the normal quota rejection path even
+    // when the value would overflow a PostgreSQL integer parameter.
+    const quantity = Number.isInteger(input.requestedQuantity) && input.requestedQuantity <= 2147483647
+      && input.requestedQuantity > 0 ? input.requestedQuantity : 0;
+    const [row] = (await this.db.execute(sql`
+      WITH locked AS (
+        SELECT id, allocation, lottery_status, policy_config FROM events
+        WHERE id = ${input.eventId} FOR SHARE
+      ), candidate AS MATERIALIZED (
+        SELECT e.id AS event_id, e.allocation, e.lottery_status, t.id AS tier_id,
+          i.id AS fan_id, i.role, i.is_banned,
+          (e.policy_config->>'maxTicketsPerIdentity')::int AS quota,
+          e.policy_config->>'identityVerificationLevel' AS required,
+          CASE WHEN i.verification_expires_at <= clock_timestamp()
+               THEN 'EMAIL_ONLY' ELSE i.verification_level END AS actual
+        FROM (${applicant}) i
+        LEFT JOIN locked e ON true
+        LEFT JOIN ticket_tiers t ON t.event_id = e.id AND t.id = ${input.tierId}
+      ), checked AS (
+        SELECT *, role = 'FAN' AND array_position(${levels}, actual) >= array_position(${levels}, required) AS verified
+        FROM candidate
+      ), inserted AS (
+        INSERT INTO lottery_entries (id, event_id, tier_id, identity_id, requested_quantity)
+        SELECT ${id}, event_id, tier_id, fan_id, ${quantity}
+        FROM checked
+        WHERE allocation = 'LOTTERY' AND lottery_status = 'OPEN' AND NOT is_banned AND verified
+          AND tier_id IS NOT NULL AND ${quantity} BETWEEN 1 AND quota
+        ON CONFLICT (event_id, identity_id) DO NOTHING
+        RETURNING created_at
+      )
+      SELECT checked.*, inserted.created_at FROM checked LEFT JOIN inserted ON true
+    `)).rows;
+    if (!row) {
+      if ("sessionToken" in input) throw new InvalidSessionError();
+      throw new Error("Identity not found.");
+    }
+    if (row.event_id == null) throw new Error(`Event not found: ${input.eventId}`);
+    if (row.allocation !== "LOTTERY" || row.lottery_status !== "OPEN")
+      throw new Error("Lottery registration window is already closed for this event.");
+    if (row.is_banned) throw new Error("Identity is suspended by anti-scalping risk controls.");
+    if (!row.verified) throw new Error(`Event requires ${row.required}, identity has ${row.actual}.`);
+    if (quantity < 1 || quantity > Number(row.quota))
+      throw new Error(`Requested quantity must be between 1 and ${row.quota}.`);
+    if (row.tier_id == null) throw new Error("Ticket tier not found for event.");
+    if (!row.created_at) throw new Error("Identity already entered this event's verified lottery.");
+    return {
+      id, eventId: input.eventId, tierId: input.tierId, identityId: row.fan_id as string,
+      requestedQuantity: input.requestedQuantity, allocatedQuantity: 0, status: "PENDING",
+      createdAt: new Date(row.created_at as string)
+    };
   }
 
   async runLotteryDraw(input: { eventId: string; publicBeacon: string }) {
@@ -440,17 +442,29 @@ export class TicketingService {
     );
   }
 
-  async primaryQuote(input: PrimaryOrderInput, settling = false) {
-    const ev = await this.getEventOrThrow(input.eventId);
-    const [tier] = await this.db
-      .select()
+  private async primaryQuote(input: PrimaryOrderInput, settling = false) {
+    const [quote] = await this.db
+      .select({
+        ev: {
+          id: events.id, allocation: events.allocation, startsAt: events.startsAt,
+          policyConfig: events.policyConfig, currency: events.currency
+        },
+        tier: ticketTiers
+      })
       .from(ticketTiers)
+      .innerJoin(events, eq(ticketTiers.eventId, events.id))
       .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId)))
-      .for("update");
-    if (!tier) throw new Error("Tier not found.");
+      .for("update", { of: ticketTiers });
+    if (!quote) {
+      await this.getEventOrThrow(input.eventId);
+      throw new Error("Tier not found.");
+    }
 
-    const activeHeld = await this.db
-      .select({ count: sql<number>`count(*)::int` })
+    const { ev, tier } = quote;
+    // Start a new statement after waiting for the tier. At READ COMMITTED
+    // this sees the previous holder's committed tickets.
+    const [counts] = await this.db
+      .select({ active: sql<number>`count(*)::int` })
       .from(tickets)
       .where(
         and(
@@ -459,7 +473,7 @@ export class TicketingService {
           inArray(tickets.status, ["RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"])
         )
       );
-    const currentCount = activeHeld[0]?.count ?? 0;
+    const currentCount = counts!.active;
     const withinLimit = currentCount + input.quantity <= ev.policyConfig.maxTicketsPerIdentity;
     if (!withinLimit && !settling) {
       throw new Error(
@@ -471,11 +485,28 @@ export class TicketingService {
     return { ev, tier, subtotalCents, withinLimit };
   }
 
+  // Only use inside the transaction holding the tier lock. Bind issuance to
+  // this selection so a caller cannot substitute a different buyer or price.
+  async directQuote(input: PrimaryOrderInput, settling = false) {
+    const selection = { ...input };
+    const quote = await this.primaryQuote(selection, settling);
+    let used = false;
+    const issue = async (charge?: ChargeResult) => {
+      if (used || !quote.withinLimit) throw new Error("Invalid ticket reservation.");
+      if (quote.tier.allocatedCount + selection.quantity > quote.tier.totalCapacity)
+        throw new Error("Not enough tickets available.");
+      used = true;
+      return this.mintPrimaryOrder(selection, quote, charge);
+    };
+    return { ...quote, issue };
+  }
+
   async issuePrimaryOrder(input: PrimaryOrderInput, confirmedCharge?: ChargeResult) {
-    const quote = await this.primaryQuote(input);
-    if (quote.tier.allocatedCount + input.quantity > quote.tier.totalCapacity)
-      throw new Error("Not enough tickets available.");
-    return this.mintPrimaryOrder(input, quote, confirmedCharge);
+    return this.db.transaction(async tx => {
+      const ticketing = new TicketingService(tx, this.paymentAdapter, this.identityAdapter);
+      const quote = await ticketing.directQuote(input);
+      return quote.issue(confirmedCharge);
+    });
   }
 
   private async mintPrimaryOrder(
@@ -498,7 +529,7 @@ export class TicketingService {
 
     const paidAt = input.paidAtOverride ?? charge.paidAt;
 
-    const [createdOrder] = await this.db
+    const created = this.db.$with("created_order").as(this.db
       .insert(orders)
       .values({
         id: orderId,
@@ -514,65 +545,40 @@ export class TicketingService {
         paidAt,
         status: "PAID"
       })
-      .returning();
+      .returning());
+    // Count issued seats only on fulfillment. Lottery allocations include
+    // unclaimed wins, so the tier counter is not a seat number.
+    const seats = this.db.select({ issued: sql<number>`count(*)::int`.as("issued") })
+      .from(tickets).where(eq(tickets.tierId, tier.id)).as("seats");
+    const [inserted] = await this.db.with(created).select().from(created).crossJoin(seats);
+    const { created_order: createdOrder, seats: { issued } } = inserted!;
 
-    const existingTicketsCount = await this.db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(tickets)
-      .where(eq(tickets.tierId, tier.id));
-    let seatNum = (existingTicketsCount[0]?.count ?? 0) + 1;
+    const rows = Array.from({ length: input.quantity }, (_, index) => {
+      const seat = issued + index;
+      const seatLabel = `${tier.name.slice(0, 3).toUpperCase()}-R${Math.floor(seat / 10) + 1}-S${seat % 10 + 1}`;
+      return {
+        id: uid("tkt"), eventId: ev.id, tierId: tier.id, orderId,
+        ownerIdentityId: input.identityId, seatLabel, faceValueCents: tier.faceValueCents,
+        status: "ACTIVE", credentialVersion: 1, transferCount: 0, parentTicketId: null
+      };
+    });
+    // PostgreSQL executes both write CTEs exactly once, even when their
+    // results are unused. Keep one round trip per batch under the tier lock.
+    const audit = this.db.$with("issuance_audit").as(
+      this.db.insert(ticketAuditEvents).values(rows.map(({ id, seatLabel }) => ({
+        id: uid("aud"), ticketId: id, eventId: ev.id,
+        actorIdentityId: input.identityId, action: "TICKET_ISSUED_PRIMARY",
+        metadata: { orderId, faceValueCents: tier.faceValueCents, seatLabel }
+      })))
+    );
+    const allocation = input.lotteryEntryId
+      ? this.db.$with("claim").as(this.db.update(lotteryEntries)
+          .set({ status: "CLAIMED" }).where(eq(lotteryEntries.id, input.lotteryEntryId)))
+      : this.db.$with("allocate").as(this.db.update(ticketTiers)
+          .set({ allocatedCount: tier.allocatedCount + input.quantity }).where(eq(ticketTiers.id, tier.id)));
+    const mintedTickets = await this.db.with(allocation, audit).insert(tickets).values(rows).returning();
 
-    const mintedTickets = [];
-    for (let i = 0; i < input.quantity; i++) {
-      const seatLabel = `${tier.name.slice(0, 3).toUpperCase()}-R${Math.ceil(seatNum / 10)}-S${((seatNum - 1) % 10) + 1}`;
-      seatNum++;
-
-      const [tkt] = await this.db
-        .insert(tickets)
-        .values({
-          id: uid("tkt"),
-          eventId: ev.id,
-          tierId: tier.id,
-          orderId,
-          ownerIdentityId: input.identityId,
-          seatLabel,
-          faceValueCents: tier.faceValueCents,
-          status: "ACTIVE",
-          credentialVersion: 1,
-          transferCount: 0,
-          parentTicketId: null
-        })
-        .returning();
-
-      mintedTickets.push(tkt!);
-
-      await this.db.insert(ticketAuditEvents).values({
-        id: uid("aud"),
-        ticketId: tkt!.id,
-        eventId: ev.id,
-        actorIdentityId: input.identityId,
-        action: "TICKET_ISSUED_PRIMARY",
-        metadata: {
-          orderId,
-          faceValueCents: tier.faceValueCents,
-          seatLabel
-        }
-      });
-    }
-
-    if (input.lotteryEntryId) {
-      await this.db
-        .update(lotteryEntries)
-        .set({ status: "CLAIMED" })
-        .where(eq(lotteryEntries.id, input.lotteryEntryId));
-    } else {
-      await this.db
-        .update(ticketTiers)
-        .set({ allocatedCount: tier.allocatedCount + input.quantity })
-        .where(eq(ticketTiers.id, tier.id));
-    }
-
-    return { order: createdOrder!, tickets: mintedTickets };
+    return { order: createdOrder, tickets: mintedTickets };
   }
 
   async listLotteryEntries(eventId: string) {

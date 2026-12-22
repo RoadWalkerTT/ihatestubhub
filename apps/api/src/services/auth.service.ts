@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { ed25519 } from "@noble/curves/ed25519";
 import { hexToBytes } from "@noble/hashes/utils";
 import type { DeliverCode } from "../adapters/code-delivery.js";
@@ -21,6 +21,25 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   const bufB = Buffer.from(b, "hex");
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export class InvalidSessionError extends Error {
+  constructor() {
+    super("Invalid or expired session token.");
+  }
+}
+
+// Use this predicate on the identities/auth_sessions join for standalone
+// authentication and for writes that authenticate in the same statement.
+export function activeSession(rawToken: string, now = new Date()) {
+  return and(
+    eq(authSessions.tokenHash, sha256Hex(rawToken)),
+    isNull(authSessions.revokedAt),
+    gte(authSessions.expiresAt, now),
+    eq(authSessions.accessRevision, identities.accessRevision),
+    eq(identities.isBanned, false),
+    ne(identities.role, "INACTIVE")
+  );
 }
 
 export class AuthService {
@@ -242,18 +261,13 @@ export class AuthService {
   }
 
   async resolveSession(rawToken: string, now = new Date()) {
-    const tokenHash = sha256Hex(rawToken);
     // Check the session and its current role revision in one database snapshot.
     const [row] = await this.db
-      .select({ session: authSessions, identity: identities })
+      .select({ sessionId: authSessions.id, identity: identities })
       .from(authSessions)
       .innerJoin(identities, eq(identities.id, authSessions.identityId))
-      .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)));
-    if (!row) return null;
-    const { session, identity } = row;
-    if (session.expiresAt.getTime() < now.getTime() || identity.isBanned ||
-        identity.role === "INACTIVE" || session.accessRevision !== identity.accessRevision) return null;
-    return { sessionId: session.id, identity };
+      .where(activeSession(rawToken, now));
+    return row ?? null;
   }
 
   async revokeSession(rawToken: string, now = new Date()) {

@@ -33,10 +33,11 @@ export class Metrics {
     });
     const successful = rows.filter(r => r.result === "ok" && r.operation !== "homepage" &&
       !r.operation.startsWith("registry."));
-    const aboveTarget = successful.filter(r => r.p95 > 500).map(r => r.operation);
+    const targetP95 = 500;
+    const aboveTarget = [...new Set(successful.filter(r => r.p95 >= targetP95).map(r => r.operation))];
     return {
       waves: this.waves, requests: rows,
-      api: { targetP95: 500, aboveTarget },
+      api: { targetP95, aboveTarget },
       unexpected: rows.filter(r => r.result === "error").reduce((n, r) => n + r.count, 0)
     };
   }

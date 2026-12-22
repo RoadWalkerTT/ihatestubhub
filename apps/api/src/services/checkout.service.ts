@@ -6,11 +6,14 @@ import type { HostedCheckout } from "../adapters/stripe-checkout.js";
 import { applyPendingDisputes } from "./dispute.service.js";
 import type { AppDb } from "../db/client.js";
 import { hostedCheckouts, identities } from "../db/schema.js";
+import { Settlements } from "./settlements.js";
 import { TicketingService } from "./ticketing.service.js";
 
 type Attempt = typeof hostedCheckouts.$inferSelect;
 
 export class CheckoutService {
+  private readonly settlements = new Settlements<{ checkoutId: string; status: string }>();
+
   constructor(
     private readonly db: AppDb,
     private readonly provider: HostedCheckout,
@@ -86,7 +89,7 @@ export class CheckoutService {
     if (!sessionId || attempt.status !== "PENDING") return { checkoutId, status: attempt.status };
     const result = await this.provider.read(attempt, sessionId, failed);
     if (result.status === "PENDING") return { checkoutId, ...result };
-    return this.db.transaction(async (tx) => {
+    const settle = () => this.db.transaction(async (tx) => {
       // Serialize concurrent browser returns, webhook deliveries and erasure
       // on the same identity as start(). Re-check status after the network call.
       await tx
@@ -138,5 +141,8 @@ export class CheckoutService {
       }
       throw error;
     });
+    return result.status === "PAID"
+      ? this.settlements.run(checkoutId, sessionId, result.charge.paymentIntentId, settle)
+      : settle();
   }
 }

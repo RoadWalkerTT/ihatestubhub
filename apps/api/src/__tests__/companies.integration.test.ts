@@ -114,6 +114,83 @@ describe("company-scoped installations", () => {
     expect(list).toHaveBeenCalledTimes(3);
   }, 15000);
 
+  it("authenticates each lottery write against current session state in one statement", async () => {
+    const { db, call, buyer, login, event, tier, fan, services } = await install("venue");
+    const submit = (token: string) => call("events/" + event.id + "/lottery/entries", token, {
+      tierId: tier.id, requestedQuantity: 1, identityId: "ignored"
+    });
+    const queries = vi.spyOn(db, "execute");
+    const resolve = vi.spyOn(services.auth, "resolveSession");
+    expect((await submit("unknown")).status).toBe(401);
+    await services.auth.revokeSession(buyer);
+    expect((await submit(buyer)).status).toBe(401);
+    const stale = await login(fan.id);
+    await db.execute(sql`UPDATE identities SET access_revision = access_revision + 1 WHERE id = ${fan.id}`);
+    expect((await submit(stale)).status).toBe(401);
+    const expired = await login(fan.id);
+    await db.execute(sql`UPDATE auth_sessions SET expires_at = now() - interval '1 second' WHERE identity_id = ${fan.id}`);
+    expect((await submit(expired)).status).toBe(401);
+    const fresh = await login(fan.id);
+    await db.execute(sql`UPDATE identities SET is_banned = true WHERE id = ${fan.id}`);
+    expect((await submit(fresh)).status).toBe(401);
+    await db.execute(sql`UPDATE identities SET is_banned = false WHERE id = ${fan.id}`);
+    expect(await services.ticketing.listLotteryEntries(event.id)).toHaveLength(0);
+    queries.mockClear();
+    const result = await submit(fresh);
+    expect(result.status).toBe(201);
+    expect(await result.json()).toMatchObject({ entry: { identityId: fan.id } });
+    expect(queries).toHaveBeenCalledTimes(1);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("checks eligibility and quota in the registration statement and admits a racing fan once", async () => {
+    const { db, event, tier, fan, services } = await install("venue");
+    const request = { eventId: event.id, tierId: tier.id, identityId: fan.id, requestedQuantity: 2 };
+    const enter = (overrides = {}) => services.ticketing.enterLottery({ ...request, ...overrides });
+    await expect(enter({ identityId: "missing" })).rejects.toThrow("Identity not found");
+    await expect(enter({ tierId: "missing" })).rejects.toThrow("Ticket tier not found");
+    for (const requestedQuantity of [0, 6, 2 ** 32]) {
+      await expect(enter({ requestedQuantity })).rejects.toThrow("between 1 and 5");
+    }
+    await db.execute(sql`UPDATE identities SET is_banned = true WHERE id = ${fan.id}`);
+    await expect(enter()).rejects.toThrow(/suspended/);
+    await db.execute(sql`UPDATE identities SET is_banned = false, role = 'GATE_STAFF' WHERE id = ${fan.id}`);
+    await expect(enter()).rejects.toThrow(/Event requires/);
+    await db.execute(sql`UPDATE identities SET role = 'FAN', verification_expires_at = now() WHERE id = ${fan.id}`);
+    await expect(enter()).rejects.toThrow(/identity has EMAIL_ONLY/);
+    await db.execute(sql`UPDATE identities SET verification_level = 'GOV_ID_KYC', verification_expires_at = NULL
+      WHERE id = ${fan.id}`);
+    expect(await services.ticketing.listLotteryEntries(event.id)).toHaveLength(0);
+
+    const queries = vi.spyOn(db, "execute");
+    const attempts = await Promise.allSettled([enter(), enter()]);
+    expect(queries).toHaveBeenCalledTimes(2);
+    expect(attempts.filter(a => a.status === "fulfilled")).toHaveLength(1);
+    const success = attempts.find(a => a.status === "fulfilled")!;
+    expect(success.value).toMatchObject({ ...request, createdAt: expect.any(Date), status: "PENDING", allocatedQuantity: 0 });
+    expect(attempts.find(a => a.status === "rejected")!.reason.message).toMatch(/already entered/);
+    expect(await services.ticketing.listLotteryEntries(event.id)).toEqual([success.value]);
+  });
+
+  it("issues a batch atomically with its inventory and per-seat audits after an interrupted write", async () => {
+    const { db, event, tier, fan, services } = await install("venue");
+    const issue = (quantity: number) => services.ticketing.issuePrimaryOrder({
+      eventId: event.id, tierId: tier.id, identityId: fan.id, quantity
+    });
+    await db.execute(sql`ALTER TABLE ticket_audit_events ADD CONSTRAINT fail_issue
+      CHECK (action <> 'TICKET_ISSUED_PRIMARY')`);
+    await expect(issue(2)).rejects.toThrow();
+    expect((await db.execute(sql`SELECT 1 FROM orders`)).rows).toHaveLength(0);
+    expect((await db.execute(sql`SELECT 1 FROM tickets`)).rows).toHaveLength(0);
+    expect((await db.execute(sql`SELECT allocated_count FROM ticket_tiers`)).rows).toEqual([{ allocated_count: 0 }]);
+    await db.execute(sql`ALTER TABLE ticket_audit_events DROP CONSTRAINT fail_issue`);
+    const issued = [...(await issue(2)).tickets, ...(await issue(1)).tickets];
+    expect(issued.map(t => t.seatLabel).sort()).toEqual(["GEN-R1-S1", "GEN-R1-S2", "GEN-R1-S3"]);
+    expect((await db.execute(sql`SELECT allocated_count FROM ticket_tiers`)).rows).toEqual([{ allocated_count: 3 }]);
+    const audit = await db.execute(sql`SELECT ticket_id FROM ticket_audit_events WHERE action = 'TICKET_ISSUED_PRIMARY'`);
+    expect(audit.rows.map(a => a.ticket_id).sort()).toEqual(issued.map(t => t.id).sort());
+  });
+
   it("rolls back a failed draw and accepts only one draw racing the last registration", async () => {
     const { db, event, tier, fan, services } = await install("venue");
     const second = await services.ticketing.registerIdentity({

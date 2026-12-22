@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { isVerifiedFan, type IdentityVerificationAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, type PaymentAdapter } from "../adapters/payment.js";
 import type { AppDb } from "../db/client.js";
 import { directSales as sales, identities } from "../db/schema.js";
 import { applyPendingDisputes } from "./dispute.service.js";
+import { Settlements } from "./settlements.js";
 import { TicketingService } from "./ticketing.service.js";
 
 type Sale = typeof sales.$inferSelect;
@@ -16,6 +17,9 @@ function receipt(sale: Sale, checkoutUrl?: string) {
 }
 
 export class DirectSalesService {
+  private readonly settlements = new Settlements<Sale>();
+  private readonly refunds = new Settlements<ReturnType<typeof receipt>>();
+
   constructor(
     private readonly db: AppDb,
     private readonly payments: PaymentAdapter,
@@ -37,19 +41,23 @@ export class DirectSalesService {
         return previous;
       }
       const service = new TicketingService(tx, this.payments, this.identity);
-      const { ev, tier, subtotalCents } = await service.primaryQuote(input);
+      const quote = await service.directQuote(input);
+      const { ev, tier, subtotalCents } = quote;
       if (ev.allocation !== "DIRECT" || ev.startsAt.getTime() <= Date.now())
         throw new Error("Direct sales are closed.");
       if (!isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel))
         throw new Error("Verify your account before purchasing.");
       if (subtotalCents !== input.amountCents || ev.currency !== input.currency)
         throw new Error("Price changed. Review the tickets again.");
-      const [pending] = await tx.select().from(sales).where(and(
-        eq(sales.identityId, input.identityId), eq(sales.eventId, input.eventId), eq(sales.status, "PENDING")
-      ));
-      if (pending) throw new Error("Check the existing payment in your wallet first.");
-      const [held] = await tx.select({ count: sql<number>`coalesce(sum(quantity), 0)::int` })
-        .from(sales).where(and(eq(sales.tierId, tier.id), eq(sales.status, "PENDING"), gt(sales.expiresAt, new Date())));
+      // Take a fresh snapshot after waiting for the tier lock. The buyer's
+      // pending payment can be for a different tier or an expired hold.
+      const [held] = await tx.select({
+        pending: exists(tx.select({ id: sales.id }).from(sales).where(and(
+          eq(sales.identityId, input.identityId), eq(sales.eventId, input.eventId), eq(sales.status, "PENDING")
+        ))),
+        count: sql<number>`coalesce(sum(quantity), 0)::int`
+      }).from(sales).where(and(eq(sales.tierId, tier.id), eq(sales.status, "PENDING"), gt(sales.expiresAt, new Date())));
+      if (held!.pending) throw new Error("Check the existing payment in your wallet first.");
       if (tier.allocatedCount + held!.count + input.quantity > tier.totalCapacity)
         throw new Error("Not enough tickets available. Choose another quantity or tier.");
       const [created] = await tx.insert(sales).values({
@@ -59,7 +67,7 @@ export class DirectSalesService {
       if (subtotalCents && !(this.payments instanceof MockPaymentAdapter))
         throw new Error("Direct sales require hosted checkout for paid tickets.");
       // Free tickets and the existing local payment simulator complete atomically.
-      const { order } = await service.issuePrimaryOrder(input);
+      const { order } = await quote.issue();
       const [issued] = await tx.update(sales).set({
         status: "PAID", orderId: order.id, paymentIntentId: order.paymentIntentId
       }).where(eq(sales.id, created!.id)).returning();
@@ -112,7 +120,7 @@ export class DirectSalesService {
     // checking whether a racing payment completed first.
     if (cancel || sale.expiresAt.getTime() <= Date.now()) await provider.expire(sessionId);
     const result = await provider.read(sale, sessionId, failed);
-    const updated = await this.db.transaction(async tx => {
+    const settle = () => this.db.transaction(async tx => {
       const [buyer] = await tx.select().from(identities).where(eq(identities.id, sale.identityId)).for("update");
       const [current] = await tx.select().from(sales).where(eq(sales.id, sale.id)).for("update");
       if (!current || (current.sessionId && current.sessionId !== sessionId)) throw new Error("Checkout changed.");
@@ -123,7 +131,8 @@ export class DirectSalesService {
         // Reacquire the inventory lock before checking the deadline. After
         // expiry another buyer may already hold the last seat.
         const service = new TicketingService(tx, this.payments, this.identity);
-        const { ev, tier, subtotalCents, withinLimit } = await service.primaryQuote(current, true);
+        const quote = await service.directQuote(current, true);
+        const { ev, tier, subtotalCents, withinLimit } = quote;
         if (current.status !== "PENDING" || current.expiresAt.getTime() <= Date.now() ||
           ev.startsAt.getTime() <= Date.now() || ev.allocation !== "DIRECT" ||
           !withinLimit || !isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel) ||
@@ -131,7 +140,7 @@ export class DirectSalesService {
           subtotalCents !== current.amountCents || ev.currency !== current.currency) {
           status = "REFUND_PENDING";
         } else {
-          const { order } = await service.issuePrimaryOrder(current, result.charge);
+          const { order } = await quote.issue(result.charge);
           orderId = order.id;
           await applyPendingDisputes(tx, result.charge.paymentIntentId, order);
         }
@@ -142,6 +151,17 @@ export class DirectSalesService {
       }).where(eq(sales.id, current.id)).returning();
       return row!;
     });
+    let updated: Sale;
+    if (result.status === "PENDING" && !webhook) {
+      // The session is already bound. Re-read after provider I/O without
+      // rewriting PENDING. A webhook may still need to bind a lost session.
+      updated = await this.find(sale.id);
+      if (updated.sessionId !== sessionId) throw new Error("Checkout changed.");
+    } else if (result.status === "PAID") {
+      updated = await this.settlements.run(sale.id, sessionId, result.charge.paymentIntentId, settle);
+    } else {
+      updated = await settle();
+    }
     if (!operator && updated.status === "REFUND_PENDING") return this.refund(updated);
     return receipt(updated, updated.status === "PENDING" && result.status === "PENDING" &&
       updated.expiresAt.getTime() > Date.now() && !cancel ? result.checkoutUrl : undefined);
@@ -155,7 +175,12 @@ export class DirectSalesService {
 
   // Persist the refund obligation before network I/O. Never mint on retry,
   // even if a provider response is lost and inventory later returns.
-  private async refund(sale: Sale) {
+  private refund(sale: Sale) {
+    if (!sale.paymentIntentId) throw new Error("Missing payment for refund.");
+    return this.refunds.run(sale.id, sale.sessionId, sale.paymentIntentId, () => this.processRefund(sale));
+  }
+
+  private async processRefund(sale: Sale) {
     const refund = !sale.refundId && Date.now() - sale.createdAt.getTime() > 23 * 3600_000
       ? undefined
       : await this.payments.refundOriginalCharge({

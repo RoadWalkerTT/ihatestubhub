@@ -10,8 +10,8 @@ import { Metrics, TrialError } from "./load/metrics.mjs";
 import { prepareSale, sales } from "./load/sales.mjs";
 
 const args = process.argv.slice(2);
-if (args.some(arg => !["--stress", "--json", "--cold"].includes(arg))) {
-  console.error("Usage: npm run trial:load -- [--stress] [--json] [--cold]");
+if (args.some(arg => !["--stress", "--json", "--cold", "--check-p95"].includes(arg))) {
+  console.error("Usage: npm run trial:load -- [--stress] [--json] [--cold] [--check-p95]");
   process.exit(2);
 }
 const cold = args.includes("--cold");
@@ -194,6 +194,7 @@ try {
     try { await dispose(); } catch { report.cleaned = false; process.exitCode = 1; }
   }
   Object.assign(report, metrics.report(), { elapsedSeconds: (Date.now() - started) / 1000 });
+  if (args.includes("--check-p95") && report.api.aboveTarget.length) process.exitCode = 1;
   if (args.includes("--json")) console.log(JSON.stringify(report));
   else {
     const { waves, requests, ...overview } = report;

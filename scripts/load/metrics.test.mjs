@@ -22,6 +22,14 @@ test("expected rejections, homepage rendering and injected faults stay outside A
   assert.equal(report.requests.find(r => r.operation === "race").result, "expected");
 });
 
+test("the API target requires a reported p95 strictly under 500 ms for each operation", () => {
+  const m = new Metrics();
+  m.groups.set("lottery.enter ok 201", [{ ms: 499, end: 600 }]);
+  m.groups.set("direct.poll ok 200", [{ ms: 500, end: 600 }]);
+  m.groups.set("direct.poll ok 202", [{ ms: 501, end: 600 }]);
+  assert.deepEqual(m.report().api, { targetP95: 500, aboveTarget: ["direct.poll"] });
+});
+
 test("a failed burst waits for every worker and counts failed operations separately", async () => {
   const m = new Metrics();
   let finished = false;

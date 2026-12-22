@@ -678,6 +678,97 @@ async function directVenue(price = 17600) {
 }
 
 describe("Direct admission", () => {
+  it("checks a buyer's unresolved payment across tiers even after the seat hold expires", async () => {
+    const v = await directVenue();
+    await v.purchase();
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    const retry = await v.purchase(undefined, { tierId: v.tiers[1]!.id, requestId: randomUUID() });
+    expect(await retry.json()).toMatchObject({ error: "Check the existing payment in your wallet first." });
+    expect((await v.purchase(v.two.sessionToken)).status).toBe(202);
+  });
+
+  it("polls pending sessions without a write transaction and sees a payment committed during the read", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    const poll = () => v.services.direct.status(checkoutId, v.one.identity.id);
+    const transactions = vi.spyOn(v.db, "transaction");
+    expect(await poll()).toMatchObject({ status: "PENDING", checkoutUrl: expect.any(String) });
+    expect(transactions).not.toHaveBeenCalled();
+    const retrieve = v.retrieve.getMockImplementation()!;
+    v.retrieve.mockImplementationOnce(async session => {
+      const stale = await retrieve(session);
+      v.paid(checkoutId);
+      expect((await v.webhook(checkoutId)).ok).toBe(true);
+      return stale;
+    });
+    const updated = await poll();
+    expect(updated).toMatchObject({ status: "PAID", orderId: expect.any(String) });
+    expect(updated?.checkoutUrl).toBeUndefined();
+  });
+
+  it("binds a pending webhook after a lost create response without creating a second session", async () => {
+    const v = await directVenue();
+    v.create.mockRejectedValueOnce(new Error("Connection lost"));
+    expect((await v.purchase()).ok).toBe(false);
+    const [hold] = await v.db.select().from(directSales);
+    expect(hold!.sessionId).toBeNull();
+    expect((await v.webhook(hold!.id)).ok).toBe(true);
+    expect(await v.db.select().from(directSales)).toMatchObject([{ sessionId: "cs_" + hold!.id }]);
+    expect((await v.purchase()).status).toBe(202);
+    expect(v.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["PAID", "REFUNDED"])("verifies racing requests separately but settles once for %s", async status => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    const expired = status === "REFUNDED";
+    if (expired) await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockResolvedValue({ status: "SUCCEEDED", refundId: randomUUID(), amountCents: 17600 });
+    v.paid(checkoutId);
+    const retrieve = v.retrieve.getMockImplementation()!;
+    const transactions = vi.spyOn(v.db, "transaction");
+    // Hold responses until all three requests have independently contacted the provider.
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    v.retrieve.mockClear().mockImplementation(async session => {
+      await ready;
+      return retrieve(session);
+    });
+    const requests = Promise.all([
+      v.services.direct.status(checkoutId, v.one.identity.id),
+      v.webhook(checkoutId), v.webhook(checkoutId)
+    ]);
+    try {
+      await vi.waitFor(() => expect(v.retrieve).toHaveBeenCalledTimes(3));
+    } finally {
+      release();
+    }
+    const [sale, first, replay] = await requests;
+    expect(sale?.status).toBe(status);
+    expect(first.ok && replay.ok).toBe(true);
+    expect(transactions).toHaveBeenCalledTimes(1);
+    expect(refund).toHaveBeenCalledTimes(expired ? 1 : 0);
+    expect(await v.db.select().from(orders)).toHaveLength(expired ? 0 : 1);
+    expect(await v.db.select().from(tickets)).toHaveLength(expired ? 0 : 1);
+  });
+
+  it("retries a lost refund response with the same key and never issues a late ticket", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    v.paid(checkoutId);
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockRejectedValueOnce(new Error("Lost response"))
+      .mockResolvedValueOnce({ status: "SUCCEEDED", refundId: randomUUID(), amountCents: 17600 });
+    const poll = () => v.services.direct.status(checkoutId, v.one.identity.id);
+    await expect(poll()).rejects.toThrow("Lost response");
+    expect(await poll()).toMatchObject({ status: "REFUNDED" });
+    expect(refund).toHaveBeenCalledTimes(2);
+    expect(refund.mock.calls[1]).toEqual(refund.mock.calls[0]);
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+  });
+
   it("locks the last ticket, rejects stale prices and lottery bypass, and replays a paid request exactly once", async () => {
     const v = await directVenue();
     const { purchase, one, two, body, tiers, event } = v;
