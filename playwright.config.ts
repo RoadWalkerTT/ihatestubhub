@@ -65,6 +65,9 @@ export default defineConfig({
     webServer(3428, {}, `http://${host}:4428`),
     sandbox(4417),
     sandbox(4422),
+    // Gate rehearsals open multiple staff sessions and reconnect after outages.
+    sandbox(4434),
+    webServer(3434, {}, `http://${host}:4434`),
     // Run translated sign-in flows against an independent rate-limit bucket.
     sandbox(4423),
     webServer(3423, {}, `http://${host}:4423`),

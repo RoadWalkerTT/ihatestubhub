@@ -520,310 +520,315 @@ async function simulateReader(page: Page, dataUrl: string) {
   }, dataUrl);
 }
 
-test("device check reads a test QR and keyboard input without submitting a gate scan", async ({ page }) => {
-  await signIn(page, "organizer", admin);
-  await page.getByRole("button", { name: "Gate team" }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const gateRequests: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().includes("/gate/") || request.url().endsWith("/report"))
-      gateRequests.push(request.method());
-  });
-  const launch = page.getByRole("button", { name: "Test scanner" });
-  await launch.click();
-  const check = page.getByRole("dialog", { name: "Test scanner" });
-  const image = check.getByRole("img", { name: "Test QR code" });
-  await expect(image).toBeVisible();
-  expect(await check.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const qr = await image.getAttribute("src");
-  expect(qr).toMatch(/^data:image\/png;/);
-  await expect(check.getByRole("link", { name: "Download test QR" })).toHaveAttribute("href", qr!);
+// Keep offline reloads independent of the Studio test suite's shared auth quota.
+test.describe("gate devices", () => {
+  test.use({ baseURL: "http://127.0.0.1:3434" });
 
-  // Read the QR actually presented by the UI to emulate a USB reader.
-  const pixels = await image.evaluate(async (element: HTMLImageElement) => {
-    await element.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 320;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(element, 0, 0, 320, 320);
-    return Array.from(ctx.getImageData(0, 0, 320, 320).data);
-  });
-  const sample = jsQR(new Uint8ClampedArray(pixels), 320, 320)!.data;
-  expect(sample).not.toMatch(/^FP1\./);
-  const field = check.getByLabel("Reader input");
-  await field.fill(sample.slice(0, -1));
-  await field.press("Enter");
-  await expect(check.getByRole("alert")).toContainText("Code did not match");
-  await expect(field).toHaveValue("");
-  await field.focus();
-  await page.keyboard.insertText(sample);
-  await field.press("Enter");
-  await expect(check.getByRole("status")).toContainText("Reader input matches");
-  await expect(field).toHaveValue("");
-
-  await page.evaluate(() => Object.defineProperty(window, "BarcodeDetector", { value: undefined }));
-  const start = check.getByRole("button", { name: "Start Camera" });
-  const active = () =>
-    page.evaluate(() => (window as Window & { readerStream?: MediaStream }).readerStream?.active);
-  await simulateReader(page, await QRCode.toDataURL("FP1.not-a-real-pass"));
-  await start.click();
-  await expect(check.getByRole("alert")).toContainText("Code did not match");
-  await expect.poll(active).toBe(false);
-  await simulateReader(page, qr!);
-  await start.click();
-  await expect(check.getByRole("status")).toContainText("Camera read the test code correctly");
-  await expect.poll(active).toBe(false);
-  await check.getByRole("button", { name: "Close test" }).click();
-  await launch.click();
-  await expect(check.getByRole("status")).toHaveCount(0);
-  await expect(field).toHaveValue("");
-  // An unrecognizable frame keeps the camera running until the user closes the dialog.
-  await simulateReader(page, "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=");
-  await start.click();
-  await expect.poll(active).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(check).toHaveCount(0);
-  await expect.poll(active).toBe(false);
-  expect(gateRequests).toEqual([]);
-  expect(
-    await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("fairfirst.gate.")))
-  ).toBe(false);
-});
-
-test("a one-hour outage, lost sync reply and browser restart produce one admission", async ({ page }) => {
-  const { ticket, pass } = await demoPass(page);
-  await signIn(page, "organizer", admin);
-  await invite(page, ticket.eventId);
-  const attendance = async (): Promise<TelemetryResponse> =>
-    (await page.request.get(api + "/events/" + ticket.eventId + "/telemetry")).json();
-  const before = await attendance();
-  const profile = await mkdtemp(join(tmpdir(), "gate-test-"));
-  const open = () =>
-    chromium.launchPersistentContext(profile, {
-      baseURL: new URL(page.url()).origin,
-      viewport: { width: 390, height: 844 }
+  test("device check reads a test QR and keyboard input without submitting a gate scan", async ({ page }) => {
+    await signIn(page, "organizer", admin);
+    await page.getByRole("button", { name: "Gate team" }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const gateRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/gate/") || request.url().endsWith("/report"))
+        gateRequests.push(request.method());
     });
-  let context = await open();
-  try {
-    const staff = context.pages()[0]!;
-    await staff.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
-    await staff.clock.install();
-    await signIn(staff, "staff", employee);
-    await expect(staff.getByRole("button", { name: "Test scanner" })).toBeVisible();
-    await staff.getByRole("button", { name: "Accept invitation" }).click();
-    await staff.getByRole("button", { name: "Open scanner" }).click();
-    await expect(staff.getByText(/Gate data updated/)).toBeVisible();
-    await staff.evaluate(() => {
-      Object.defineProperty(window, "BarcodeDetector", { value: undefined });
-      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-        configurable: true,
-        value: async () => {
-          throw new DOMException("Denied", "NotAllowedError");
-        }
-      });
-    });
-    // First open the camera *after* losing connectivity, without a native detector.
-    await context.setOffline(true);
-    await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
-    await staff.getByRole("button", { name: "Start Camera" }).click();
-    await expect(staff.getByText(LOCALES.en.cameraUnavailable)).toBeVisible();
-    await simulateReader(staff, await QRCode.toDataURL(pass.token));
-    await staff.getByRole("button", { name: "Start Camera" }).click();
-    await expect(staff.locator("textarea")).toHaveValue(/^FP1\./);
-    expect((await staff.locator("textarea").inputValue()) === pass.token).toBe(true);
-    const verify = staff.getByRole("button", { name: /Offline Verify/ });
-    await staff.locator("textarea").fill("");
-    await staff.locator("textarea").focus();
-    await staff.keyboard.insertText(pass.token);
-    await expect(verify).toBeEnabled();
-    await expect(staff.getByRole("button", { name: /Commit Entry/ })).toBeDisabled();
-    await staff.locator(".work-session select").selectOption("fr");
-    await expect(staff.getByText(messagesFor("fr").offline)).toBeVisible();
-    await staff.locator(".work-session select").selectOption("en");
-    await verify.click();
-    await staff.getByRole("button", { name: "Queue Offline" }).click();
-    await staff.locator("textarea").fill(pass.token);
-    await verify.click();
-    await expect(staff.getByText(/DUPLICATE_SCAN/)).toBeVisible();
-    await expect(staff.getByRole("button", { name: "Queue Offline" })).toBeDisabled();
-    const sync = staff.getByRole("button", { name: /Sync 1 Offline/ });
-    await staff.clock.fastForward(60 * 60 * 1000);
-    await expect(sync).toBeDisabled();
-    await context.setOffline(false);
-    await expect(staff.getByText(messagesFor("en").syncReady)).toBeVisible();
-    const endpoint = "**/gate/sync-batch";
-    let firstId: string | undefined;
-    let committed: unknown;
-    await staff.route(
-      endpoint,
-      async (route) => {
-        firstId = route.request().postDataJSON().scans[0].scanId;
-        const response = await route.fetch();
-        committed = await response.json();
-        await route.abort("failed");
-      },
-      { times: 1 }
-    );
-    const dropped = staff.waitForEvent("requestfailed", (r) => r.url().endsWith("/gate/sync-batch"));
-    await sync.click();
-    await dropped;
-    expect(firstId).toMatch(/^[a-f0-9-]{36}$/);
-    expect(committed).toMatchObject({ syncedCount: 1, conflictCount: 0 });
-    await expect(sync).toBeEnabled();
-    await context.close();
+    const launch = page.getByRole("button", { name: "Test scanner" });
+    await launch.click();
+    const check = page.getByRole("dialog", { name: "Test scanner" });
+    const image = check.getByRole("img", { name: "Test QR code" });
+    await expect(image).toBeVisible();
+    expect(await check.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const qr = await image.getAttribute("src");
+    expect(qr).toMatch(/^data:image\/png;/);
+    await expect(check.getByRole("link", { name: "Download test QR" })).toHaveAttribute("href", qr!);
 
-    // Start a new browser process against the same storage, without the old React state.
-    context = await open();
-    const reopened = context.pages()[0]!;
-    await reopened.route("https://fonts.**/*", (route) =>
-      route.fulfill({ body: "", contentType: "text/css" })
-    );
-    await reopened.goto("/staff");
-    await reopened.getByRole("button", { name: "Open scanner" }).click();
-    const retry = reopened.waitForResponse(endpoint);
-    const pending = reopened.getByRole("button", { name: /Sync 1 Offline/ });
-    await pending.click();
-    const result = await retry;
-    expect(result.request().postDataJSON().scans[0].scanId).toBe(firstId);
-    expect(await result.json()).toEqual(committed);
-    await expect(pending).toHaveCount(0);
-    await expect(reopened.getByText(/DUPLICATE_SCAN/)).toHaveCount(0);
-    await context.setOffline(true);
-    await expect(reopened.getByText(messagesFor("en").offline)).toBeVisible();
-    await page.getByRole("button", { name: "Revoke", exact: true }).click();
-    await page.getByRole("button", { name: "Confirm revoke" }).click();
-    await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
-    await context.setOffline(false);
-    await expect(reopened.getByText(messagesFor("en").noAccess)).toBeVisible();
-    await expect(reopened.locator("textarea")).toHaveCount(0);
-    const after = await attendance();
-    expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
+    // Read the QR actually presented by the UI to emulate a USB reader.
+    const pixels = await image.evaluate(async (element: HTMLImageElement) => {
+      await element.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(element, 0, 0, 320, 320);
+      return Array.from(ctx.getImageData(0, 0, 320, 320).data);
+    });
+    const sample = jsQR(new Uint8ClampedArray(pixels), 320, 320)!.data;
+    expect(sample).not.toMatch(/^FP1\./);
+    const field = check.getByLabel("Reader input");
+    await field.fill(sample.slice(0, -1));
+    await field.press("Enter");
+    await expect(check.getByRole("alert")).toContainText("Code did not match");
+    await expect(field).toHaveValue("");
+    await field.focus();
+    await page.keyboard.insertText(sample);
+    await field.press("Enter");
+    await expect(check.getByRole("status")).toContainText("Reader input matches");
+    await expect(field).toHaveValue("");
+
+    await page.evaluate(() => Object.defineProperty(window, "BarcodeDetector", { value: undefined }));
+    const start = check.getByRole("button", { name: "Start Camera" });
+    const active = () =>
+      page.evaluate(() => (window as Window & { readerStream?: MediaStream }).readerStream?.active);
+    await simulateReader(page, await QRCode.toDataURL("FP1.not-a-real-pass"));
+    await start.click();
+    await expect(check.getByRole("alert")).toContainText("Code did not match");
+    await expect.poll(active).toBe(false);
+    await simulateReader(page, qr!);
+    await start.click();
+    await expect(check.getByRole("status")).toContainText("Camera read the test code correctly");
+    await expect.poll(active).toBe(false);
+    await check.getByRole("button", { name: "Close test" }).click();
+    await launch.click();
+    await expect(check.getByRole("status")).toHaveCount(0);
+    await expect(field).toHaveValue("");
+    // An unrecognizable frame keeps the camera running until the user closes the dialog.
+    await simulateReader(page, "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=");
+    await start.click();
+    await expect.poll(active).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(check).toHaveCount(0);
+    await expect.poll(active).toBe(false);
+    expect(gateRequests).toEqual([]);
     expect(
-      after.recentAuditTrail.filter(
-        (row) => row.ticketId === ticket.id && row.action === "GATE_OFFLINE_BATCH_SYNCED"
-      )
-    ).toHaveLength(1);
-  } finally {
-    await context.close();
-    await rm(profile, { recursive: true, force: true });
-  }
-});
+      await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("fairfirst.gate.")))
+    ).toBe(false);
+  });
 
-test("two disconnected gates reconcile one admission and a supervisor-reviewed duplicate before retirement", async ({
-  page,
-  browser
-}) => {
-  const { ticket, pass } = await demoPass(page);
-  await signIn(page, "organizer", admin);
-  const lanes = [
-    { email: employee, gate: "WEST-02" },
-    { email: "east@example.invalid", gate: "EAST-01" }
-  ];
-  for (const lane of lanes) await invite(page, ticket.eventId, "en", lane.email, lane.gate);
-  const attendance = async (): Promise<TelemetryResponse> =>
-    (await page.request.get(api + "/events/" + ticket.eventId + "/telemetry")).json();
-  const before = await attendance();
-  const devices = await Promise.all(
-    lanes.map(() =>
-      browser.newPage({ baseURL: new URL(page.url()).origin, viewport: { width: 390, height: 844 } })
-    )
-  );
-  const sync = (staff: Page) => staff.getByRole("button", { name: /Sync 1 Offline/ });
-  try {
-    await Promise.all(
-      devices.map(async (staff, index) => {
-        await staff.route("https://fonts.**/*", (r) => r.fulfill({ body: "", contentType: "text/css" }));
-        await signIn(staff, "staff", lanes[index]!.email);
-        await staff.getByRole("button", { name: "Accept invitation" }).click();
-        await staff.getByRole("button", { name: "Open scanner" }).click();
-        await expect(staff.getByLabel("Gate ID")).toHaveValue(lanes[index]!.gate);
-        await expect(staff.getByText(/Gate data updated/)).toBeVisible();
-        await staff.context().setOffline(true);
-        await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
-        await staff.locator("textarea").fill(pass.token);
-        await staff.getByRole("button", { name: /Offline Verify/ }).click();
-        await staff.getByRole("button", { name: "Queue Offline" }).click();
-        await expect(sync(staff)).toBeDisabled();
-        await expect(staff.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
-      })
-    );
-    expect((await attendance()).metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn);
+  test("a one-hour outage, lost sync reply and browser restart produce one admission", async ({ page }) => {
+    const { ticket, pass } = await demoPass(page);
+    await signIn(page, "organizer", admin);
+    await invite(page, ticket.eventId);
+    const attendance = async (): Promise<TelemetryResponse> =>
+      (await page.request.get(api + "/events/" + ticket.eventId + "/telemetry")).json();
+    const before = await attendance();
+    const profile = await mkdtemp(join(tmpdir(), "gate-test-"));
+    const open = () =>
+      chromium.launchPersistentContext(profile, {
+        baseURL: new URL(page.url()).origin,
+        viewport: { width: 390, height: 844 }
+      });
+    let context = await open();
+    try {
+      const staff = context.pages()[0]!;
+      await staff.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
+      await staff.clock.install();
+      await signIn(staff, "staff", employee);
+      await expect(staff.getByRole("button", { name: "Test scanner" })).toBeVisible();
+      await staff.getByRole("button", { name: "Accept invitation" }).click();
+      await staff.getByRole("button", { name: "Open scanner" }).click();
+      await expect(staff.getByText(/Gate data updated/)).toBeVisible();
+      await staff.evaluate(() => {
+        Object.defineProperty(window, "BarcodeDetector", { value: undefined });
+        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+          configurable: true,
+          value: async () => {
+            throw new DOMException("Denied", "NotAllowedError");
+          }
+        });
+      });
+      // First open the camera *after* losing connectivity, without a native detector.
+      await context.setOffline(true);
+      await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
+      await staff.getByRole("button", { name: "Start Camera" }).click();
+      await expect(staff.getByText(LOCALES.en.cameraUnavailable)).toBeVisible();
+      await simulateReader(staff, await QRCode.toDataURL(pass.token));
+      await staff.getByRole("button", { name: "Start Camera" }).click();
+      await expect(staff.locator("textarea")).toHaveValue(/^FP1\./);
+      expect((await staff.locator("textarea").inputValue()) === pass.token).toBe(true);
+      const verify = staff.getByRole("button", { name: /Offline Verify/ });
+      await staff.locator("textarea").fill("");
+      await staff.locator("textarea").focus();
+      await staff.keyboard.insertText(pass.token);
+      await expect(verify).toBeEnabled();
+      await expect(staff.getByRole("button", { name: /Commit Entry/ })).toBeDisabled();
+      await staff.locator(".work-session select").selectOption("fr");
+      await expect(staff.getByText(messagesFor("fr").offline)).toBeVisible();
+      await staff.locator(".work-session select").selectOption("en");
+      await verify.click();
+      await staff.getByRole("button", { name: "Queue Offline" }).click();
+      await staff.locator("textarea").fill(pass.token);
+      await verify.click();
+      await expect(staff.getByText(/DUPLICATE_SCAN/)).toBeVisible();
+      await expect(staff.getByRole("button", { name: "Queue Offline" })).toBeDisabled();
+      const sync = staff.getByRole("button", { name: /Sync 1 Offline/ });
+      await staff.clock.fastForward(60 * 60 * 1000);
+      await expect(sync).toBeDisabled();
+      await context.setOffline(false);
+      await expect(staff.getByText(messagesFor("en").syncReady)).toBeVisible();
+      const endpoint = "**/gate/sync-batch";
+      let firstId: string | undefined;
+      let committed: unknown;
+      await staff.route(
+        endpoint,
+        async (route) => {
+          firstId = route.request().postDataJSON().scans[0].scanId;
+          const response = await route.fetch();
+          committed = await response.json();
+          await route.abort("failed");
+        },
+        { times: 1 }
+      );
+      const dropped = staff.waitForEvent("requestfailed", (r) => r.url().endsWith("/gate/sync-batch"));
+      await sync.click();
+      await dropped;
+      expect(firstId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(committed).toMatchObject({ syncedCount: 1, conflictCount: 0 });
+      await expect(sync).toBeEnabled();
+      await context.close();
 
-    const summaries = await Promise.all(
-      devices.map(async (staff) => {
-        await staff.context().setOffline(false);
-        const result = staff.waitForResponse("**/gate/sync-batch");
-        await sync(staff).click();
-        return (await result).json();
-      })
-    );
-    expect(summaries.map((s) => s.results[0].status).sort()).toEqual(["CONFLICT_DUPLICATE", "SYNCED"]);
-    const conflict = summaries.findIndex((s) => s.conflictCount === 1);
-    const pending = devices[conflict]!;
-    await expect(sync(devices[1 - conflict]!)).toHaveCount(0);
-    await expect(pending.getByText(/DUPLICATE_SCAN/)).toBeVisible();
-    await expect(pending.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
-    await expect(async () => {
-      await page.getByRole("button", { name: "Refresh" }).click();
-      const row = page.locator(".work-report").filter({ hasText: lanes[conflict]!.gate });
-      await expect(row.getByText(/DUPLICATE_SCAN/)).toBeVisible({ timeout: 500 });
-    }).toPass({ timeout: 5000 });
-    await page.getByText("Review conflicts").click();
-    await page.getByRole("button", { name: "Acknowledge rejected scans" }).click();
-    await expect(page.getByText(/Review recorded/)).toBeVisible();
-    await pending.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(sync(pending)).toHaveCount(0);
-    for (const device of devices) {
-      const retire = device.getByRole("button", { name: "Retire this scanner" });
-      await expect(retire).toBeEnabled();
-      if (device !== pending) {
-        await device.route(
-          "**/retire",
-          (route) =>
-            route.fulfill({
-              status: 409,
-              json: { error: "Sync and report an empty queue first." }
-            }),
-          { times: 1 }
-        );
-        device.once("dialog", (dialog) => dialog.accept());
-        await retire.click();
-        await expect(device.getByText(messagesFor("en").retirePending)).toBeVisible();
-        await expect(device.locator("textarea")).toBeVisible();
-        await expect(retire).toBeEnabled();
-      } else {
-        // A lost response must not re-enable entry. Retrying acknowledges the
-        // original retirement even if that device closed the assignment.
-        await device.route(
-          "**/retire",
-          async (route) => {
-            const response = await route.fetch();
-            expect(response.status()).toBe(200);
-            await route.abort("failed");
-          },
-          { times: 1 }
-        );
-        device.once("dialog", (dialog) => dialog.accept());
-        await retire.click();
-        await expect(retire).toBeEnabled();
-        await expect(device.locator("textarea")).toHaveCount(0);
-      }
-      device.once("dialog", (dialog) => dialog.accept());
-      await retire.click();
-      await expect(device.getByText("Scanner retired")).toBeVisible();
-      await expect(device.locator("textarea")).toHaveCount(0);
-      await device.reload();
-      await expect(device.getByRole("button", { name: "Test scanner" })).toBeVisible();
-      await expect(device.getByRole("button", { name: "Open scanner" })).toHaveCount(0);
+      // Start a new browser process against the same storage, without the old React state.
+      context = await open();
+      const reopened = context.pages()[0]!;
+      await reopened.route("https://fonts.**/*", (route) =>
+        route.fulfill({ body: "", contentType: "text/css" })
+      );
+      await reopened.goto("/staff");
+      await reopened.getByRole("button", { name: "Open scanner" }).click();
+      const retry = reopened.waitForResponse(endpoint);
+      const pending = reopened.getByRole("button", { name: /Sync 1 Offline/ });
+      await pending.click();
+      const result = await retry;
+      expect(result.request().postDataJSON().scans[0].scanId).toBe(firstId);
+      expect(await result.json()).toEqual(committed);
+      await expect(pending).toHaveCount(0);
+      await expect(reopened.getByText(/DUPLICATE_SCAN/)).toHaveCount(0);
+      await context.setOffline(true);
+      await expect(reopened.getByText(messagesFor("en").offline)).toBeVisible();
+      await page.getByRole("button", { name: "Revoke", exact: true }).click();
+      await page.getByRole("button", { name: "Confirm revoke" }).click();
+      await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
+      await context.setOffline(false);
+      await expect(reopened.getByText(messagesFor("en").noAccess)).toBeVisible();
+      await expect(reopened.locator("textarea")).toHaveCount(0);
+      const after = await attendance();
+      expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
+      expect(
+        after.recentAuditTrail.filter(
+          (row) => row.ticketId === ticket.id && row.action === "GATE_OFFLINE_BATCH_SYNCED"
+        )
+      ).toHaveLength(1);
+    } finally {
+      await context.close();
+      await rm(profile, { recursive: true, force: true });
     }
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await expect(page.locator(".work-report").filter({ hasText: "Scanner retired" })).toHaveCount(2);
-    const after = await attendance();
-    expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
-    const audit = after.recentAuditTrail.filter((row) => row.ticketId === ticket.id);
-    expect(audit.filter((row) => row.action === "GATE_OFFLINE_BATCH_SYNCED")).toHaveLength(1);
-    expect(audit.filter((row) => row.action === "OFFLINE_GATE_CROSS_CONFLICT")).toHaveLength(1);
-  } finally {
-    await Promise.all(devices.map((staff) => staff.close()));
-  }
+  });
+
+  test("two disconnected gates reconcile one admission and a supervisor-reviewed duplicate before retirement", async ({
+    page,
+    browser
+  }) => {
+    const { ticket, pass } = await demoPass(page);
+    await signIn(page, "organizer", admin);
+    const lanes = [
+      { email: employee, gate: "WEST-02" },
+      { email: "east@example.invalid", gate: "EAST-01" }
+    ];
+    for (const lane of lanes) await invite(page, ticket.eventId, "en", lane.email, lane.gate);
+    const attendance = async (): Promise<TelemetryResponse> =>
+      (await page.request.get(api + "/events/" + ticket.eventId + "/telemetry")).json();
+    const before = await attendance();
+    const devices = await Promise.all(
+      lanes.map(() =>
+        browser.newPage({ baseURL: new URL(page.url()).origin, viewport: { width: 390, height: 844 } })
+      )
+    );
+    const sync = (staff: Page) => staff.getByRole("button", { name: /Sync 1 Offline/ });
+    try {
+      await Promise.all(
+        devices.map(async (staff, index) => {
+          await staff.route("https://fonts.**/*", (r) => r.fulfill({ body: "", contentType: "text/css" }));
+          await signIn(staff, "staff", lanes[index]!.email);
+          await staff.getByRole("button", { name: "Accept invitation" }).click();
+          await staff.getByRole("button", { name: "Open scanner" }).click();
+          await expect(staff.getByLabel("Gate ID")).toHaveValue(lanes[index]!.gate);
+          await expect(staff.getByText(/Gate data updated/)).toBeVisible();
+          await staff.context().setOffline(true);
+          await expect(staff.getByText(messagesFor("en").offline)).toBeVisible();
+          await staff.locator("textarea").fill(pass.token);
+          await staff.getByRole("button", { name: /Offline Verify/ }).click();
+          await staff.getByRole("button", { name: "Queue Offline" }).click();
+          await expect(sync(staff)).toBeDisabled();
+          await expect(staff.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
+        })
+      );
+      expect((await attendance()).metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn);
+
+      const summaries = await Promise.all(
+        devices.map(async (staff) => {
+          await staff.context().setOffline(false);
+          const result = staff.waitForResponse("**/gate/sync-batch");
+          await sync(staff).click();
+          return (await result).json();
+        })
+      );
+      expect(summaries.map((s) => s.results[0].status).sort()).toEqual(["CONFLICT_DUPLICATE", "SYNCED"]);
+      const conflict = summaries.findIndex((s) => s.conflictCount === 1);
+      const pending = devices[conflict]!;
+      await expect(sync(devices[1 - conflict]!)).toHaveCount(0);
+      await expect(pending.getByText(/DUPLICATE_SCAN/)).toBeVisible();
+      await expect(pending.getByRole("button", { name: "Retire this scanner" })).toBeDisabled();
+      await expect(async () => {
+        await page.getByRole("button", { name: "Refresh" }).click();
+        const row = page.locator(".work-report").filter({ hasText: lanes[conflict]!.gate });
+        await expect(row.getByText(/DUPLICATE_SCAN/)).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 5000 });
+      await page.getByText("Review conflicts").click();
+      await page.getByRole("button", { name: "Acknowledge rejected scans" }).click();
+      await expect(page.getByText(/Review recorded/)).toBeVisible();
+      await pending.evaluate(() => window.dispatchEvent(new Event("online")));
+      await expect(sync(pending)).toHaveCount(0);
+      for (const device of devices) {
+        const retire = device.getByRole("button", { name: "Retire this scanner" });
+        await expect(retire).toBeEnabled();
+        if (device !== pending) {
+          await device.route(
+            "**/retire",
+            (route) =>
+              route.fulfill({
+                status: 409,
+                json: { error: "Sync and report an empty queue first." }
+              }),
+            { times: 1 }
+          );
+          device.once("dialog", (dialog) => dialog.accept());
+          await retire.click();
+          await expect(device.getByText(messagesFor("en").retirePending)).toBeVisible();
+          await expect(device.locator("textarea")).toBeVisible();
+          await expect(retire).toBeEnabled();
+        } else {
+          // A lost response must not re-enable entry. Retrying acknowledges the
+          // original retirement even if that device closed the assignment.
+          await device.route(
+            "**/retire",
+            async (route) => {
+              const response = await route.fetch();
+              expect(response.status()).toBe(200);
+              await route.abort("failed");
+            },
+            { times: 1 }
+          );
+          device.once("dialog", (dialog) => dialog.accept());
+          await retire.click();
+          await expect(retire).toBeEnabled();
+          await expect(device.locator("textarea")).toHaveCount(0);
+        }
+        device.once("dialog", (dialog) => dialog.accept());
+        await retire.click();
+        await expect(device.getByText("Scanner retired")).toBeVisible();
+        await expect(device.locator("textarea")).toHaveCount(0);
+        await device.reload();
+        await expect(device.getByRole("button", { name: "Test scanner" })).toBeVisible();
+        await expect(device.getByRole("button", { name: "Open scanner" })).toHaveCount(0);
+      }
+      await page.getByRole("button", { name: "Refresh" }).click();
+      await expect(page.locator(".work-report").filter({ hasText: "Scanner retired" })).toHaveCount(2);
+      const after = await attendance();
+      expect(after.metrics.totalCheckedIn).toBe(before.metrics.totalCheckedIn + 1);
+      const audit = after.recentAuditTrail.filter((row) => row.ticketId === ticket.id);
+      expect(audit.filter((row) => row.action === "GATE_OFFLINE_BATCH_SYNCED")).toHaveLength(1);
+      expect(audit.filter((row) => row.action === "OFFLINE_GATE_CROSS_CONFLICT")).toHaveLength(1);
+    } finally {
+      await Promise.all(devices.map((staff) => staff.close()));
+    }
+  });
 });
