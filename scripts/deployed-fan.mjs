@@ -94,6 +94,15 @@ export async function buyTicket({ page, origin, eventName, email, readCode, chec
     const fan = await account();
     check(fan.id && fan.role === "FAN" && fan.verificationLevel === "EMAIL_ONLY" &&
       fan.email === email.trim().toLowerCase());
+    at("fan code replay rejection");
+    const replay = await page.request.post(api + "/api/auth/otp/verify", {
+      headers: { origin }, data: { challengeId: challenge.challengeId, code },
+      maxRedirects: 0, timeout
+    });
+    check(replay.status() === 400 && !replay.headers()["set-cookie"] &&
+      replay.headers()["cache-control"]?.includes("no-store") &&
+      (await replay.json()).error === "Invalid or already consumed OTP challenge.");
+    check((await account()).id === fan.id);
     const empty = await get("/api/wallet");
     check(empty.tickets.length === 0 && !empty.direct?.length);
 

@@ -64,7 +64,7 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 | [Physical readers](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | Results by phone, camera or keyboard reader, including low light, denied permission, expiry and multiple lanes. |
 | [Venue outage](../VENUE_SCANNING.md#rehearse-recovery-before-opening) | Reconcile disconnected scans after reconnect. Compare attendance with signed admissions and account for every duplicate and remaining queue. |
 
-The local HTTPS relay now simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. Verify the intended provider, proxy and inboxes independently.
+The local HTTPS relay simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. The [Resend staging rehearsal](../PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) verified all six staff roles with a single mailbox, including a gate invitation and administrator recovery. Verify the intended provider, proxy and inboxes independently.
 
 ## First-time users
 

@@ -36,6 +36,7 @@ export const SECRET_RULES = [
   { name: "Stripe Sandbox Claim Link", regex: /\bdashboard\.stripe\.com\/onboard_sandbox\/[^\s"'<>]+/i },
   { name: "Stripe Live Publishable Key", regex: /\bpk_live_[0-9A-Za-z]{16,}\b/ },
   { name: "Stripe Webhook Signing Secret", regex: /\bwhsec_[0-9A-Za-z]{20,}\b/ },
+  { name: "Resend API Key", regex: /\bre_[0-9A-Za-z]{8,12}_[0-9A-Za-z_-]{20,}/ },
   { name: "GitHub Personal/OAuth Token", regex: /\b(?:ghp|gho|ghu|ghs)_[0-9A-Za-z]{20,}\b/ },
   { name: "GitHub Fine-Grained PAT", regex: /\bgithub_pat_[0-9A-Za-z_]{30,}\b/ },
   { name: "AWS Access Key ID", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },

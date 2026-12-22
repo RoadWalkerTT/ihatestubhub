@@ -87,6 +87,23 @@ The command uses a fresh deployment. Verify the permanent site's own domain, mai
 
 This assisted trial covered one direct purchase. The final site's own domain, proxy, transactional relay, recovery after missed delivery and dispute holds still need verification there. Physical admission and timed first-time user trials remain separate.
 
+### Resend and Stripe staging rehearsal
+
+**2026-12-22 UTC** · A separate Hong Kong deployment served HTTPS directly through Caddy. The production web and API containers used PostgreSQL 17 and Redis 7. The private [Resend relay](DEPLOYMENT.md#rehearse-resend-delivery-for-seven-roles) used a sending-only key restricted to a verified subdomain. One operator used seven plus aliases on one mailbox. Resend accepted nine messages, including two separately approved fan retries.
+
+| Check | Observed result |
+| --- | --- |
+| Staff delivery | The administrator, site designer, event manager, gate supervisor, finance member and gate staff signed in with the assigned roles. Request through manual code entry took 11–93 seconds. These times include operator response time. |
+| Failure and recovery | Before the administrator signed in, the staging relay simulated unavailability and a redirect. The API rejected both without exposing a code, provider details or a session. A fresh request succeeded after service resumed. |
+| Staff sessions | Replaying each of the six codes failed. Gate staff accepted one invitation. PostgreSQL confirmed six consumed codes, six revoked sessions and one accepted assignment. |
+| Fan sign-in | The first attempt stopped before redemption. The next attempt verified the fan, rejected code reuse and reached Checkout. The browser initially looked for inputs outside Stripe's embedded form. Stripe confirmed that this reservation expired unpaid with no PaymentIntent. All seven roles had then signed in and signed out on the same installation. |
+| Final purchase | A clean database on the same VM and HTTPS origin avoided reusing the old reservation. A fresh login and Stripe's embedded test form completed one USD 1.00 sandbox purchase. Stripe confirmed one successful charge for this Checkout. The application recorded one paid order and one active ticket. |
+| Recovery | After an API and web restart, Stripe redelivered the same event with a later signed timestamp. The browser retained the session, original order and ticket, and displayed the QR again. Logout revoked wallet access. |
+| Exchange | Isolated PostgreSQL databases on the same VM exercised payment recovery after reopening storage, a signed seller refund, a disputed buyer payment and a frozen seller settlement. The exchange worker removed both sandbox customers and its temporary database container. |
+| Cleanup | Stripe reported no active or matching trial endpoints. The operator removed both temporary Resend keys, the sending subdomain, all five trial DNS records and the Docker stacks. Google Cloud reported zero VMs, disks, snapshots and reserved addresses in the temporary project and accepted its deletion request. |
+
+The staging trial uses one inbox provider, an assisted operator and Stripe test mode. Check the permanent installation's domain and mail routing before enabling public sales. Physical admission and independent usability trials remain separate.
+
 ## Prepare a separate pilot
 
 If you already run a free site, leave its directory, port, hostname and proxy unchanged. Keep `SELF_HOST_DIR` set to its original absolute path if you used a custom directory. The installer compares the pilot with that installation. It cannot discover every site on the host. Check other DNS and proxy mappings yourself.

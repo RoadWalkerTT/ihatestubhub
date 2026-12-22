@@ -45,7 +45,8 @@ try {
       "scripts/ticket-dispute.test.mjs", "scripts/ticket-hosted-sale.test.mjs",
       "scripts/ticket-endpoint.test.mjs", "scripts/ticket-tunnel.test.mjs",
       "scripts/ticket-public.test.mjs", "scripts/deployed-evidence.test.mjs",
-      "scripts/deployed-gateway.test.mjs", "scripts/deployed-pilot.test.mjs"
+      "scripts/deployed-gateway.test.mjs", "scripts/deployed-pilot.test.mjs",
+      "scripts/resend-relay.test.mjs", "scripts/role-mail-trial.test.mjs"
     ];
     for (const args of [["--test", ...tests], ["scripts/test-signin.mjs"]]) {
       execFileSync(process.execPath, args, { stdio: "inherit", env: { PATH: process.env.PATH } });

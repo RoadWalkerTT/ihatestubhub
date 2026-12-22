@@ -23,6 +23,19 @@ test("detects real-shaped Stripe, GitHub, AWS, and PEM secret patterns", () => {
   assert.equal(scanContent("src/d.ts", fakePem)[0]?.rule, "PEM Private Key Block");
 });
 
+test("blocks Resend keys without retaining their values or flagging setup examples", () => {
+  const key = "re_" + "Ab9X".repeat(2) + "_" + "4azR-7c_".repeat(4);
+  for (const [file, content] of [
+    ["relay.mjs", `const mailer = new Resend("${key}");`],
+    ["trial.md", "Authorization: Bearer " + key]
+  ]) {
+    assert.deepEqual(scanContent(file, "\n" + content), [{ file, line: 2, rule: "Resend API Key" }]);
+  }
+  assert.deepEqual(scanContent(".env.example", "RESEND_API_KEY="), []);
+  assert.deepEqual(scanContent("relay.mjs", "new Resend(process.env.RESEND_API_KEY)"), []);
+  assert.deepEqual(scanContent("trial.md", "re_12345678_example"), []);
+});
+
 test("keeps temporary Stripe sandbox keys, claim links and CLI profiles out of source control", () => {
   const key = "rkcs_" + "test_" + "x".repeat(32);
   const claim = "https://dashboard.stripe.com/" + "onboard_sandbox/" + "x".repeat(32);
