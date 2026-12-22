@@ -31,6 +31,54 @@ const navigation = z.array(z.union([view, link])).min(1).max(6).refine(items => 
   return keys.includes("home") && new Set(keys).size === keys.length;
 });
 
+// Package and extension versions are independent of application releases.
+// Full-site configurations predate packages and can omit theme.version.
+export const SITE_THEME_VERSION = 1;
+export const SITE_EXTENSION_VERSION = 1;
+
+export const SiteThemeSchema = z.strictObject({
+  version: z.literal(SITE_THEME_VERSION),
+  primary: color.optional(),
+  accent: color.optional(),
+  font: z.enum(["default", "system", "serif", "rounded"]).default("default"),
+  fontUrl: publicUrl.refine(url => url.endsWith(".woff2")).optional(),
+  borderRadius: z.number().int().min(0).max(32).optional()
+});
+
+const extensionFields = {
+  version: z.literal(SITE_EXTENSION_VERSION),
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+  slot: z.enum(["home.top", "home.bottom"]),
+  title: text(80)
+};
+
+// Only built-in renderers may consume public extension data.
+export const SiteExtensionSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...extensionFields,
+    type: z.literal("notice"),
+    body: text(320),
+    link: link.optional()
+  }),
+  z.strictObject({
+    ...extensionFields,
+    type: z.literal("faq"),
+    items: z.array(z.strictObject({ question: text(120), answer: text(400) })).min(1).max(6)
+  })
+]);
+
+const extensions = z.array(SiteExtensionSchema).max(6)
+  .refine(items => new Set(items.map(item => item.id)).size === items.length);
+
+export const SiteThemePackageSchema = z.strictObject({
+  theme: SiteThemeSchema,
+  extensions: extensions.optional()
+});
+
+export type SiteTheme = z.output<typeof SiteThemeSchema>;
+export type SiteExtension = z.output<typeof SiteExtensionSchema>;
+export type SiteThemePackage = z.output<typeof SiteThemePackageSchema>;
+
 export const SiteConfigSchema = z.strictObject({
   site: z.strictObject({
     title: text(55).optional(),
@@ -41,13 +89,8 @@ export const SiteConfigSchema = z.strictObject({
     locale: z.enum(["en", "zh-TW", "fr", "de", "ja"]).default("en"),
     currency: z.enum(SUPPORTED_CURRENCIES).default("USD")
   }).prefault({}),
-  theme: z.strictObject({
-    primary: color.optional(),
-    accent: color.optional(),
-    font: z.enum(["default", "system", "serif", "rounded"]).default("default"),
-    fontUrl: publicUrl.refine(url => url.endsWith(".woff2")).optional(),
-    borderRadius: z.number().int().min(0).max(32).optional()
-  }).prefault({}),
+  theme: SiteThemeSchema.partial({ version: true }).prefault({}),
+  extensions: extensions.optional(),
   home: z.strictObject({
     sections: z.array(z.enum(["hero", "trust", "events"])).length(3)
       .refine(items => new Set(items).size === 3).optional(),
@@ -74,6 +117,17 @@ export const SiteConfigSchema = z.strictObject({
 
 export type SiteConfig = z.output<typeof SiteConfigSchema>;
 export type SiteView = z.output<typeof view>;
+
+// Apply only an explicitly versioned package. Never import a site's locale,
+// feature flags, images, or navigation through the theme picker.
+export function applySiteTheme(config: SiteConfig, raw: string): SiteConfig {
+  try {
+    const themePackage = SiteThemePackageSchema.parse(JSON.parse(raw));
+    return SiteConfigSchema.parse({ ...config, ...themePackage });
+  } catch {
+    throw new Error("Invalid theme package or site settings. See docs/CUSTOMIZATION.md.");
+  }
+}
 
 export function parseSiteConfig(raw?: string): SiteConfig {
   let input: unknown;

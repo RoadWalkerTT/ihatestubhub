@@ -280,6 +280,74 @@ test("a private draft can be previewed, published and rolled back", async ({ pag
   expect(await (await request.get("/")).text()).not.toContain("South Bank Hall");
 });
 
+test("a versioned theme preserves the draft and publishes safe extensions on mobile", async ({ page, request, browser }) => {
+  const t = messagesFor("en");
+  await signIn(page, "organizer", admin);
+  const frame = page.frameLocator("iframe");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const upload = async (data: unknown) => {
+    const chooser = page.waitForEvent("filechooser");
+    await button(t.importTheme).click();
+    await (await chooser).setFiles({
+      name: "theme.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data))
+    });
+  };
+  await page.getByLabel(t.siteName).fill("Park Stand");
+  const example = JSON.parse(await readFile("examples/themes/matchday.json", "utf8"));
+  await upload(example);
+  await expect(frame.locator(".site-title")).toHaveText("Park Stand");
+  await expect(frame.locator(".app-navbar")).toHaveCSS("background-color", "rgb(18, 59, 54)");
+  await expect(frame.locator(".home-extension h2")).toHaveText(["Getting to the match", "At the turnstiles"]);
+  await upload({ ...example, theme: { version: 2 } });
+  await expect(page.locator(".work-editor").getByRole("alert")).toHaveText(t.invalidTheme);
+  await expect(frame.locator(".home-extension")).toHaveCount(2);
+  await button(t.undo).click();
+  await expect(frame.locator(".home-extension")).toHaveCount(0);
+  await button(t.redo).click();
+  await expect(frame.locator(".home-extension")).toHaveCount(2);
+
+  // Treat markup as literal text both in the private preview and on the live site.
+  const markup = '<span id="untrusted">Text</span>';
+  await page.getByText(t.extensions, { exact: true }).click();
+  const notice = page.getByRole("group", { name: "Getting to the match" });
+  await notice.getByLabel(t.description).fill(markup);
+  await notice.getByRole("button", { name: t.addLink }).click();
+  await notice.getByLabel(t.label).fill("Schedule");
+  example.extensions[0].body = markup;
+  example.extensions[0].link = { label: "Schedule", href: "/" };
+  await expect(frame.locator(".home-extension p").first()).toHaveText(markup);
+  await expect(frame.locator("#untrusted")).toHaveCount(0);
+  await button(t.save).click();
+  await expect(page.getByRole("status")).toHaveText(t.saved);
+  expect((await (await request.get(api + "/site")).json()).published).toBeNull();
+  await button(t.publish).click();
+  await expect(page.getByRole("dialog")).toContainText(t.extensions);
+  await button(t.confirmPublish).click();
+  await expect(page.getByRole("status")).toHaveText(t.published);
+  const live = (await (await request.get(api + "/site")).json()).published;
+  expect(live).toMatchObject({ ...example, site: { title: "Park Stand" } });
+
+  const visitor = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  await visitor.route("https://fonts.**/*", route => route.fulfill({ body: "", contentType: "text/css" }));
+  await visitor.setViewportSize({ width: 390, height: 844 });
+  await visitor.goto("/");
+  await expect(visitor.locator(".site-title")).toContainText("Park Stand");
+  await expect(visitor.locator(".home-extension p").first()).toHaveText(markup);
+  await expect(visitor.locator("#untrusted")).toHaveCount(0);
+  await expect(visitor.getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/");
+  await visitor.getByText("Where do I find my pass?").click();
+  await expect(visitor.getByText(/Sign in on your phone/)).toBeVisible();
+  expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await button(t.rollback).click();
+  await button(t.confirmRollback).click();
+  await expect(page.getByRole("status")).toHaveText(t.restored);
+  await visitor.reload();
+  await expect(visitor.locator(".app-navbar")).toBeVisible();
+  await expect(visitor.locator(".home-extension")).toHaveCount(0);
+  await visitor.close();
+});
+
 test("an invited employee accepts one gate, scans on a phone and loses access when revoked", async ({
   page,
   browser

@@ -1,6 +1,6 @@
 import { useOperations } from "./language";
 import { useRef } from "react";
-import { SUPPORTED_CURRENCIES, type SiteConfig, type SiteView } from "@ihatestubhub/core";
+import { SUPPORTED_CURRENCIES, type SiteConfig, type SiteExtension, type SiteView } from "@ihatestubhub/core";
 import { LOCALES } from "@/lib/i18n";
 
 const presets = [
@@ -66,6 +66,59 @@ function Rows<T>({
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function ExtensionFields({
+  extension, update, remove
+}: {
+  extension: SiteExtension;
+  update: (next: SiteExtension) => void;
+  remove: () => void;
+}) {
+  const { t } = useOperations();
+  function field(label: string, value: string, max: number, set: (value: string) => void) {
+    const Control = max > 120 && max < 1024 ? "textarea" : "input";
+    return (
+      <label>
+        {label}
+        <Control value={value} maxLength={max} onChange={e => set(e.target.value)} />
+      </label>
+    );
+  }
+  return (
+    <div className="work-fields" role="group" aria-label={extension.title}>
+      <b>{extension.slot === "home.top" ? t.aboveHome : t.belowHome}</b>
+      {field(t.heading, extension.title, 80, title => update({ ...extension, title }))}
+      {extension.type === "notice" ? (
+        <>
+          {field(t.description, extension.body, 320, body => update({ ...extension, body }))}
+          {extension.link ? (
+            <>
+              {field(t.label, extension.link.label, 40, label =>
+                update({ ...extension, link: { ...extension.link!, label } }))}
+              {field(t.url, extension.link.href, 1024, href =>
+                update({ ...extension, link: { ...extension.link!, href } }))}
+              <button onClick={() => update({ ...extension, link: undefined })}>{t.removeLink}</button>
+            </>
+          ) : (
+            <button onClick={() => update({ ...extension, link: { label: t.info, href: "/" } })}>
+              {t.addLink}
+            </button>
+          )}
+        </>
+      ) : extension.items.map((item, index) => {
+        const replace = (next: typeof item) =>
+          update({ ...extension, items: extension.items.map((row, i) => i === index ? next : row) });
+        return (
+          <div key={index}>
+            {field(t.question, item.question, 120, question => replace({ ...item, question }))}
+            {field(t.answer, item.answer, 400, answer => replace({ ...item, answer }))}
+          </div>
+        );
+      })}
+      <button onClick={remove}>{t.removeExtension}</button>
     </div>
   );
 }
@@ -246,6 +299,23 @@ export function WebsiteFields({
           {asset("banner")}
         </div>
       </details>
+      {!!config.extensions?.length && (
+        <details>
+          <summary>{t.extensions}</summary>
+          {config.extensions.map(extension => (
+            <ExtensionFields
+              key={extension.id}
+              extension={extension}
+              update={next => change({
+                ...config, extensions: config.extensions!.map(row => row.id === extension.id ? next : row)
+              })}
+              remove={() => change({
+                ...config, extensions: config.extensions!.filter(row => row.id !== extension.id)
+              })}
+            />
+          ))}
+        </details>
+      )}
       <details>
         <summary>{t.navFooter}</summary>
         <div className="work-fields">

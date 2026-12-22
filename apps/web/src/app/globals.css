@@ -1641,6 +1641,41 @@ a:focus-visible {
 .home-hero-inner:has(> :only-child) { grid-template-columns: minmax(0, 42rem); }
 .poster-art-col { background-position: center; background-size: cover; }
 
+.home-extensions {
+  display: grid;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 20px;
+  gap: 14px;
+}
+.home-extension {
+  min-width: 0;
+  padding: 18px 22px;
+  border-inline-start: 5px solid var(--gold-500);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
+.home-extension h2 {
+  font: 800 1.2rem/1.3 var(--font-display);
+  color: var(--navy-900);
+}
+.home-extension p { margin-top: 6px; color: var(--text-secondary); }
+.home-extension a {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--navy-900);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.home-extension details { margin-top: 12px; border-top: 1px solid var(--border-light); }
+.home-extension summary { padding: 12px 0 2px; cursor: pointer; font-weight: 700; }
+@media (max-width: 960px) {
+  .home-extensions[data-slot="home.bottom"] { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+
 .site-footer { background: var(--navy-950); color: white; }
 .site-footer > div, .site-footer ul {
   display: flex;

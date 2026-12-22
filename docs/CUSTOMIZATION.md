@@ -14,6 +14,42 @@ Administrators can use [Get started](ORGANIZER.md#publish-your-first-free-event)
 
 The starter text uses the public site language when you apply the template. Changing the studio language leaves it alone. If you later change the public language, edit the text or reapply the template and review the replacement before saving.
 
+## Versioned theme packages
+
+Try [Matchday](../examples/themes/matchday.json), a reusable green and lime theme with an arrival notice and a gate FAQ. Download the JSON file, then open **Site editor → Apply theme file**. This replaces the appearance and any extensions supplied in the file. It keeps the site name, logo, language, currency, homepage content and order, artwork, navigation, footer and feature settings. **Import** replaces the whole website configuration, so reserve it for full-site files.
+
+Review both previews and open **Homepage extensions** to edit the notice, link, questions or answers, or remove a block. Check every link destination, font source and instruction against your venue. Custom text stays in the language you supply. **Undo** discards the last edit. Save a private draft before publishing. After publication, **Roll back** restores the previous website, including its extension list.
+
+For a new deployment, the same example is valid as the entire public configuration. [Build the core package](../README.md#quickstart-zero-docker-local-development), then check it locally.
+
+```sh
+SITE_CONFIG_JSON="$(cat examples/themes/matchday.json)" npm run site:check
+```
+
+### Version 1 contract
+
+Each theme package is a JSON object with a required `theme` and optional `extensions`. The two interfaces have independent numeric versions. These numbers are separate from the application version. Older full-site files can omit `theme.version` and keep their existing appearance. A theme package must specify it. The importer rejects unknown versions, fields and extension types before changing the draft.
+
+| Field | Rules |
+| --- | --- |
+| `theme` | Set `version` to `1` and use the [appearance settings](#settings) below. Omitted style settings return to their defaults. |
+| `extensions` | Up to six objects. Omit this field to preserve existing blocks, provide a list to replace them or use `[]` to clear them. |
+| Each extension | Set `version` to `1`. Provide a unique `id` of up to 40 lowercase ASCII letters, digits or hyphens, starting with a letter. Include a `title` of up to 80 characters and a `slot` of `home.top` or `home.bottom`. Items at each position follow file order. |
+| `type: "notice"` | Include a `body` of up to 320 characters and an optional `link` using the same public URL and label rules as navigation. |
+| `type: "faq"` | Supply one to six `items`, each with a `question` of up to 120 characters and an `answer` of up to 400 characters. |
+
+The website renders these blocks as text with built-in components. Packages cannot install code, add custom CSS or change checkout and entry policies. A block appears only on the homepage.
+
+The [core API](../packages/core/src/site-config.ts) exports `SITE_THEME_VERSION`, `SITE_EXTENSION_VERSION`, `SiteThemeSchema`, `SiteExtensionSchema` and `SiteThemePackageSchema` with the corresponding TypeScript types. Use `applySiteTheme` to validate a JSON package and return a new site configuration. It leaves the original unchanged on failure.
+
+```js
+import { readFileSync } from "node:fs";
+import { applySiteTheme, parseSiteConfig } from "@ihatestubhub/core";
+
+const site = parseSiteConfig(readFileSync("site.example.json", "utf8"));
+const updated = applySiteTheme(site, readFileSync("examples/themes/matchday.json", "utf8"));
+```
+
 ## Try the example
 
 Run the [quickstart](../README.md#quickstart-zero-docker-local-development) through `npm run build`. From the repository root, copy the sample once and edit the ignored file.
@@ -49,6 +85,7 @@ All fields are optional. The [schema](../packages/core/src/site-config.ts) defin
 | `theme.primary`, `theme.accent` | Six-digit hex colors. Use a dark primary and a light accent, then check contrast on buttons and headings. |
 | `theme.font`, `theme.fontUrl` | Choose `default`, `system`, `rounded` or `serif`. A public `.woff2` file overrides the preset. Only the default preset loads Google Fonts. |
 | `theme.borderRadius` | Base corner radius in whole pixels from 0 to 32. |
+| `theme.version`, `extensions` | Opt into [versioned appearance and homepage extensions](#versioned-theme-packages). |
 | `home.kicker`, `home.heading`, `home.highlight`, `home.subtitle` | Small headline badge, heading, accent phrase and supporting copy. A custom heading can stand alone. |
 | `home.banner` | Background image behind the homepage heading and ticket preview. |
 | `eventArtwork` | Map each event slug from `GET /api/events` to an image for its home and marketplace cards. Other cards keep the default artwork. |

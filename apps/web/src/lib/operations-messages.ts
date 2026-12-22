@@ -1168,6 +1168,14 @@ const translations = {
     "サイト設定を読み込む"
   ],
   importAction: ["Import", "匯入", "Importer", "Importieren", "読み込む"],
+  importTheme: ["Apply theme file", "套用主題檔案", "Appliquer un fichier de thème", "Themendatei anwenden", "テーマファイルを適用"],
+  invalidTheme: [
+    "Choose a version 1 theme file containing only a theme and optional extensions.",
+    "請選擇第 1 版主題檔案，只可包含主題及選用的擴充功能。",
+    "Choisissez un fichier de thème de version 1 contenant uniquement le thème et ses éventuelles extensions.",
+    "Wählen Sie eine Themendatei der Version 1, die nur das Thema und optionale Erweiterungen enthält.",
+    "テーマと任意の拡張機能のみを含むバージョン 1 のテーマファイルを選択してください。"
+  ],
   exportAction: ["Export JSON", "匯出 JSON", "Exporter en JSON", "JSON exportieren", "JSONを書き出す"],
   viewLive: [
     "View live site ↗",
@@ -1366,6 +1374,12 @@ const translations = {
   ],
   site: ["Site", "網站", "Site", "Website", "サイト"],
   theme: ["Theme", "主題", "Thème", "Design", "テーマ"],
+  extensions: ["Homepage extensions", "首頁擴充功能", "Extensions de l’accueil", "Startseitenerweiterungen", "ホームページの拡張機能"],
+  aboveHome: ["Top of homepage", "首頁頂部", "Haut de l’accueil", "Oben auf der Startseite", "ホームページ上部"],
+  belowHome: ["Bottom of homepage", "首頁底部", "Bas de l’accueil", "Unten auf der Startseite", "ホームページ下部"],
+  question: ["Question", "問題", "Question", "Frage", "質問"],
+  answer: ["Answer", "回答", "Réponse", "Antwort", "回答"],
+  removeExtension: ["Remove extension", "移除擴充功能", "Supprimer l’extension", "Erweiterung entfernen", "拡張機能を削除"],
   home: ["Home", "首頁", "Accueil", "Startseite", "ホーム"],
   eventArtwork: ["Event images", "活動圖片", "Images des événements", "Veranstaltungsbilder", "イベント画像"],
   navigation: ["Navigation", "導覽", "Navigation", "Navigation", "ナビゲーション"],

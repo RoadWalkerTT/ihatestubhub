@@ -1,7 +1,7 @@
 import { ExportButton, type VerifySession } from "./ExportButton";
 import { useOperations, displayError } from "./language";
 import { useEffect, useRef, useState } from "react";
-import { parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
+import { applySiteTheme, parseSiteConfig, SiteConfigSchema, type SiteConfig } from "@ihatestubhub/core";
 import { api, request, type EventRecord } from "@/lib/api";
 import { SitePreview } from "./SitePreview";
 import {
@@ -55,6 +55,7 @@ export function SiteEditor({
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<"publish" | "rollback">();
   const picker = useRef<HTMLInputElement>(null);
+  const themePicker = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const config = history[index]!;
   const parsed = SiteConfigSchema.safeParse(config);
@@ -142,11 +143,16 @@ export function SiteEditor({
     setConfirmation(action);
     dialog.current?.showModal();
   }
-  async function importFile(file: File) {
+  async function importFile(file: File, themeOnly = false) {
     if (file.size > 1024 * 1024) throw new Error(t.jsonSize);
     const raw = await file.text();
     if (!raw.trim()) throw new Error(t.emptyFile);
-    change(parseSiteConfig(raw));
+    if (!themeOnly) return change(parseSiteConfig(raw));
+    try {
+      change(applySiteTheme(config, raw));
+    } catch {
+      throw new Error(t.invalidTheme);
+    }
   }
   async function upload(file: File, key: "logo" | "banner") {
     if (file.size > 1024 * 1024) throw new Error(t.imageSize);
@@ -226,7 +232,7 @@ export function SiteEditor({
     return <FirstGate events={events} eventId={newEvent} onTeam={onTeam} onBack={() => goTo("event")} />;
   const candidate = confirmation === "rollback" ? (state.previous ?? defaults) : state.draft;
   const changed = candidate
-    ? (Object.keys(candidate) as (keyof SiteConfig)[]).filter(
+    ? (Object.keys({ ...live, ...candidate }) as (keyof SiteConfig)[]).filter(
         (k) => JSON.stringify(live[k]) !== JSON.stringify(candidate[k])
       )
     : [];
@@ -292,6 +298,21 @@ export function SiteEditor({
             <>
               <button disabled={busy} onClick={() => picker.current?.click()}>
                 {t.importAction}
+              </button>
+              <input
+                ref={themePicker}
+                type="file"
+                hidden
+                accept=".json,application/json"
+                aria-label={t.importTheme}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void run(() => importFile(file, true));
+                }}
+              />
+              <button disabled={busy || !parsed.success} onClick={() => themePicker.current?.click()}>
+                {t.importTheme}
               </button>
               {visible && (
                 <ExportButton verifySession={verifySession} disabled={busy || !parsed.success} site={parsed.data} />

@@ -1,6 +1,7 @@
 "use client";
 
 import { PosterArt, useSite } from "./Site";
+import type { SiteExtension } from "@ihatestubhub/core";
 import { formatCents, type EventRecord, type TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 import {
@@ -32,6 +33,31 @@ function posterThemeClass(code: string): string {
   if (c === "uk") return "poster-theme-uk";
   if (c === "tw") return "poster-theme-tw";
   return "poster-theme-jp";
+}
+
+function HomeExtensions({ slot }: { slot: SiteExtension["slot"] }) {
+  const items = useSite().extensions?.filter(item => item.slot === slot);
+  if (!items?.length) return null;
+  return (
+    <div className="home-extensions" data-slot={slot}>
+      {items.map(item => (
+        <section key={item.id} className="home-extension" aria-label={item.title}>
+          <h2>{item.title}</h2>
+          {item.type === "notice" ? (
+            <>
+              <p>{item.body}</p>
+              {item.link && <a href={item.link.href} rel="noreferrer">{item.link.label}</a>}
+            </>
+          ) : item.items.map(({ question, answer }, index) => (
+            <details key={index}>
+              <summary>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
 }
 
 export function HomeView({
@@ -328,5 +354,11 @@ export function HomeView({
       )
   };
   const order = home.sections ?? (["hero", "trust", "events"] as const);
-  return <div>{order.map(name => sections[name])}</div>;
+  return (
+    <div>
+      <HomeExtensions slot="home.top" />
+      {order.map(name => sections[name])}
+      <HomeExtensions slot="home.bottom" />
+    </div>
+  );
 }

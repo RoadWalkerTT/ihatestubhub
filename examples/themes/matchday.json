@@ -1,0 +1,36 @@
+{
+  "theme": {
+    "version": 1,
+    "primary": "#123B36",
+    "accent": "#D0EC76",
+    "font": "system",
+    "borderRadius": 8
+  },
+  "extensions": [
+    {
+      "version": 1,
+      "id": "matchday-arrival",
+      "slot": "home.top",
+      "type": "notice",
+      "title": "Getting to the match",
+      "body": "Check the gate on your ticket before you join a queue. Keep your phone charged for entry."
+    },
+    {
+      "version": 1,
+      "id": "gate-questions",
+      "slot": "home.bottom",
+      "type": "faq",
+      "title": "At the turnstiles",
+      "items": [
+        {
+          "question": "Where do I find my pass?",
+          "answer": "Sign in on your phone with the email you used to buy your ticket. Open Tickets when you reach the gate."
+        },
+        {
+          "question": "Can I use a screenshot?",
+          "answer": "Open your live pass instead. Its code refreshes and an old screenshot can expire."
+        }
+      ]
+    }
+  ]
+}
