@@ -20,9 +20,10 @@ export function failureMessage(error) {
 
 export function settings(args, env) {
   if (args.length === 0) return { mode: "local" };
+  if (args.length === 1 && args[0] === "--stripe-forwarded") return { mode: "forwarded" };
   check(
     args.length === 1 && ["--stripe-sandbox", "--email-sandbox"].includes(args[0]),
-    "Use either --stripe-sandbox or --email-sandbox, or omit flags for local tests."
+    "Use one of --stripe-forwarded, --stripe-sandbox or --email-sandbox, or omit flags for local tests."
   );
   const origin = env.PILOT_WEB_ORIGIN;
   check(
@@ -130,6 +131,26 @@ export async function verifyStripe(stripe, origin) {
     await destinationReady(stripe, origin),
     "Check the test webhook URL, status and event subscriptions."
   );
+  return exerciseStripe(stripe, origin);
+}
+
+// This preflight is separate from the deployed pilot. A temporary CLI sandbox
+// cannot necessarily list registered endpoints or read a balance.
+export async function verifyForwardingAccount(stripe, account) {
+  check(/^acct_[A-Za-z0-9]+$/.test(account) && (await stripe.accounts.retrieve()).id === account,
+    "Expected a dedicated ticket sandbox account.");
+  const method = await stripe.paymentMethods.retrieve("pm_card_visa");
+  check(method.object === "payment_method" && method.livemode === false &&
+    method.type === "card" && method.card?.brand === "visa" && method.customer === null,
+    "Stripe test card access required.");
+}
+
+export async function verifyForwardedStripe(stripe, account) {
+  await verifyForwardingAccount(stripe, account);
+  return exerciseStripe(stripe, "https://ticket-pilot.example.invalid");
+}
+
+async function exerciseStripe(stripe, origin) {
   const adapter = new StripePaymentAdapter(stripe, origin);
   const checkout = adapter.hostedCheckout;
   const runId = randomUUID();
@@ -179,7 +200,7 @@ export async function verifyStripe(stripe, origin) {
     const receipt = await adapter.refundOriginalCharge({ ...request, existingRefundId: refund.refundId });
     check(receipt.status === "SUCCEEDED", "Refund unresolved. Inspect the test refund before retrying.");
   } finally {
-    await stripe.customers.del(customer.id);
+    check((await stripe.customers.del(customer.id)).deleted === true, "Verify test customer cleanup.");
   }
 
   // A separate Stripe test payment produces the dispute callback. No customer

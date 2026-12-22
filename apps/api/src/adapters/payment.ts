@@ -178,7 +178,9 @@ export class StripePaymentAdapter implements PaymentAdapter {
   readonly stripeLiveMode?: boolean;
 
   constructor(client: string | Stripe, origin = process.env.WEB_ORIGIN) {
-    if (typeof client === "string" && /^[sr]k_(test|live)_/.test(client)) {
+    // Claimable CLI sandboxes issue restricted test-only credentials. They
+    // still require signed test events. Deployment readiness stays separate.
+    if (typeof client === "string" && /^(?:[sr]k_(?:test|live)|rkcs_test)_/.test(client)) {
       this.stripeLiveMode = client.startsWith("sk_live_") || client.startsWith("rk_live_");
     }
     this.stripe = typeof client === "string" ? new Stripe(client) : client;

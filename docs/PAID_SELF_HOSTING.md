@@ -20,7 +20,22 @@ The command accepts no arguments. It generates temporary inputs, runs two dispos
 - **Two Docker sites.** The free site remained in free mode and rejected the pilot hostname and session. The pilot accepted organizer and customer sign-in through a local HTTPS relay and rejected code reuse. The website forwarded a signed synthetic checkout expiry and its replay. The wrong signing secret was rejected. The free site stayed available through the pilot stop and restart. The pilot retained the customer session and a paid event with its original price after restarting. The free catalog stayed empty.
 - **Simulated ticket purchase.** A separate in-memory API used a simulated Stripe adapter. One buyer resumed checkout for the last seat. A browser return and repeated signed callbacks produced one paid order and one wallet ticket. A late payment for an expired reservation resulted in one refund and no additional ticket. The assigned scanner rejected the wrong gate, verified one signed admission and rejected a duplicate.
 
-These checks leave public HTTPS, real inboxes, external Stripe delivery, actual sandbox orders and physical scanning open.
+The Docker rehearsal is offline. The following checks used external services separately.
+
+## External provider results
+
+**2026-12-22 UTC** · The ticketing API ran on a single machine. The email and Stripe checks used separate temporary stores. All payments were in a dedicated Stripe sandbox.
+
+| Check | Observed result |
+| --- | --- |
+| Customer email | The first message arrived but the local inbox check timed out. A second, separately approved message synced to the inbox. The production-mode API accepted its code over loopback HTTPS and assigned the customer the FAN role and EMAIL_ONLY level. The request returned no code. Secure cookie checks, code replay rejection and logout passed. |
+| Signed events | Stripe CLI forwarded `checkout.session.expired`, `refund.created` and `charge.dispute.created`. The API matched all three to the same synthetic run. The dispute referred to a separate test payment. |
+| Direct reservations | Retrying each of two unpaid reservations reused its Checkout Session. One expiry reached the application immediately. For the other, the listener held the event while the application reopened its on-disk PGlite database. An organizer rechecked the pending sale against Stripe. Replaying the signed events left no held inventory, orders or tickets. |
+| Paid Auto-Buy | A test seller payment and a buyer SetupIntent supplied the initial ticket and consent. The application lost the response after Stripe confirmed the buyer payment. After reopening the database an organizer recovered the payment. The buyer received one active replacement ticket and the seller's ticket was retired. The API rejected a second recheck. |
+| Seller refund | The settlement job returned the original seller payment. The signed refund and its replay left one confirmed refund in the audit log. Running the job again released nothing. |
+| Independent Stripe read | Three unpaid sessions expired. Four distinct USD 1.00 test payments reconciled to two full refunds, one disputed test payment and one paid buyer order. Zero customers remained. The temporary listener, data and CLI profile were removed. Stripe retains the test history. |
+
+The local listener replayed the original signed requests. The [deployment checks](#external-checks-still-required) still need the site's own mail relay, public HTTPS route, registered Stripe endpoint, provider redelivery with fresh signatures and a customer completing hosted Checkout. Rehearse a dispute against an actual order and verify the settlement hold. Physical admission is a separate P0.5 check.
 
 ## Prepare a separate pilot
 

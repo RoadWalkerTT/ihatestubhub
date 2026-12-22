@@ -102,6 +102,17 @@ For a guided single-team installation, use [`npm run setup -- status`](SELF_HOST
 
 Inside the API image use `node scripts/check-readiness.mjs` with the same optional `--pilot` flag. These checks validate configuration only. Verify connectivity, account permissions, inbox delivery and webhook signatures separately.
 
+#### Forward Stripe sandbox events locally
+
+Run this optional check before the public pilot. It makes real requests to a dedicated **test** account and creates four USD 1.00 sandbox payments. It leaves one buyer payment and one disputed probe in test history. Use a disposable account isolated from ticket sales and hosting subscriptions.
+
+1. Build the project and install the [Stripe CLI](https://docs.stripe.com/stripe-cli) on your path or under `node_modules/.stripe-cli`. The listener uses a temporary profile and binds to loopback. It needs access to [forward events](https://docs.stripe.com/cli/listen), read the account and test card, and manage test customers, Checkout Sessions, SetupIntents, PaymentIntents and refunds.
+2. Supply `TICKET_TRIAL_ACCOUNT_ID` and `TICKET_TRIAL_TEST_KEY` through a private environment. Confirm the account ID independently. Keep keys, account details and claim links out of source control, terminal history and logs. The command rejects live keys and checks the account and test card before writes. It can detect exact credential reuse only for settings in its environment.
+3. Run `npm run test:providers -- --stripe-forwarded`. Check all three signed events, two reservation expiries, a missed callback, a lost paid response, ticket replacement and the seller refund. The command reopens disposable PGlite databases during recovery and checks repeated delivery using the original signatures. It deletes test customers on completion. Review [the recorded results and limits](PAID_SELF_HOSTING.md#external-provider-results).
+4. If the command stops, inspect Stripe's test records before retrying. Check open sessions, customer cleanup, payments and refunds. Each new run creates new test records. Remove the trial credentials from the private environment afterwards.
+
+The forwarding check does not register or test a public endpoint. Continue with the isolated HTTPS site below. The deployed command still checks the configured destination and balance.
+
 #### Enable the isolated rehearsal
 
 1. Use a dedicated company, database, Redis namespace and test data. Set `PROVIDER_PILOT=true` on its production-mode API only. Supply `WEB_ORIGIN` as the exact HTTPS site origin without a trailing slash. Configure email, Stripe test mode or both. See [company settings](COMPANY_OPERATIONS.md#configure-the-website-and-sign-in) or [cloud settings](MULTICLOUD.md). Pilot startup rejects live Stripe keys.

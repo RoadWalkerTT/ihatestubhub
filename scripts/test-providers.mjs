@@ -38,10 +38,27 @@ async function readCode() {
 try {
   const config = settings(process.argv.slice(2), process.env);
   if (config.mode === "local") {
-    for (const args of [["--test", "scripts/provider-checks.test.mjs"], ["scripts/test-signin.mjs"]]) {
+    const tests = [
+      "scripts/provider-checks.test.mjs", "scripts/ticket-sandbox.test.mjs",
+      "scripts/ticket-recovery.test.mjs", "scripts/ticket-auto-recovery.test.mjs"
+    ];
+    for (const args of [["--test", ...tests], ["scripts/test-signin.mjs"]]) {
       execFileSync(process.execPath, args, { stdio: "inherit", env: { PATH: process.env.PATH } });
     }
     console.log("Local checks passed. No external sandbox was contacted.");
+  } else if (config.mode === "forwarded") {
+    const { runTicketSandbox } = await import("./ticket-sandbox.mjs");
+    let stage;
+    try {
+      await runTicketSandbox(process.env, label => {
+        stage = label;
+        console.log("Checking " + label + ".");
+      });
+      console.log("Ticket sandbox passed signed receipts, checkout expiry, paid recovery and seller refund.");
+    } catch {
+      console.error("Ticket trial incomplete at " + stage + ". Inspect the sandbox before retrying.");
+      process.exitCode = 1;
+    }
   } else if (config.mode === "stripe") {
     await verifyPilotTarget(config);
     const stripe = new Stripe(config.key, { timeout: 10000, maxNetworkRetries: 1 });

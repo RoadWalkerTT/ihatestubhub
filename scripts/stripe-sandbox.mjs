@@ -92,9 +92,16 @@ export function forwardDispute(port, key, launch = spawn) {
   return forwardEvents(port, key, "invoice.paid,charge.dispute.created,charge.dispute.closed", launch);
 }
 
-async function forwardEvents(port, key, events, launch) {
+export function forwardTicketEvents(port, key, launch = spawn) {
+  return forwardEvents(port, key, "checkout.session.expired,refund.created,charge.dispute.created", launch,
+    "/companies/ticket-pilot/webhooks/stripe");
+}
+
+async function forwardEvents(port, key, events, launch, path = callbackPath) {
   if (!/^(?:sk|rk|rkcs)_test_[A-Za-z0-9]{16,}$/.test(key)) throw new Error("Test key required.");
-  const dir = mkdtempSync(join(tmpdir(), "hosting-stripe-"));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local port.");
+  const hosting = path === callbackPath;
+  const dir = mkdtempSync(join(tmpdir(), hosting ? "hosting-stripe-" : "ticket-stripe-"));
   let listener;
   function stop() {
     if (listener?.exitCode === null) listener.kill();
@@ -113,11 +120,14 @@ async function forwardEvents(port, key, events, launch) {
         "--events",
         events,
         "--forward-to",
-        "http://127.0.0.1:" + port + callbackPath
+        "http://127.0.0.1:" + port + path
       ],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH, HOME: dir, STRIPE_API_KEY: key, STRIPE_DEVICE_NAME: "hosting-trial" },
+        env: {
+          PATH: process.env.PATH, HOME: dir, STRIPE_API_KEY: key,
+          STRIPE_DEVICE_NAME: hosting ? "hosting-trial" : "ticket-trial"
+        },
         stdio: ["ignore", "pipe", "pipe"]
       }
     );
@@ -139,6 +149,7 @@ async function forwardEvents(port, key, events, launch) {
         });
       }
     });
+    if (!hosting) return { secret, stop };
     return { secret: callbackSecret({ ...process.env, HOSTING_STRIPE_WEBHOOK_SECRET: secret }), stop };
   } catch (error) {
     stop();
