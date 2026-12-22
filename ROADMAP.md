@@ -10,10 +10,10 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
 2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
-3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). Six local stress runs passed reconciliation. Repeat latency measurements on representative hardware. Five runs exceeded the proposed API target.
+3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). All six optimized local runs passed reconciliation and kept every successful API operation below 500 ms at p95. Repeat under sustained load on representative hardware.
 4. [P5.3 · Disaster recovery](docs/DISASTER_RECOVERY.md#local-results). Local recovery and missing-write detection passed. Repeat on independent hardware with off-host backups and physical scanners.
 5. [P5.4 · Multi-host provisioning](docs/CLOUD_PROVISIONING.md#local-results). Three generated mock plans and repeated local deployment passed. Each provider still needs an authorized live trial.
-6. **Next** · [P5.2 · Latency follow-up](docs/plans/BETA.md#load-and-recovery). Profile lottery entry and payment reconciliation, then repeat the same bursts and compare p95 by operation. Follow with the [paid self-hosting pilot](docs/plans/BETA.md#paid-ticket-sales).
+6. **Next** · [Paid self-hosting pilot](docs/plans/BETA.md#paid-ticket-sales). Rehearse enabling ticket payments on a self-hosted site, then verify the provider and admission flow. Schedule [sustained load checks](docs/plans/BETA.md#load-and-recovery) when independent hardware is available.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -139,7 +139,8 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 - [x] **P5.1 · Web replicas** · [Rehearse two web processes](docs/REPLICAS.md#run-local-checks) with private route lookups, key rotation, suspension and recovery after a registry outage.
 - [x] **P5.2 · Local sales and gate load** · [Measure two companies across two replicas](docs/LOAD_TESTING.md#local-measurements) with 1,000 visitors, 500 lottery entries, 100 buyers and 50 scanners. Check last-seat races, expired holds, late refunds, offline replay and mixed traffic against both databases.
 - [x] **P5.2 · Local registry outage** · Measure slow lookups, suspend one company and stop the reader. Reject all 150 interrupted writes, preserve suspension on restart, then reconcile purchases and admissions after retries.
-- [ ] **P5.2 · Latency follow-up** · Profile lottery registration and payment reconciliation. Repeat sustained traffic on representative infrastructure with a separate load generator. The proposed 500 ms API p95 target remains open.
+- [x] **P5.2 · Local API latency** · [Repeat six comparable stress runs](docs/LOAD_TESTING.md#local-measurements) after optimizing registration and checkout. Registration p95 reached 257–294 ms. The highest API p95 was 370 ms during mixed sales and admission.
+- [ ] **P5.2 · Sustained load** · Repeat on representative infrastructure with a separate load generator. Check p95 below 500 ms per successful API operation, reconcile every sale and admission, and measure provider delays separately.
 - [x] **P5.3 · Local host loss** · [Recover two companies on fresh volumes](docs/DISASTER_RECOVERY.md#local-results) from an encrypted copy. Reconcile billing, ownership and four signed admissions. Reopen the formerly active site after 24.316 seconds with no observed missing writes. Keep the suspended site closed.
 - [x] **P5.3 · Stale backup** · Detect one missing draft revision in 11.326 seconds. Keep both routes closed and API workers stopped.
 - [ ] **P5.3 · Independent host** · [Restore from off-host storage](docs/DISASTER_RECOVERY.md#recover-on-a-clean-machine) on a separate machine. Include real DNS, TLS, test inboxes, provider reconciliation and physical scanners. Record the full outage and missing writes per company.

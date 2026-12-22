@@ -29,7 +29,7 @@ After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.
 3. Report completions within **180 seconds** out of all first attempts. Include slower, incomplete and incorrect attempts. Record assistance and waiting time separately. Keep scripted runs, lottery draws and the [organizer's 15-minute trial](../ORGANIZER_TRIAL.md) separate.
 
-Proceed with the [P5.2 latency follow-up](#load-and-recovery) and [paid self-hosting preparation](#paid-ticket-sales) while arranging participants and an independent recovery host. Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
+Proceed with [paid self-hosting preparation](#paid-ticket-sales) while arranging participants and independent hosts for [load and recovery checks](#load-and-recovery). Before enabling live direct sales, repeat the [P0.5 admission check](../DEPLOYMENT.md#purchase-through-admission) using a direct purchase in place of the lottery draw.
 
 ## Company isolation
 
@@ -71,7 +71,9 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 **P5.2.** [Reproduce the load and recovery checks](../LOAD_TESTING.md) with two isolated companies, two web replicas, PostgreSQL, Redis and simulated payments. Six local stress runs reconciled direct purchases, lottery claims, late refunds and scanner admissions. All 150 writes attempted during each registry outage failed closed. Replaying the interrupted operations preserved the correct counts.
 
-**Performance follow-up.** Five of six runs exceeded the proposed 500 ms p95 for at least one successful API operation. Profile lottery entry and payment processing, repeat with a separate load driver on intended deployment hardware and include sustained traffic. Continue checking [company isolation](#company-isolation), inventory, admissions, errors, throughput and timing by operation. Keep HTML, provider delays, intentional rejections and injected failures separate. Use the [local results](../LOAD_TESTING.md#local-measurements) as a comparison point.
+**Local performance.** [Six baseline and six optimized runs](../LOAD_TESTING.md#local-measurements) used identical request counts. Registration p95 fell from 410–632 ms to 257–294 ms. The highest payment status p95 after registry recovery fell from 688 ms to 343 ms. All six optimized runs passed `--check-p95`.
+
+**Sustained load.** Repeat with a separate driver on intended deployment hardware. Require p95 below 500 ms for each successful API operation. Check [company isolation](#company-isolation), inventory, admissions, errors and throughput alongside latency. Track HTML, provider delays, intentional rejections and injected failures separately.
 
 **P5.3.** The [local host loss rehearsal](../DISASTER_RECOVERY.md#local-results) rebuilt both companies from an encrypted copy, reconciled [billing records](../SUBSCRIPTIONS.md#storage-and-recovery), verified ticket ownership and drained both simulated scanner queues. The active site reopened after 24.316 seconds with no observed missing writes. A second run detected one missing draft revision in 11.326 seconds and kept both sites closed.
 

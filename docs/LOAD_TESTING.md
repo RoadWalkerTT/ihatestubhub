@@ -10,8 +10,8 @@ Use a built checkout, Node.js, a local Docker engine and Compose with `--wait` s
 npm ci
 npm run build
 npm run trial:load
-npm run trial:load -- --stress
-npm run trial:load -- --stress --cold
+npm run trial:load -- --stress --check-p95
+npm run trial:load -- --stress --cold --check-p95
 ```
 
 Use `npm run --silent trial:load -- --stress --json` for an aggregate JSON report on standard output. The default control runs in CI. Larger profiles are opt-in. Check the revision, dirty flag, completed scenarios, HTTP errors and cleanup result before comparing timings. On an interrupted run allow the current workload to finish and cleanup to run.
@@ -39,9 +39,46 @@ Each run generates its own credentials, test identities, billing records, regist
 
 `waves` measures completed operations per second for each burst, including correctly rejected attempts. A purchase can involve several HTTP requests. `requests` separates HTTP status, count, requests per second and nearest-rank latency in milliseconds. A transport failure has status 0. Intended quota, duplicate, sold-out, suspension and outage responses appear separately from unexpected failures.
 
-The proposed **500 ms p95** applies to successful API operations. `api.aboveTarget` lists operations that exceeded it. HTML rendering and intentionally degraded registry tests are reported separately. Timing observations do not determine the exit code. Failed reconciliation, unexpected HTTP status, transport errors or failed cleanup cause a nonzero exit. A stopped run can have only partial results.
+The target is **p95 below 500 ms** for each successful API operation and HTTP status. The report rounds nearest-rank values up to whole milliseconds. A reported 500 ms fails. `api.aboveTarget` lists operations that miss the target. HTML, expected rejections and injected registry scenarios are reported separately.
+
+With `--check-p95`, any missed target makes the command exit nonzero after recording results and cleaning up. Without that flag timing is informational, so shared CI runners can check correctness independently. Failed reconciliation, unexpected HTTP status, transport errors or failed cleanup always cause a nonzero exit. A stopped run can have only partial results.
 
 ## Local measurements
+
+**All six optimized runs met the API target.** The highest per-operation p95 fell from 756 ms to 370 ms. Five of the six baseline runs missed the target. The optimized runs each recorded 6,122 measured requests, including 1,050 expected rejections and zero unexpected errors. HTTP counts by operation and status and the [reconciliation totals](#reconciliation-per-stress-run) matched the baseline in every run. Cleanup succeeded throughout.
+
+We compared clean revisions `e87a784` and `d6ef00f` on one Apple M5 with 10 logical CPUs, 32 GiB RAM, macOS arm64, Node.js 26.3.0 and Docker 29.10.2. Each revision ran six fresh stacks, alternating the standard and cold browsing profiles three times. Cold changes only the initial homepage connections. The optimized build also passed the small control. The six optimized stress runs took 9.471–10.606 seconds each including setup and cleanup.
+
+The table shows the range of **per-run p95** values and optimized HTTP throughput for selected operations. Each metric uses its own samples. A payment status request races a signed callback and its replay. Each group measures one request per buyer.
+
+| Operation | Baseline p95 (ms) | Optimized p95 (ms) | Optimized requests/s |
+| --- | ---: | ---: | ---: |
+| Lottery registration | 410–632 | 257–294 | 1641.3–1871.7 |
+| Winner checkout | 152–222 | 134–142 | 679.6–728.6 |
+| Lottery payment callback | 353–576 | 282–357 | 270.7–344.1 |
+| Lottery callback replay | 354–574 | 282–357 | 270.7–344 |
+| Lottery payment status | 355–577 | 282–357 | 270.5–343.8 |
+| Direct reservation | 329–396 | 203–301 | 319.5–462.3 |
+| Direct payment callback | 339–472 | 221–294 | 245.9–327 |
+| Direct payment status | 344–476 | 222–294 | 245.9–326.9 |
+| Mixed traffic reservation | 247–614 | 268–309 | 281.4–362.1 |
+| Mixed traffic admission | 340–756 | 270–319 | 155.8–183.4 |
+| Mixed traffic payment callback | 420–591 | 304–370 | 221.6–253.8 |
+| Mixed traffic payment status | 429–600 | 304–369 | 221.6–253.5 |
+| Reservation after recovery | 340–627 | 277–362 | 204.2–349.2 |
+| Payment status after recovery | 330–688 | 251–343 | 204–237.9 |
+| Public event catalog | 210–386 | 198–240 | 3940.3–4780.8 |
+
+### Changes measured
+
+- Registration checks the session, role revision, verification level, quantity and tier in the same statement as the insert. A shared event lock coordinates with the draw. A unique constraint still prevents repeat entries.
+- Each payment notification and browser request keeps its own verification. Within one company process, concurrent confirmations of the same checkout, session and payment intent share an in-progress settlement. Late refunds share a separate operation. Both release their result on completion or failure. Database locks and provider idempotency still protect retries from other workers.
+- Checkout uses the price and inventory locked for the transaction. It counts issued seats only when minting, uses a tier index and batches tickets and their audit records. A pending browser poll rechecks the latest sale without rewriting an unchanged status.
+- Concurrent public catalog reads share JSON serialization within one company and discard the result after the read completes.
+
+The six highest API p95 values in run order were 304, 350, 333, 337, 370 and 367 ms. Homepage HTML still took 903–974 ms at p95 before browser rendering. These short local bursts use simulated provider responses. Measure sustained traffic on intended hardware with a separate driver, and report external payment delays separately before setting capacity or service guarantees.
+
+## Original local measurements
 
 Revision `6648eff`, clean checkout. Apple M5, 10 logical CPUs, 32 GiB RAM, macOS arm64, Node.js 26.3.0, Docker 29.10.2 with 10 CPUs and about 7.75 GiB RAM. One control and six stress runs finished with successful cleanup. The stress runs each used a fresh stack and lasted 11.97–14.59 seconds including setup and teardown. The control is excluded from the ranges below.
 
@@ -100,4 +137,4 @@ All 1,000 homepage requests reused sockets in each standard run. All 1,000 opene
 
 Earlier exploratory runs exposed dropped connections and intermittent upstream failures during simultaneous arrivals. The measured revision bounds private requests awaiting headers per origin, resolves each forwarded API request once, shares in-flight public catalog reads within one company and commits lottery results atomically. Requests and writes are never automatically retried by the load client.
 
-Profile lottery entry, payment callbacks and queue waits separately on the intended host. Repeat with an independent load generator and longer sustained traffic. The slowest registration p95 was 777 ms. The homepage took up to 1,853 ms at p95 before client rendering. Keep latency and capacity estimates provisional until repeat runs on representative hardware meet the target. The [disaster recovery exercise](DISASTER_RECOVERY.md) covers replacement of the operator host and its protected data.
+On this original revision, the slowest registration p95 was 777 ms. The homepage took up to 1,853 ms at p95 before client rendering. See the [follow-up measurements](#local-measurements) for the optimized results and pending checks. The [disaster recovery exercise](DISASTER_RECOVERY.md) covers replacement of the operator host and its protected data.
