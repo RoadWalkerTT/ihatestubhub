@@ -12,7 +12,7 @@ Use a trusted Git checkout on Linux or macOS with Node.js 22 or newer, npm, Git,
 npm run trial:install
 ```
 
-The trial exports Git `HEAD`. Commit changes you want to test first. Each run gets a temporary home, an empty npm cache, generated credentials, a new Compose project and new storage. It shares host tools, the Docker engine and any cached image layers. It leaves the system trust store and DNS alone.
+The trial exports Git `HEAD`. Commit changes you want to test first. The archive test restricts the source package manifests and readiness script to the checkout owner. This checks that the non-root API image can read its required files after a private extraction. Each run gets a temporary home, an empty npm cache, generated credentials, a new Compose project and new storage. It shares host tools, the Docker engine and any cached image layers. It leaves the system trust store and DNS alone.
 
 1. Install locked dependencies, run the guided setup and check that only the website has a loopback port.
 2. Connect a loopback HTTPS proxy using a temporary certificate for a reserved test hostname. Reject a mismatched certificate name and check that an unrelated HTTP Host gets a 421 response.
@@ -30,6 +30,8 @@ On 2026-12-21, both scripted runs passed on the same Mac with Docker Desktop (En
 | --- | --- | --- |
 | `fb48854` | Fresh install, HTTPS, sign-in, publication, restart and restore | 60 s |
 | `cb67ace` to `fb48854` | Same checks plus upgrade and rollback | 105 s |
+
+On 2026-12-22 UTC, revision `49c65e3` passed in 56 s with owner-only permissions on source manifests and the readiness script. The runtime image reads the required files as its unprivileged user. This reproduced and fixed an installation failure after private checkout extraction. The follow-up run on `de3ac97` also passed, including publication, restart, backup, an inactive restore and cleanup. Its 113 s elapsed time included concurrent browser and database tests.
 
 These timings measure automation on an existing Docker host. They exclude public DNS, public certificate trust, real inbox delivery and first-time operator effort. Earlier cross-commit runs are historical results.
 

@@ -2,6 +2,8 @@
 
 Use the [roadmap](../../ROADMAP.md#beta-delivery-plan) for status. This plan orders the work by what can run locally and what needs people, devices or external services. All releases before v1.0.0 are Beta. The first required upgrade test starts from v1.0.0 and targets its successor.
 
+The [automated verification record](../BETA_VERIFICATION.md) lists reproducible results, including the checks required before a release. Use the [operator runbook](../OPERATIONS.md) for stop, recovery and reopening decisions.
+
 ## Fan purchase flow
 
 The [P2.4 implementation](../../ROADMAP.md#p24-fan-experience) has passed local scripted checks. Repeat these suites from a built checkout with Chromium and OpenSSL installed. Run the [participant trial](../FAN_TRIAL.md) separately.
@@ -46,6 +48,12 @@ npm run test:e2e -- e2e/companies.spec.ts e2e/roles.spec.ts e2e/organizer.spec.t
 
 **External verification remains open.** Repeat with two independent Stripe test accounts, separate signing secrets, approved inboxes and the intended email relays. Compare deliveries, charges, tickets and refunds with each company's records. Record counts and outcomes only. Keep credentials, codes, inbox addresses and payloads private.
 
+## Themes and integrations
+
+The v0.9 examples are in the source tree. On a built checkout, run `npm run test:e2e -- e2e/organizer.spec.ts` for [theme import and publication](../CUSTOMIZATION.md#versioned-theme-packages). Run `npm run test:storefronts` for the [WordPress and Shopify examples](../EMBEDDING.md#wordpress-and-shopify). Check a blocked frame as well as a successful ticket selection. Repeat in the operator's actual theme before installing either example.
+
+Use `npm run test:payments` for [adapter and recovery checks](../PAYMENT_ADAPTERS.md). Run `npm test` for the [pretix receiver and exchange lifecycle](../EXTERNAL_ISSUERS.md). Confirm a pending replacement is unusable and recovery cannot issue another voucher. Real authorization, customer delivery and venue admission need dedicated test accounts and equipment.
+
 ## Public v0.7 Beta
 
 The release owner needs an operator, venue staff, an HTTPS deployment, approved role-specific inboxes and the actual scanner devices. These checks can proceed alongside local engineering.
@@ -55,6 +63,8 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 | [Sign-in and delivery](../ORGANIZER.md#verify-email-sign-in) | Delivery time and correct role for each account. Confirm one-use codes and logout. In staging, interrupt and restore delivery and request a fresh code. |
 | [Physical readers](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | Results by phone, camera or keyboard reader, including low light, denied permission, expiry and multiple lanes. |
 | [Venue outage](../VENUE_SCANNING.md#rehearse-recovery-before-opening) | Reconcile disconnected scans after reconnect. Compare attendance with signed admissions and account for every duplicate and remaining queue. |
+
+The local HTTPS relay now simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. Verify the intended provider, proxy and inboxes independently.
 
 ## First-time users
 
@@ -73,13 +83,15 @@ The release owner needs an operator, venue staff, an HTTPS deployment, approved 
 
 **Local performance.** [Six baseline and six optimized runs](../LOAD_TESTING.md#local-measurements) used identical request counts. Registration p95 fell from 410–632 ms to 257–294 ms. The highest payment status p95 after registry recovery fell from 688 ms to 343 ms. All six optimized runs passed `--check-p95`.
 
-**Sustained load.** Repeat with a separate driver on intended deployment hardware. Require p95 below 500 ms for each successful API operation. Check [company isolation](#company-isolation), inventory, admissions, errors and throughput alongside latency. Track HTML, provider delays, intentional rejections and injected failures separately.
+**Sustained load.** The [local one-minute profile](../LOAD_TESTING.md#sustained-measurements) combines 500 entries, 100 buyers and 50 scans per wave. Two optimized runs passed with the slowest API p95 at 475 and 492 ms. Reproduce with `npm run trial:load -- --stress --sustained --check-p95`. Repeat with a separate driver on intended deployment hardware. Require p95 below 500 ms for each successful API operation. Check [company isolation](#company-isolation), inventory, admissions, errors and throughput alongside latency. Track HTML, provider delays, intentional rejections and injected failures separately.
 
-**P5.3.** The [local host loss rehearsal](../DISASTER_RECOVERY.md#local-results) rebuilt both companies from an encrypted copy, reconciled [billing records](../SUBSCRIPTIONS.md#storage-and-recovery), verified ticket ownership and drained both simulated scanner queues. The active site reopened after 24.316 seconds with no observed missing writes. A second run detected one missing draft revision in 11.326 seconds and kept both sites closed.
+**P5.3.** The [local host loss rehearsal](../DISASTER_RECOVERY.md#local-results) rebuilt both companies from an encrypted copy, reconciled [billing records](../SUBSCRIPTIONS.md#storage-and-recovery), verified ticket ownership and drained both simulated scanner queues. The latest run on `de3ac97` reopened the active site after 23.629 seconds with no observed missing writes. The stale backup check detected one missing draft revision in 9.330 seconds and kept both sites closed.
 
 Repeat the [recovery procedure](../DISASTER_RECOVERY.md#recover-on-a-clean-machine) on an independent host. Include backup retrieval, DNS and TLS, inbox and provider checks, physical scanner reconciliation and a separate record of the latest acknowledged writes. Measure total downtime and data loss per company before reopening approved routes.
 
 ## Optional managed hosting
+
+The [paid move rehearsal](../PAID_MIGRATION.md), [timer simulation](../SUBSCRIPTIONS.md#billing-timer-rehearsal) and [cost comparison](../MANAGED_HOSTING.md#compare-measured-and-actual-costs) run with synthetic data. Provider-bound migration remains disabled. Before enabling a paid move, verify provider account ownership, delayed callbacks, settlement and rollback with isolated installations.
 
 - **P3.5.** Use [two independent servers and physical scanners](../FIELD_REHEARSAL.md). Record the interruption, rollback, signed admission and device retirement results. Keep provider-bound moves out of the free-event exercise.
 - **P4.4.** Run the [operator timer](../SUBSCRIPTIONS.md#schedule-the-operator-command), confirm one invoice in an approved inbox, retry delivery and restore a separate protected snapshot. Reconcile the invoice and receipt before restarting the timer. [Automatic collection](../HOSTING_COLLECTION.md#verification-boundaries) remains sandbox-only.

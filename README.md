@@ -39,10 +39,10 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 | :--- | :--- | :--- | :--- | :--- |
 | **United States** (Closed-Loop) | `STRICT_FACE_VALUE` (`US-GA`) | `USD` (2-dec) | Stripe | FTC 16 C.F.R. Part 464 All-In Pricing, 100% face-value cap |
 | **United States** (6 Mandatory-Transfer States) | `US_TRANSFER_COMPLIANT` (`US-NY`, `CO`, `IL`, `VA`, `CT`, `UT`) | `USD` (2-dec) | Stripe | Statutory transferability allowed + FTC All-In Pricing |
-| **European Union** (France, Germany, Italy, Ireland) | `EU_FRANCE_STRICT`, `EU_GERMANY_FAIR`, `EU_ITALY_NOMINATIVO`, `EU_IRELAND_STRICT` | `EUR` (2-dec) | Adyen (PSD2 SCA) / Stripe | National resale caps (FR Art. 313-6-2, IE 2021 Act, IT AGCOM), PSD2 3DS2, GDPR Art. 17 erasure |
-| **United Kingdom** | `UK_FACE_VALUE_CAP` (`UK`) | `GBP` (2-dec) | Adyen / Stripe | UK face-value resale cap, upfront all-in pricing, UK GDPR Art. 17 |
-| **Taiwan** | `TW_REAL_NAME_STRICT` (`TW`) | `TWD` (0-dec) | TapPay / Stripe | Cultural Creative Industries Development Act §10-1 real-name KYC |
-| **Japan** | `JP_ANTI_SCALP_ACT` (`JP`) | `JPY` (0-dec) | Stripe / Adyen | Ticket Resale Prohibition Act mandatory statutory ticket disclosure |
+| **European Union** (France, Germany, Italy, Ireland) | `EU_FRANCE_STRICT`, `EU_GERMANY_FAIR`, `EU_ITALY_NOMINATIVO`, `EU_IRELAND_STRICT` | `EUR` (2-dec) | Stripe | National resale caps (FR Art. 313-6-2, IE 2021 Act, IT AGCOM), PSD2 3DS2, GDPR Art. 17 erasure |
+| **United Kingdom** | `UK_FACE_VALUE_CAP` (`UK`) | `GBP` (2-dec) | Stripe | UK face-value resale cap, upfront all-in pricing, UK GDPR Art. 17 |
+| **Taiwan** | `TW_REAL_NAME_STRICT` (`TW`) | `TWD` (0-dec) | Stripe | Cultural Creative Industries Development Act §10-1 real-name KYC |
+| **Japan** | `JP_ANTI_SCALP_ACT` (`JP`) | `JPY` (0-dec) | Stripe | Ticket Resale Prohibition Act mandatory statutory ticket disclosure |
 
 ---
 
@@ -107,8 +107,9 @@ flowchart LR
 ## Monorepo Layout
 
 - `packages/core` (`@ihatestubhub/core`): Jurisdiction Policy Engine, Ticket State Machine, Commit-Reveal Verifiable Lottery, and Open FairPass Ed25519 Crypto SDK (Node and Browser).
-- `packages/bridge-pretix` (`@ihatestubhub/bridge-pretix`): Reference External-Issuer bridge SDK verifying HMAC-SHA256 webhooks and syncing revocations/reissues with pretix primary box offices.
-- `apps/api` (`@ihatestubhub/api`): Hono HTTP API (`GET /openapi.json`), Drizzle PostgreSQL ledger (`node-postgres` / embedded `PGlite`), Redis/in-memory cluster coordinator, Stripe / Taiwan TapPay / Mock payment adapters, and OTP/Passkey RBAC auth.
+- The [pretix test bridge](docs/EXTERNAL_ISSUERS.md) verifies signed exchange notifications. Local tests simulate barcode rotation, a single-use voucher and retry after a lost response.
+- `apps/api` (`@ihatestubhub/api`): Hono HTTP API (`GET /openapi.json`), Drizzle PostgreSQL ledger (`node-postgres` / embedded `PGlite`), Redis/in-memory cluster coordinator, Stripe and mock payment adapters, and OTP/Passkey RBAC auth.
+- The hosted ticket pilot uses Stripe. Adyen and TapPay are test-only experiments. See [payment adapter requirements](docs/PAYMENT_ADAPTERS.md).
 - `apps/web` (`@ihatestubhub/web`): Next.js App Router portal featuring the Face-Value Exchange Pool, Verified Lottery with client-side Commit-Reveal auditor, Live QR FairPass Wallet, Browser Offline Ed25519 Gate Scanner, and Organizer Anti-Scalping Telemetry Dashboard.
 - `docs/research.md`: Industry teardown, scalper bypass threat model, and legal/payment analysis.
 - `docs/plans/2026-12-20-fair-ticketing-mvp.md`: MVP technical implementation plan.
@@ -193,6 +194,8 @@ For a persistent single-host rehearsal, use the [company operations guide](./doc
 
 Use one public JSON configuration per company to set the site name, logo, colors, typography, homepage, event artwork, navigation, footer, language, currency and visible screens. Start with the [example](./site.example.json) and follow the [customization guide](./docs/CUSTOMIZATION.md).
 
+Import the [Matchday theme](examples/themes/matchday.json) in Studio to preview a notice and FAQ before publishing. See the [versioned theme and extension format](docs/CUSTOMIZATION.md#versioned-theme-packages).
+
 ```sh
 cp site.example.json site.local.json
 export SITE_CONFIG_JSON="$(cat site.local.json)"
@@ -204,6 +207,8 @@ Export the same value in both terminals and restart the web and API processes. K
 ### Embed tickets on an existing site
 
 Use a [drop-in event list](./examples/tickets.html), a single-event button or the browser SDK to build your own listing. Visitors select tickets on your ticketing site. The [integration guide](./docs/EMBEDDING.md) covers HTML snippets, pagination, language options and the public catalog.
+
+Try the [WordPress shortcode and Shopify theme section](docs/EMBEDDING.md#wordpress-and-shopify). Both include a direct ticket link if the embedded view is unavailable.
 
 ### Docker Compose and cloud deployments
 
@@ -230,7 +235,9 @@ The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offli
 
 ## Roadmap
 
-[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. All six [P5.2 optimized local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions with API p95 below 500 ms. Sustained deployment testing remains open. The [P5.3 local recovery drill](docs/DISASTER_RECOVERY.md#local-results) rebuilt two companies and detected a stale backup. Independent-host verification remains open. [P5.4 local provisioning](docs/CLOUD_PROVISIONING.md#local-results) passed with three API stacks and two web replicas. Live checks remain open for all three clouds.
+The [Beta verification record](docs/BETA_VERIFICATION.md) separates automated results from field trials. Use the [operator runbook](docs/OPERATIONS.md) for self-hosted and managed installations.
+
+[Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a mobile purchase with simulated email and payment. The [three-minute first-time fan target](docs/FAN_TRIAL.md) still needs participants and a separate payment pilot. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. All six [P5.2 optimized local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions with API p95 below 500 ms. The [sustained local profile](docs/LOAD_TESTING.md#sustained-measurements) passed after further optimization. Repeat it with an independent load generator before setting production limits. The [P5.3 local recovery drill](docs/DISASTER_RECOVERY.md#local-results) rebuilt two companies and detected a stale backup. Independent-host verification remains open. [P5.4 local provisioning](docs/CLOUD_PROVISIONING.md#local-results) passed with three API stacks and two web replicas. Live checks remain open for all three clouds.
 
 The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
 
@@ -240,7 +247,7 @@ The next public Beta milestone is v0.7.0. It needs [email delivery and physical 
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
 | **v0.7.0 · In development** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions, offline retry recovery and conflict review |
 | **v0.8.0 · In development** | Independent company APIs and databases, delegated roles, domain verification, export isolation and scanner retirement |
-| v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
+| **v0.9.0 · In development** | Versioned themes, WordPress and Shopify examples, a payment adapter guide and a pretix test bridge |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |
 | v1.1.0+ | Native wallets, NFC readers and Helm deployment |
 

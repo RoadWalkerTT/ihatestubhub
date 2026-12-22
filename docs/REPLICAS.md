@@ -84,6 +84,8 @@ npm run managed:web
 
 Place the replica ports behind your HTTPS front end. Preserve the exact browser Host header. The website sends a separate server-side lookup with its own credential and a unique request ID. Neither browser cookies nor browser authorization headers enter the registry request. The selected API sees the company-scoped request without the reader credential. The web application does not cache a successful lookup across requests.
 
+**Reader transport.** Replicas use a dedicated Node HTTP request for each loopback lookup. A response must arrive within the lookup deadline, echo the request's unique reference and fit in a small JSON response. A redirect, an oversized or mismatched response, or an unavailable reader blocks the request. Remote readers still require HTTPS. Route decisions and failed writes are never replayed by this client.
+
 **Host boundaries.** Batch-created APIs bind to the local loopback interface. These replicas must share that host's network namespace. For a separate web host, expose the reader through a trusted private HTTPS proxy, set `COMPANY_REGISTRY_URL` to its HTTPS origin and [register reachable private HTTPS APIs](COMPANIES.md#register-and-activate). A remote reader URL rejects plaintext or loopback API routes. Keep registry traffic and internal API traffic off the public ingress. The [cloud rehearsal](CLOUD_PROVISIONING.md#local-results) exercises private HTTPS, certificate rotation and registry outages with three API stacks on one computer. Physical inter-host transport and live cloud infrastructure still need deployment-specific checks.
 
 ## Check operation and recovery

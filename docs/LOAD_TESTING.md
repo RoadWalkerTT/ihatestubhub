@@ -89,6 +89,25 @@ The table shows the range of **per-run p95** values and optimized HTTP throughpu
 
 The six highest API p95 values in run order were 304, 350, 333, 337, 370 and 367 ms. Homepage HTML still took 903–974 ms at p95 before browser rendering. These short local bursts use simulated provider responses. Measure sustained traffic on intended hardware with a separate driver, and report external payment delays separately before setting capacity or service guarantees.
 
+## Sustained measurements
+
+The 2026-12-22 UTC series used two local companies and the same 650 workers and 1,050 measured HTTP requests per wave throughout. The initial run used the code from `02a57aa`. The working tree also contained documentation edits. All results below use simulated providers.
+
+| Build | Active seconds | Waves | Registration p95 | Reservation p95 | Admission p95 | Highest payment callback, replay or status p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 60.689 | 79 | 418 ms | 523 ms | 501 ms | 339 ms |
+| Database and request validation changes | 60.107 | 76 | 424 ms | 554 ms | 522 ms | 382 ms |
+| With local registry changes, run 1 | 60.170 | 85 | 374 ms | 475 ms | 451 ms | 320 ms |
+| With local registry changes, run 2 | 60.292 | 82 | 389 ms | 492 ms | 470 ms | 331 ms |
+
+The initial run reconciled 39,500 entries, 7,900 purchases and 3,950 admissions. One intervening attempt stopped in the first sustained wave after a registration connection reset. It counted one transport failure, removed its temporary resources and returned a failing exit code. The next full run completed with zero unexpected errors but missed the same two latency targets. No failed requests were retried by the driver.
+
+The database changes combine per-event buyer limits, pending payments and remaining seats in the query following the tier lock. The gate takes the assignment lock before the ticket lock and saves the receipt, ticket and audit in one statement. Request validators are reused across calls.
+
+Revision `de3ac97` also moves loopback registry reads to Node's HTTP client. Every request still carries a fresh reference and an authenticated lookup. The concurrency limit per origin, suspension checks, credential rotation and HTTPS path remain in effect. The first run of that code completed 89,250 sustained HTTP requests. Both sites reconciled 42,500 entries, 8,500 purchases and 4,250 admissions in aggregate. The repeat completed 86,100 requests with 41,000 entries, 8,200 purchases and 4,100 admissions. Both runs finished with zero unexpected errors, successful cleanup and p95 below 500 ms for each successful API operation.
+
+The slowest operation was reservation, only 8 ms below target in the repeat. These are single-host measurements with simulated payment responses. The earlier connection reset did not recur and its cause remains unconfirmed. Confirm on representative infrastructure before using these results to size a deployment.
+
 ## Original local measurements
 
 Revision `6648eff`, clean checkout. Apple M5, 10 logical CPUs, 32 GiB RAM, macOS arm64, Node.js 26.3.0, Docker 29.10.2 with 10 CPUs and about 7.75 GiB RAM. One control and six stress runs finished with successful cleanup. The stress runs each used a fresh stack and lasted 11.97–14.59 seconds including setup and teardown. The control is excluded from the ranges below.

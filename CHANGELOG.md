@@ -8,6 +8,13 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 
 ## [Unreleased]
 
+- Added [versioned theme packages](docs/CUSTOMIZATION.md#versioned-theme-packages), a Matchday example and [WordPress and Shopify integrations](docs/EMBEDDING.md#wordpress-and-shopify).
+- Added [payment adapter checks](docs/PAYMENT_ADAPTERS.md) and an [exchange-only pretix test bridge](docs/EXTERNAL_ISSUERS.md). Unconfirmed issuer replacements stay unavailable at the gate. Adyen and TapPay experiments reject production and live settings and flag unconfirmed seller refunds for review.
+- Reduced database round trips for reservations and gate entry. Scoped admission locks the assignment and ticket before committing the ticket change, signed receipt and audit entry together.
+- Fixed non-root API startup after private checkout extraction. Expanded relay outage and admission tests for staff and fans.
+- Added [a paid migration rehearsal](docs/PAID_MIGRATION.md), [hosting cost comparisons](docs/MANAGED_HOSTING.md#compare-measured-and-actual-costs), a [billing timer rehearsal](docs/SUBSCRIPTIONS.md#billing-timer-rehearsal) and [sustained local traffic](docs/LOAD_TESTING.md#sustained-local-traffic).
+- Added the [operator runbook](docs/OPERATIONS.md) and [Beta verification record](docs/BETA_VERIFICATION.md).
+
 ### Optional managed hosting
 - Added an [interactive organizer trial](docs/HOSTING_COLLECTION.md#guided-check-on-one-computer) with separate diagnostics for card replacement and payment checks. The [operator-confirmed Stripe sandbox run](docs/HOSTING_COLLECTION.md#hosted-organizer-result) verified two card approvals, a signed payment with a 3D Secure challenge and withdrawal before renewal. A separate local simulation exercises the workflow without Stripe credentials.
 - Added [batch provisioning and private web replica lookups](docs/REPLICAS.md). Operators can preview new companies, retry incomplete builds and suspend an existing site during a batch. Web replicas reject stale or unavailable registry responses.

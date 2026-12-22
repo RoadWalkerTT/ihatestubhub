@@ -1,0 +1,42 @@
+# Automated Beta verification
+
+This record covers local checks on 2026-12-22 UTC. The [roadmap](../ROADMAP.md) tracks release decisions. The [execution plan](plans/BETA.md) lists the people, accounts and equipment required for field trials. The latest tag remains v0.6.0.
+
+## Reproduce the checks
+
+Use a disposable checkout, Node.js 22 or newer, OpenSSL, Chromium, local Docker with Compose and [Terraform](MULTICLOUD.md). Install locked dependencies with `npm ci`, run `npm run build` and install Chromium with `npx playwright install chromium`. Package installation, container pulls, provider plug-ins and the dependency audit can require network access. Leave deployment credentials and real inboxes disconnected. Run these checks sequentially. Browser tests share local ports, and compiling container images during the database suite can cause timeouts. Run the load generator on an otherwise idle machine.
+
+| Area | Commands from the repository root | Result |
+| --- | --- | --- |
+| Workspace | `npm run typecheck`, `npm test` | TypeScript passed. All 322 tests passed across repository checks, scripts, core, pretix and the ticket API. |
+| Provider recovery | `npm run test:providers`, `npm run test:payments` | 63 local provider tests plus HTTPS checks passed. A failed or redirected mail delivery allowed a fresh same-address login for six staff roles and three fan verification levels. The focused API run passed 94 tests. |
+| Website and entry | `npm run test:e2e`, `npm run test:fan` | 61 browser cases and seven focused fan cases passed. Each [direct and lottery purchase](DEPLOYMENT.md#purchase-through-admission) produced one order, one ticket and one signed admission after retries. Separate gate sessions reconciled an offline duplicate and retired both devices. |
+| Themes and embedding | `npm run test:storefronts` and the Studio tests in the browser suite | [Matchday](../examples/themes/matchday.json) import, mobile rendering and rollback passed. [WordPress and Shopify](EMBEDDING.md#wordpress-and-shopify) examples rendered locally and preserved a direct link with frames blocked. |
+| Issuer integration | `npm test` and `npm run test:payments` | The [pretix simulation](EXTERNAL_ISSUERS.md) withheld the replacement after a failed revocation and a lost voucher response. An administrator recovered it after restart. One voucher and one admission survived retries. |
+| Self-hosting | `npm run trial:install`, `npm run test:setup`, `npm run trial:paid` | [Private checkout installation](FRESH_INSTALL.md#local-results), fresh sign-in, publication, restart and restore passed. During a separate simulated pilot, one paid order, one active ticket before entry, one late refund, one admission and one rejected duplicate reconciled. The free site remained accessible. |
+| Companies and replicas | `npm run test:company`, `npm run test:containers`, `npm run trial:replicas` | Independent provisioning, backup mismatch rejection, recovery, permission changes, Redis isolation and private registry checks passed. |
+| Migration | `npm run test:setup` includes the local migration drill. Run `npm run trial:paid-migration` separately. | Local free-site rollback took 16.187 s. Interruption through verified source recovery took 34.894 s. The [simulated paid move](PAID_MIGRATION.md) ended with four paid orders, three active tickets, one revoked ticket, one released refund and no open checkouts. Operator moves still accept only free sites. |
+| Hosting operations | `npm run trial:billing`, `npm run trial:billing-timer`, `npm run --silent hosting:compare < examples/hosting-costs.json` | The [timer rehearsal](SUBSCRIPTIONS.md#billing-timer-rehearsal) rejected overlapping launches. Four relay attempts produced three unique messages, two matched receipts, one void and zero duplicate admissions. The [cost comparison](MANAGED_HOSTING.md#compare-measured-and-actual-costs) used synthetic rates and invoices. |
+| Optional hosting collection | `npm run trial:collection`, `npm run trial:recovery`, `npm run trial:hosted -- --simulate`, `npm run trial:consent` | Simulated hosted consent, authentication, withdrawal, signed callbacks, refunds, disputes and customer cleanup passed. Hosting billing remained separate from ticket payments. |
+| Sustained load | `npm run trial:load -- --stress --sustained --check-p95` | [P5.2 results](LOAD_TESTING.md#sustained-measurements) cover two optimized runs of 85 and 82 waves. All 175,350 sustained HTTP requests succeeded. Highest API p95 reached 475 and 492 ms respectively. Earlier runs include target misses and a connection reset. |
+| Disaster recovery | `npm run trial:disaster`, `npm run trial:disaster -- --gap` | [Two companies](DISASTER_RECOVERY.md#local-results) recovered on fresh local volumes. The final run on `de3ac97` reopened the active site in 23.629 s. The stale snapshot test detected one missing write after 9.330 s and left both sites closed. |
+| Deployment automation | `npm run test:cloud`, `npm run trial:cloud` | 22 Terraform checks passed across Google Cloud, AWS and Azure. [Local provisioning](CLOUD_PROVISIONING.md#local-results) preserved three company drafts, nine containers, three networks and three volumes across retries. Two replicas checked certificate rotation and route recovery. |
+
+The checks ran in stages during development. Revision `de3ac97` passed the clean installation in 113 s and the small load control with no unexpected errors. Two integration tests exceeded their five-second limit during an earlier run alongside Docker builds and Chromium. The full suite passed when run separately with the same timeout. Validate the release candidate again before tagging. The focused suites overlap the wider runs. Scripted fan and organizer timings establish that the paths work. Only first-time participants can establish the purchase and publication targets.
+
+## Release checks
+
+Run `npm run site:check` with the default settings and the public sample in `SITE_CONFIG_JSON`, followed by `npm run security:scan`, `node scripts/check-secrets.mjs --push` and `npm audit`. The push-mode scanner reads local commits without publishing. The audit reported zero known advisories in the dependency tree at the time of the run. Both website configurations passed. The repository and unpushed commits passed the privacy scan. A separate local check found no matches for the configured personal details or workstation paths across 388 text files outside the agreed CODEOWNERS exception.
+
+- The local browser and API checks cover company routing, stale sessions, denied roles, private exports, issuer retry permissions, wrong-gate rejection, signed receipts and payment replay. The gate and Studio tests use independent test services so each stays within the normal sign-in quota. Injecting an audit write failure rolled back the admission and left the original ticket active.
+- [Adyen and TapPay](PAYMENT_ADAPTERS.md) remain test-only. Production startup and live endpoint selection are rejected. Unconfirmed nonzero native seller refunds, including previously held ones, require review.
+- Review the release candidate, production access controls and operator settings before opening sales. A clean credential scan and dependency audit cannot establish deployment security. Keep manual overrides, test secrets and customer data out of any public evidence.
+
+## Remaining evidence
+
+1. **Public Beta** requires the intended mail service, staff and fan inboxes, physical scanners and a venue outage drill. The [temporary Hong Kong checkout](PAID_SELF_HOSTING.md#cloud-purchase-results) covered one assisted purchase and provider redelivery.
+2. **First-time use** requires independent installation, [organizer publication](ORGANIZER_TRIAL.md) in under 15 minutes and [first purchase](FAN_TRIAL.md) within three minutes. Record assistance separately.
+3. **Paid deployments** require an authorized domain, registered payment endpoints, intended mail relay, provider recovery and admission on physical equipment. Repeat company isolation with separate accounts. Validate each optional provider before enabling it.
+4. **Managed operations** require independent servers and scanners, a real invoice inbox and timer, actual cost records, off-host recovery, a separate load generator and individually authorized smoke tests on all three clouds. See the [operator runbook](OPERATIONS.md).
+
+No version-to-version upgrade is required through v1.0.0. Begin with [the release after v1.0.0](FRESH_INSTALL.md#release-upgrades-after-v100).

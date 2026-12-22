@@ -6,18 +6,21 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 **v0.6.0 is the latest tag.** The next public Beta milestone is v0.7.0. Its remaining checks cover email and venue entry. Work on later milestones can proceed in parallel. A checked box records only the environment and scenario named in that item.
 
+[Automated Beta verification](docs/BETA_VERIFICATION.md) covers the work that can run without a participant, real provider account or live infrastructure. The [operator runbook](docs/OPERATIONS.md) lists the evidence needed to open, pause and recover each service. Versions v0.7 through v0.9 remain untagged.
+
 **Development order**
 
 1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
 2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
-3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). All six optimized local runs passed reconciliation and kept every successful API operation below 500 ms at p95. Repeat under sustained load on representative hardware.
+3. [P5.2 · Load testing](docs/LOAD_TESTING.md#local-measurements). All six optimized local runs passed reconciliation and kept every successful API operation below 500 ms at p95. The [sustained local workload](docs/LOAD_TESTING.md#sustained-measurements) also met the target after changes to registration, purchase, gate and routing code. Repeat on representative hardware.
 4. [P5.3 · Disaster recovery](docs/DISASTER_RECOVERY.md#local-results). Local recovery and missing-write detection passed. Repeat on independent hardware with off-host backups and physical scanners.
 5. [P5.4 · Multi-host provisioning](docs/CLOUD_PROVISIONING.md#local-results). Three generated mock plans and repeated local deployment passed. Each provider still needs an authorized live trial.
 6. [P1 · Paid self-hosting](docs/PAID_SELF_HOSTING.md#local-results). Local installation, simulated ticket sales, refund and admission passed. The free site remained available through the pilot restart.
 7. [P0.4 · External services](docs/PAID_SELF_HOSTING.md#external-provider-results). Customer email, CLI-forwarded Stripe events, reservation expiry, paid Auto-Buy recovery and seller refund passed with a local API.
 8. [P0.4 · Public HTTPS trial](docs/PAID_SELF_HOSTING.md#public-trial-results). Hosted Checkout, registered Stripe webhook, payment recovery, provider redelivery and dispute freezing passed through a temporary public tunnel.
 9. [P0.4 · Cloud purchase](docs/PAID_SELF_HOSTING.md#cloud-purchase-results). A fan signed in by real email and bought a ticket on the Hong Kong pilot. The wallet showed the original ticket with a visible QR after an application restart and signed Stripe redelivery.
-10. **Next** · [P0.4 · Intended deployment](docs/plans/BETA.md#paid-ticket-sales). Repeat customer sign-in through purchase and recovery on the intended site's own mail service, proxy and storage before P0.5 physical admission. Schedule [sustained load checks](docs/plans/BETA.md#load-and-recovery) when independent hardware is available.
+10. [v0.9 · Themes and integrations](#v090--themes-and-integrations-p2-and-later). Studio import, embedded storefronts, payment contracts and a simulated issuer lifecycle passed locally. The [verification record](docs/BETA_VERIFICATION.md) also covers paid migration, scheduled billing and cost analysis.
+11. **Next** · [P0.4 · Intended deployment](docs/plans/BETA.md#paid-ticket-sales). Repeat customer sign-in through purchase and recovery on the intended site's own mail service, proxy and storage before P0.5 physical admission. Schedule [sustained load checks](docs/plans/BETA.md#load-and-recovery) when independent hardware is available.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -47,7 +50,7 @@ All versions before v1.0.0 are **Beta**. During Beta, verify fresh installations
 
 ### P0 launch checks
 
-The completed checks below use local simulations. The P1.4 organizer inbox test and P4.6 hosting subscription sandbox exercised different accounts and payment flows. The [ticket sales pilot](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) needs its own results.
+The checks below distinguish local simulations, the [ticket sales pilot](docs/DEPLOYMENT.md#customer-sign-in-and-primary-checkout) and the intended installation. P1.4 organizer mail and P4.6 hosting subscriptions use separate accounts and flows.
 
 - [x] Complete customer email enrollment, sign-in, sign-out and session recovery without an on-screen code. Require explicit organizer opt-in for email-only entry and preserve stricter event presets.
 - [x] For primary lottery wins, send buyers to Stripe Checkout and verify the provider session and payment before issuing tickets. Reuse open attempts and issue once across concurrent returns and webhooks.
@@ -66,7 +69,7 @@ The completed checks below use local simulations. The P1.4 organizer inbox test 
 - [x] **P0.4 · Public HTTPS trial** · [Complete hosted Checkout and verify the registered sandbox endpoint](docs/PAID_SELF_HOSTING.md#public-trial-results). After interrupted delivery and restart, organizer recovery and Stripe redelivery left one direct order and ticket. A disputed exchange froze seller settlement and blocked repeated release attempts.
 - [x] **P0.4 · Cloud purchase** · A [temporary Hong Kong deployment](docs/PAID_SELF_HOSTING.md#cloud-purchase-results) used the production website and API with PostgreSQL and Redis. One real inbox verification and one sandbox Checkout produced one paid order and one active ticket. The wallet and QR returned after restart and redelivery. Logout revoked access.
 - [ ] **P0.4 · Intended deployment** · Repeat [customer email](docs/DEPLOYMENT.md#test-inbox-and-customer-identity), hosted payment and [registered endpoint checks](docs/DEPLOYMENT.md#stripe-test-account) on the intended HTTPS installation with PostgreSQL, Redis and its own proxy. Trace a fan's full purchase and [verify recovery and holds](docs/DEPLOYMENT.md#payment-recovery-tests) there.
-- [x] **P0.5 · Local regression** · [Rehearse a purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
+- [x] **P0.5 · Local regression** · [Rehearse direct and lottery purchases through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
 - [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Repeat for direct sales. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
 
 #### Checks for optional providers
@@ -87,6 +90,7 @@ The [single-team installer](docs/SELF_HOSTING.md) defaults to free events. The [
 - [x] **P1.4 · Public verification tools** · Add [public DNS and certificate checks](docs/SELF_HOSTING.md#public-operator-check) with a fresh organizer login. Test private address rejection, local certificate rejection and cancellation.
 - [x] **P1.4 · Assisted public rehearsal** · Verify [public HTTPS and SMTP delivery](docs/FRESH_INSTALL.md#public-https-and-email-rehearsal) on a temporary subdomain. Check routing from the Hong Kong host and a separate machine. Automate login using an isolated mailbox, publish a free event, sign out, restart and restore a backup.
 - [x] **P1.4 · Assisted mobile sign-in** · A participant [received a real email and signed in over mobile data](docs/FRESH_INSTALL.md#assisted-mobile-sign-in). The server verified public HTTPS, a fresh organizer code and an active session. Public readiness passed again after restart.
+- [x] **P1.4 · Restricted checkout permissions** · [Start the non-root API after a private archive extraction](docs/FRESH_INSTALL.md#run-locally). Recheck HTTPS login, publication, restart and restore. Report missing database schema separately from lost connectivity.
 - [ ] **P1.4 · First-time operator verification** · Have a new operator [install on a separate machine](docs/FRESH_INSTALL.md#try-a-separate-host), configure mail and run `npm run setup -- verify-public`. In the same trial, publish a free event, check it after restart from a second network and rehearse backup restoration. [Record time, assistance and blockers](docs/FRESH_INSTALL.md#record-the-operator-result).
 - [x] **P1 · Paid self-hosting, local rehearsal** · [Configure an isolated ticket pilot](docs/PAID_SELF_HOSTING.md) without a hosting account. Check both sites, test-mode readiness, private sign-in, signed callback replay, pilot restart and simulated purchase through admission. Follow the [external checks](docs/PAID_SELF_HOSTING.md#external-checks-still-required) before enabling sales.
 
@@ -119,7 +123,9 @@ The Beta supports [lottery and direct sales](docs/ORGANIZER.md#choose-how-to-sel
 - [x] **P3.4 · Separate-server workflow** · [Rehearse encrypted migration and verified rollback](docs/MIGRATION.md) between isolated local installations. [Retire offline scanners](docs/VENUE_SCANNING.md#retire-scanners-before-moving-servers) and block transfer while reported devices or accepted assignments remain open.
 - [x] **P3.5 · Local preparation** · Time a clean rollback separately from fault tests. Check private activation, old session rejection, ticket and signed admission preservation, fresh sign-in and scanner access after a reverse move.
 - [ ] **P3.5 · Field verification** · Run the [timed two-server trial](docs/FIELD_REHEARSAL.md) with independent machines, verified transport, HTTPS routing and two physical scanners. Confirm one admission per ticket and record the interruption and rollback durations before moving a live team.
+- [x] **Paid migration · Offline check** · [Exercise encrypted transfer, recovery and reverse transfer](docs/PAID_MIGRATION.md) with pending orders, a held refund and simulated callbacks. Reject account mismatches and stale rollback.
 - [ ] **Paid migration** · Before supporting provider-bound moves, prove that callbacks, unsettled transactions and account ownership reconcile after transfer and rollback. Current migration supports free-event sites only.
+- [x] **Hosting costs · Local analysis** · [Collect resource samples and compare costs](docs/MANAGED_HOSTING.md#compare-measured-and-actual-costs) with a synthetic bill, including missing data.
 - [ ] **Hosting costs** · Compare P5.2 sales and scanning measurements against [actual hosting and support costs](docs/MANAGED_HOSTING.md#estimate-isolated-hosting-costs) before deciding whether to pool resources. Keep the isolated option.
 
 ### P4 · Subscriptions and platform administration
@@ -130,6 +136,7 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 - [x] **P4.2 · Organizer visibility** · Show plans, event usage and exportable invoices in [Hosting](docs/ORGANIZER.md#review-hosting-invoices) for organizers and finance staff. Keep self-hosting independent.
 - [x] **P4.3 · Service continuity** · Limit only new event creation. Rehearse simultaneous requests, an overdue account, gate and sync activity, ticket callbacks, data access, recovery and the upgrade of an existing stack locally.
 - [x] **P4.4 · Billing operations rehearsal** · Add [opt-in scheduling and delivery](docs/SUBSCRIPTIONS.md#schedule-the-operator-command), independent receipt matching and private snapshots. The [local rehearsal](docs/SUBSCRIPTIONS.md#local-checks) verifies two missed renewals, a lost relay reply, cancellation and a missing billing file during admission, including duplicate rejection after recovery.
+- [x] **P4.4 · Local schedule** · [Rehearse the shipped timer command](docs/SUBSCRIPTIONS.md#billing-timer-rehearsal) with a private local relay. Check concurrent launch rejection, retry, deduplication, recovery and opt-out.
 - [ ] **P4.4 · Deployment check** · Before enabling a real company, confirm a timer run on the operator host, receipt in an approved test inbox, relay deduplication and restoration of a separate protected backup.
 - [x] **P4.5 · Local collection rehearsal** · Rehearse [optional automatic hosting payments](docs/HOSTING_COLLECTION.md) for a disposable company. Check duplicate and delayed callbacks, ambiguous responses, declines, explicit retry, cancellation and return to manual billing. Keep ticket payments separate.
 - [x] **P4.5 · External sandbox verification** · The [dedicated Stripe sandbox trial](docs/HOSTING_COLLECTION.md#external-verification-result) confirmed one USD 19 test payment, a signed callback, repeat billing without a duplicate, cancellation and customer cleanup.
@@ -147,9 +154,10 @@ Manual billing is the default. [Automatic collection](docs/HOSTING_COLLECTION.md
 - [x] **P5.2 · Local sales and gate load** · [Measure two companies across two replicas](docs/LOAD_TESTING.md#local-measurements) with 1,000 visitors, 500 lottery entries, 100 buyers and 50 scanners. Check last-seat races, expired holds, late refunds, offline replay and mixed traffic against both databases.
 - [x] **P5.2 · Local registry outage** · Measure slow lookups, suspend one company and stop the reader. Reject all 150 interrupted writes, preserve suspension on restart, then reconcile purchases and admissions after retries.
 - [x] **P5.2 · Local API latency** · [Repeat six comparable stress runs](docs/LOAD_TESTING.md#local-measurements) after optimizing registration and checkout. Registration p95 reached 257–294 ms. The highest API p95 was 370 ms during mixed sales and admission.
+- [x] **P5.2 · Local sustained load** · [Run 650 workers for a continuous minute](docs/LOAD_TESTING.md#sustained-measurements). Two optimized runs reconciled 83,500 entries, 16,700 paid orders and 8,350 admissions in total. The highest successful API p95 per run was 475 ms and 492 ms. The record includes earlier misses and an interrupted run.
 - [ ] **P5.2 · Sustained load** · Repeat on representative infrastructure with a separate load generator. Check p95 below 500 ms per successful API operation, reconcile every sale and admission, and measure provider delays separately.
-- [x] **P5.3 · Local host loss** · [Recover two companies on fresh volumes](docs/DISASTER_RECOVERY.md#local-results) from an encrypted copy. Reconcile billing, ownership and four signed admissions. Reopen the formerly active site after 24.316 seconds with no observed missing writes. Keep the suspended site closed.
-- [x] **P5.3 · Stale backup** · Detect one missing draft revision in 11.326 seconds. Keep both routes closed and API workers stopped.
+- [x] **P5.3 · Local host loss** · [Recover two companies on fresh volumes](docs/DISASTER_RECOVERY.md#local-results) from an encrypted copy. Reconcile billing, ownership and four signed admissions. Reopen the formerly active site after 23.629 seconds with no observed missing writes. Keep the suspended site closed.
+- [x] **P5.3 · Stale backup** · Detect one missing draft revision in 9.330 seconds. Keep both routes closed and API workers stopped.
 - [ ] **P5.3 · Independent host** · [Restore from off-host storage](docs/DISASTER_RECOVERY.md#recover-on-a-clean-machine) on a separate machine. Include real DNS, TLS, test inboxes, provider reconciliation and physical scanners. Record the full outage and missing writes per company.
 - [x] **P5.4 · Local provisioning** · [Generate isolated Terraform directories](docs/CLOUD_PROVISIONING.md) for Cloud Run, ECS on Fargate and Container Apps. Run mock plans with generated inputs and repeat three local deployments without creating duplicate containers, volumes or networks.
 - [x] **P5.4 · Private HTTPS rehearsal** · Check two web replicas, three scoped APIs, a delayed registration, certificate rotation and registry recovery on one computer. Preserve emergency suspension on retry.
@@ -187,6 +195,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] [Scanner test](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) for organizers and staff with a downloadable practice QR. Browser coverage includes camera decoding, keyboard input, mismatches and camera shutdown.
 - [x] Two offline browser profiles submitted the same ticket concurrently after reconnecting. One admission and one supervisor-reviewed duplicate were recorded.
 - [x] [Local HTTPS sign-in check](docs/ORGANIZER.md#verify-email-sign-in) for administrators, all four delegated roles and gate staff using a simulated mail relay. CI runs it after building.
+- [x] Rehearse failed delivery, redirect refusal, same-address sign-in recovery and logout locally for six staff roles and three fan verification levels.
 
 ### Remaining before a public v0.7 release
 
@@ -218,17 +227,18 @@ The [P5.3 and P5.4 checks](#p5-scaling-and-cloud-operations) also cover v0.8 hos
 
 ## v0.9.0 · Themes and integrations (P2 and later)
 
-- [ ] Version the theme and extension interfaces and publish a reusable theme example.
-- [ ] Document how to add a payment adapter and verify it against the relevant P0 scenarios.
-- [ ] Publish WordPress and Shopify examples using the [existing embed tools](docs/EMBEDDING.md).
-- [ ] Document a connection to another ticket issuer and verify its ticket lifecycle.
+- [x] Ship [versioned themes and extension slots](docs/CUSTOMIZATION.md#versioned-theme-packages) with a reusable [Matchday theme](examples/themes/matchday.json). Check mobile preview, safe rendering and rollback.
+- [x] Document [how to add a payment adapter](docs/PAYMENT_ADAPTERS.md). Verify the hosted contract with Stripe fixtures, P0 payment recovery and admission. Keep experimental providers out of live sales.
+- [x] Include [WordPress and Shopify examples](docs/EMBEDDING.md#wordpress-and-shopify). Render both locally and test browser handoff and fallback links. Store installation remains site-specific.
+- [x] Document [a pretix test connection](docs/EXTERNAL_ISSUERS.md). Simulate barcode rotation, a lost voucher response, restart and one admission. Live issuer delivery and independent entry systems still need field validation.
 
 ## v1.0.0 · Production readiness for self-hosting and optional hosting
 
 - [ ] Confirm staff and customer access, DNS and HTTPS on each intended deployment. Complete the applicable [P0 checks](#p0-launch-checks) for ticket sales, refunds and webhook recovery.
-- [ ] Review security and resolve release-blocking findings.
+- [x] Run [automated release checks](docs/BETA_VERIFICATION.md) for dependency advisories, repository privacy, permissions, company isolation, payment recovery and issuer confirmation.
+- [ ] Review security on the release candidate and resolve release-blocking findings.
 - [ ] Publish measured [P5 results](#p5-scaling-and-cloud-operations) for peak sales, gate entry, restore, disaster recovery and authorized smoke tests on all three clouds.
-- [ ] Publish operator runbooks with tested limits, recovery steps and remaining restrictions for self-hosted and managed installations.
+- [x] Include the [operator runbook](docs/OPERATIONS.md) with tested limits, recovery steps and remaining restrictions for self-hosted and managed installations.
 
 ## After v1.0.0
 

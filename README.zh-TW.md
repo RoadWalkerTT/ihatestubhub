@@ -33,10 +33,10 @@ v1.0.0 之前的所有版本均為 **Beta 測試版**。[跨版本升級測試](
 | :--- | :--- | :--- | :--- | :--- |
 | **美國（封閉場次）** | `STRICT_FACE_VALUE`（`US-GA`） | `USD`（2 位小數） | Stripe | FTC 16 C.F.R. Part 464 全包透明標價、原價 100% 上限 |
 | **美國（6 強制轉讓州）** | `US_TRANSFER_COMPLIANT`（`US-NY`、`CO`、`IL`、`VA`、`CT`、`UT`） | `USD`（2 位小數） | Stripe | 保障法定轉讓權 + FTC 全包透明標價 |
-| **歐盟（法、德、義、愛爾蘭）** | `EU_FRANCE_STRICT`、`EU_GERMANY_FAIR`、`EU_ITALY_NOMINATIVO`、`EU_IRELAND_STRICT` | `EUR`（2 位小數） | Adyen（PSD2 SCA）/ Stripe | 法國刑法 313-6-2、愛爾蘭 2021 法案、義大利 AGCOM 實名制、PSD2 強驗證、GDPR 第 17 條抹除 |
-| **英國** | `UK_FACE_VALUE_CAP`（`UK`） | `GBP`（2 位小數） | Adyen / Stripe | 英國原價上限規範、全包標價、UK GDPR 第 17 條抹除 |
-| **台灣** | `TW_REAL_NAME_STRICT`（`TW`） | `TWD`（0 位小數） | TapPay / Stripe | 文化創意產業發展法 §10-1 實名制防黃牛 |
-| **日本** | `JP_ANTI_SCALP_ACT`（`JP`） | `JPY`（0 位小數） | Stripe / Adyen | 特定興行入場券禁止不正轉賣法強制票面警語 |
+| **歐盟（法、德、義、愛爾蘭）** | `EU_FRANCE_STRICT`、`EU_GERMANY_FAIR`、`EU_ITALY_NOMINATIVO`、`EU_IRELAND_STRICT` | `EUR`（2 位小數） | Stripe | 法國刑法 313-6-2、愛爾蘭 2021 法案、義大利 AGCOM 實名制、PSD2 強驗證、GDPR 第 17 條抹除 |
+| **英國** | `UK_FACE_VALUE_CAP`（`UK`） | `GBP`（2 位小數） | Stripe | 英國原價上限規範、全包標價、UK GDPR 第 17 條抹除 |
+| **台灣** | `TW_REAL_NAME_STRICT`（`TW`） | `TWD`（0 位小數） | Stripe | 文化創意產業發展法 §10-1 實名制防黃牛 |
+| **日本** | `JP_ANTI_SCALP_ACT`（`JP`） | `JPY`（0 位小數） | Stripe | 特定興行入場券禁止不正轉賣法強制票面警語 |
 
 介面內建 **5 語系即時切換**（`EN`、`繁中`、`FR`、`DE`、`日本語`），並支援原生 `Intl.NumberFormat` 多幣別格式顯示。
 
@@ -74,8 +74,9 @@ v1.0.0 之前的所有版本均為 **Beta 測試版**。[跨版本升級測試](
 [雲端部署架構圖](./docs/MULTICLOUD.md#deployment-architecture) 說明 Google Cloud、AWS 與 Azure 如何將請求轉送至網頁與 API 容器，以及 API 如何連線至 PostgreSQL 和 Redis。
 
 - `packages/core`（`@ihatestubhub/core`）：跨區法規策略引擎、不可逆票券狀態機、Commit-Reveal 可驗證抽籤演算法、Open FairPass Ed25519 離線驗票 SDK（Node 與瀏覽器共用）。
-- `packages/bridge-pretix`（`@ihatestubhub/bridge-pretix`）：外部售票系統橋接參考 SDK，驗證 HMAC-SHA256 簽章並將原價換手事件同步至 `pretix` 執行條碼作廢與補發。
-- `apps/api`（`@ihatestubhub/api`）：Hono HTTP API（含 `GET /openapi.json` 規格書）、Drizzle PostgreSQL 帳本（正式 `node-postgres` 與本機免 Docker `PGlite`）、Redis 叢集分散式鎖與限流器、Stripe / 台灣 TapPay / Mock 金流介面、OTP/Passkey 與 RBAC 權限控管，以及 Stripe Webhook 拒付凍結引擎。
+- [pretix 測試橋接器](./docs/EXTERNAL_ISSUERS.md)只處理原價換手。已用模擬服務驗證簽章、舊條碼輪替、單次換票券及重試，實際場館仍需驗證。
+- `apps/api`（`@ihatestubhub/api`）：Hono HTTP API（含 `GET /openapi.json` 規格書）、Drizzle PostgreSQL 帳本（正式 `node-postgres` 與本機免 Docker `PGlite`）、Redis 叢集分散式鎖與限流器、Stripe 及模擬金流介面、OTP/Passkey 與 RBAC 權限控管，以及 Stripe Webhook 拒付凍結引擎。
+- 託管結帳試點採用 Stripe。Adyen 和 TapPay 只供非正式環境測試。詳見[金流介面指南](./docs/PAYMENT_ADAPTERS.md)。
 - `apps/web`（`@ihatestubhub/web`）：Next.js App Router 營運控制台，包含原價交換池與 US-NY 受控轉讓、實名抽籤與瀏覽器端 Commit-Reveal 公平性獨立驗證器、即時 QR FairPass 錢包、瀏覽器離線 Ed25519 驗票與批次對帳及主辦方反黃牛數據儀表板。
 - [docs/research.md](./docs/research.md)：完整產業調研、黃牛繞過威脅模型與金流法規拆解報告。
 - [docs/plans/2026-12-20-fair-ticketing-mvp.md](./docs/plans/2026-12-20-fair-ticketing-mvp.md)：MVP 技術實作規劃書。
@@ -110,6 +111,8 @@ npm run dev:web
 
 每個部署環境可使用一份公開的 JSON 設定，調整站名、標誌、配色、字型、首頁文案、活動圖片、導覽列、頁尾、預設語言和幣別，並選擇要顯示的功能。請參閱[設定範例](./site.example.json)與[自訂指南](./docs/CUSTOMIZATION.md)。
 
+主辦方可在工作室匯入[比賽日範本](./examples/themes/matchday.json)，預覽公告和常見問題後再發布。詳見[佈景主題與擴充格式](./docs/CUSTOMIZATION.md#versioned-theme-packages)。
+
 ```sh
 cp site.example.json site.local.json
 export SITE_CONFIG_JSON="$(cat site.local.json)"
@@ -121,6 +124,8 @@ npm run site:check
 ### 在既有網站嵌入售票功能
 
 可嵌入[活動清單](./examples/tickets.html)或單一活動按鈕，也可使用瀏覽器 SDK 自訂版面。訪客選擇活動後會在售票網站完成選票和結帳。[整合指南](./docs/EMBEDDING.md)包含 HTML 範例、分頁、語言選項與公開活動資料介面。
+
+[WordPress 短代碼及 Shopify 主題區段](./docs/EMBEDDING.md#wordpress-and-shopify)均附原始碼。即使無法嵌入，訪客仍可透過連結前往售票網站。
 
 ### Docker Compose 與雲端部署
 
@@ -147,11 +152,13 @@ v0.7 開發版提供[主辦方工作室](http://localhost:3000/organizer)。本�
 
 ## 開發路線圖
 
-下一項開發重點是 [P2.4 球迷購票體驗](./ROADMAP.md#p24-fan-experience)。先讓手機用戶登入後保留已選場次、票種和張數，再加入獨立活動頁、可選的先到先得售票模式及 React 元件。目標是讓首次購票的球迷[在 3 分鐘內完成直接購票](./docs/plans/BETA.md#first-purchase-trial)，仍待真人驗證。
+[Beta 驗證紀錄](./docs/BETA_VERIFICATION.md)列出自動測試結果及仍需場地、參與者或外部服務的項目。自架和代管站點可參閱[營運手冊](./docs/OPERATIONS.md)。
+
+[P2.4 球迷購票體驗](./ROADMAP.md#p24-fan-experience)已支援手機登入後保留選票、獨立活動頁、先到先得售票及 React 元件。首次購票的球迷能否[在 3 分鐘內完成直接購票](./docs/plans/BETA.md#first-purchase-trial)，仍待真人驗證。
 
 - **v0.6.0** 提供品牌網站設定、嵌入式售票元件、瀏覽器 SDK、閘口驗票回執，以及通過本機測試的三大雲端部署範本。
 - **v0.7.0 開發中** 已提供視覺化網站編輯、驗票員邀請及離線衝突處理。公開測試前仍需驗證各角色的電郵收發、實體掃描裝置及現場斷網復原。
-- **v0.8.0 至 v1.0.0** 依序規劃多公司資料隔離、佈景主題與外掛、正式環境驗證和災難復原演練。原生錢包與 NFC 驗票列入後續規劃。
+- **v0.8.0 至 v1.0.0** 多公司隔離、佈景主題、商店嵌入及災難復原已完成本機測試。仍需在獨立環境實測及完成安全審查。原生錢包與 NFC 驗票列入後續規劃。
 
 新手獨立安裝和 15 分鐘內發布活動都待真人驗證。售票收款另需完成 [P0 購票至入場測試](./ROADMAP.md#p0-launch-checks)。
 
