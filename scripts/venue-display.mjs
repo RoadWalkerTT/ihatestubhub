@@ -68,7 +68,7 @@ export const displayHtml = String.raw`<!doctype html>
     <h1 id="title" aria-live="polite">配對一部手機</h1>
     <ol id="guide">
       <li>用手機的<b>系統相機</b>掃描左方配對碼，開啟連結。</li>
-      <li>保持手機瀏覽器分頁開啟，等候這裏顯示 Direct 門票。</li>
+      <li>若配對失敗，重新掃描最新的配對碼。配對後請保持同一分頁開啟。</li>
       <li>接下來在手機的<b>驗票器</b>內掃描每張票。請勿截圖或分享任何二維碼。</li>
     </ol>
     <div id="stats" hidden>
@@ -197,6 +197,7 @@ export const displayHtml = String.raw`<!doctype html>
     } else {
       title = "在線驗票 · " + name;
       steps = [open, "按" + camera + "，允許相機權限並掃描左方測試票。", "讀取成功後按" + commit + "，等候入場確認。"];
+      if (selected === 0) steps.push("首次入場後留在 Direct，立即重掃同一張票並再次核銷。");
     }
     $("stage").textContent = passed ? "最後核對" : "驗票進度　" + completed.filter(Boolean).length + " / 3";
     if ($("title").textContent !== title) {
@@ -204,8 +205,10 @@ export const displayHtml = String.raw`<!doctype html>
       $("guide").innerHTML = steps.map(step => "<li>" + step + "</li>").join("");
     }
     const issue = total("pending") + total("conflicts");
-    $("progress").className = issue || finishError ? "warn" : "";
+    const missedRepeat = selected !== 0 && rows[0].admitted === 1 && !rows[0].duplicates;
+    $("progress").className = issue || finishError || missedRepeat ? "warn" : "";
     $("progress").textContent = finishError ? "尚未確認完成，請核對數字後再試。" :
+      (missedRepeat ? "請返回 Direct 重掃並再次核銷。　" : "") +
       "待同步 " + total("pending") + "　衝突 " + total("conflicts") + "　Direct 重複拒絕 " + rows[0].duplicates;
     $("finish").disabled = !online || sending || !ready;
   }

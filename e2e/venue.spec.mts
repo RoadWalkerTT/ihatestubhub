@@ -70,11 +70,26 @@ test("one paired phone admits direct and lottery tickets, syncs one offline scan
       await expect(page.getByText(/Gate data updated/)).toBeVisible();
     };
     expect((await context.request.get(origin + "/staff")).status()).toBe(404);
-    // The real pairing page exchanges its URL fragment for a Secure cookie.
-    await page.goto(gateway.pairingUrl(), { waitUntil: "commit" }).catch(() => {
+    // A phone may open the pairing page before receiving the QR fragment.
+    // Retry in the same document without putting the secret in a navigation log.
+    let pairLoads = 0;
+    page.on("request", req => {
+      if (req.isNavigationRequest() && new URL(req.url()).pathname === "/pair") pairLoads++;
+    });
+    const valid = new URL(gateway.pairingUrl()).hash;
+    const scanFragment = (hash: string) => page.evaluate(value => {
+      location.hash = value;
+    }, hash).catch(() => { throw new Error("Pairing retry unavailable."); });
+    await page.goto(origin + "/pair", { waitUntil: "commit" }).catch(() => {
       throw new Error("Pairing page unavailable.");
     });
+    await expect(page.getByText(/配對碼不完整/)).toBeVisible();
+    await scanFragment("0".repeat(64));
+    await expect(page.getByText(/配對碼無效或已過期/)).toBeVisible();
+    expect((await gateway.state()).paired).toBe(false);
+    await scanFragment(valid);
     await expect.poll(() => page.url() === origin + "/staff").toBe(true);
+    expect(pairLoads).toBe(1);
     await expect(button("Open scanner")).toHaveCount(3);
     expect((await gateway.state()).paired).toBe(true);
     expect((await context.request.get(origin + "/pair")).status()).toBe(404);

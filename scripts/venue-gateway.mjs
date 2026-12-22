@@ -8,17 +8,35 @@ const random = () => randomBytes(32).toString("hex");
 const session = "__Host-venue-trial";
 const pairing = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>驗票演練</title><body><p>正在連接驗票裝置…</p>
+<title>驗票演練</title><body><p role="status">正在連接驗票裝置…</p>
 <script>
-(async () => {
+const message = document.querySelector("p");
+let busy = false;
+async function pair() {
+  if (busy) return;
   const code = location.hash.slice(1);
   history.replaceState(null, "", "/pair");
-  if (/^[a-f0-9]{64}$/.test(code)) {
+  if (!/^[a-f0-9]{64}$/.test(code)) {
+    message.textContent = "配對碼不完整。請用手機原生相機重新掃描，直接在瀏覽器開啟。";
+    return;
+  }
+  busy = true;
+  message.textContent = "正在連接驗票裝置…";
+  try {
     const result = await fetch("/pair", { method: "POST", body: code, redirect: "error" });
     if (result.ok) return location.replace("/staff");
+    message.textContent = result.status === 403
+      ? "配對碼無效或已過期。請重新掃描 Mac 上最新的配對碼。"
+      : "配對入口已關閉或暫時無法使用。請查看 Mac 上的演練狀態。";
+  } catch {
+    message.textContent = "配對連線中斷。請確認網絡及 Mac 上的配對狀態。";
   }
-  throw Error();
-})().catch(() => document.querySelector("p").textContent = "配對未完成，請掃描 Mac 上最新的配對碼。");
+  busy = false;
+  if (location.hash) void pair();
+}
+// A scanner may reopen the same tab, changing only the URL fragment.
+window.addEventListener("hashchange", pair);
+void pair();
 </script></body></html>`;
 
 export async function localServer(handle) {

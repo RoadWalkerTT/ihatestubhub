@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { venueConsole } from "../scripts/venue-console.mjs";
 
 test("the operator display keeps tickets private and waits for verified scanner retirement", async ({ browser }) => {
-  let done = false, paired = false, ready = false, generated = 0;
+  let done = false, paired = false, ready = false, generated = 0, directAdmitted = false;
   const panel = await venueConsole({
     fixture: { pass: () => "synthetic-pass-" + ++generated },
     gateway: {
@@ -10,7 +10,8 @@ test("the operator display keeps tickets private and waits for verified scanner 
       state: async () => ({
         ready, paired,
         events: ["Direct", "Lottery", "Offline"].map((name, i) => ({
-          name, orders: 1, tickets: 1, admitted: Number(ready), receipts: Number(ready),
+          name, orders: 1, tickets: 1, admitted: Number(ready || (i === 0 && directAdmitted)),
+          receipts: Number(ready || (i === 0 && directAdmitted)),
           pending: 0, conflicts: 0, duplicates: Number(ready && i === 0),
           offline: Number(ready && i === 2), retired: Number(ready)
         }))
@@ -31,9 +32,13 @@ test("the operator display keeps tickets private and waits for verified scanner 
     expect((await context.request.get(panel.origin + "/pass/0.png")).status()).toBe(404);
     paired = true;
     await expect(qr).toHaveAttribute("src", "/pass/0.png");
+    await expect(page.getByText(/首次入場後留在 Direct/)).toBeVisible();
+    directAdmitted = true;
+    await expect(page.getByRole("heading", { name: /重掃同一張 Direct/ })).toBeVisible();
     expect((await context.request.get(panel.origin + "/pair.png")).status()).toBe(404);
     await page.getByRole("button", { name: /Offline/ }).click();
     await expect(qr).toHaveAttribute("src", "/pass/2.png");
+    await expect(page.locator("#progress")).toContainText("請返回 Direct 重掃");
     const rect = await qr.boundingBox();
     expect(rect!.width).toBeGreaterThan(300);
     expect(rect!.y + rect!.height).toBeLessThanOrEqual(720);
@@ -46,6 +51,7 @@ test("the operator display keeps tickets private and waits for verified scanner 
     ready = true;
     expect((await complete("https://other.example.invalid")).status()).toBe(403);
     await expect(finish).toBeEnabled();
+    await expect(page.locator("#progress")).not.toContainText("請返回 Direct 重掃");
     await finish.click();
     await expect.poll(() => done).toBe(true);
     await expect(qr).toHaveCount(0);
