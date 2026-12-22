@@ -92,7 +92,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
         eventId: "evt_1",
         idempotencyKey: "ord_fail"
       })
-    ).rejects.toThrow(/TapPay API error \(421\): Card declined/);
+    ).rejects.toThrow(/TapPay declined the request/);
   });
 
   it("serializes overlapping critical sections via DistributedLock", async () => {

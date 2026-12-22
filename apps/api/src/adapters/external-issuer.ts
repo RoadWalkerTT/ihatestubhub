@@ -6,6 +6,7 @@ import crypto from "node:crypto";
  * the ihatestubhub closed-loop face-value exchange engine via HMAC-SHA256 signed webhooks.
  */
 export interface ExternalIssuerAdapter {
+  assertDestination?(webhookUrl: string): void;
   notifyTicketRevoked(input: {
     webhookUrl: string;
     eventId: string;
@@ -33,6 +34,12 @@ export function signExternalIssuerWebhook(
   return `t=${timestampUnixSec},v1=${sig}`;
 }
 
+export function validIssuerUrl(value: string) {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash &&
+    url.href === value;
+}
+
 export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
   public readonly dispatchedEvents: Array<{
     payload: Record<string, unknown>;
@@ -42,7 +49,11 @@ export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
 
   private readonly signingSecret: string;
 
-  constructor(signingSecret?: string) {
+  constructor(
+    signingSecret?: string,
+    private readonly destination = process.env.EXTERNAL_ISSUER_WEBHOOK_URL?.trim(),
+    private readonly fetchFn: typeof fetch = fetch
+  ) {
     const resolved = signingSecret ?? process.env.EXTERNAL_ISSUER_WEBHOOK_SECRET?.trim();
     if (!resolved) {
       if (process.env.NODE_ENV === "production") {
@@ -51,25 +62,40 @@ export class WebhookExternalIssuerAdapter implements ExternalIssuerAdapter {
         );
       }
       this.signingSecret = crypto.randomBytes(32).toString("hex");
+      this.destination = undefined;
     } else {
       this.signingSecret = resolved;
     }
   }
 
+  assertDestination(webhookUrl: string) {
+    if (webhookUrl.startsWith("mock://") && process.env.NODE_ENV !== "production") return;
+    if (!validIssuerUrl(webhookUrl) || webhookUrl !== this.destination || this.signingSecret.length < 32)
+      throw new Error("An approved HTTPS issuer destination and signing secret are required.");
+  }
+
   private async dispatch(webhookUrl: string, payload: Record<string, unknown>): Promise<void> {
+    this.assertDestination(webhookUrl);
     const rawBody = JSON.stringify(payload);
     const signatureHeader = signExternalIssuerWebhook(rawBody, this.signingSecret);
-    this.dispatchedEvents.push({ payload, signatureHeader, webhookUrl });
-    if (webhookUrl.startsWith("mock://")) return;
-
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-fairticket-signature": signatureHeader
-      },
-      body: rawBody
-    });
+    if (webhookUrl.startsWith("mock://")) {
+      this.dispatchedEvents.push({ payload, signatureHeader, webhookUrl });
+      return;
+    }
+    try {
+      const result = await this.fetchFn(webhookUrl, {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+        headers: {
+          "content-type": "application/json",
+          "x-fairticket-signature": signatureHeader
+        },
+        body: rawBody
+      });
+      await result.body?.cancel();
+      if (result.status !== 204) throw new Error();
+    } catch {
+      throw new Error("Issuer did not confirm delivery.");
+    }
   }
 
   async notifyTicketRevoked(input: {

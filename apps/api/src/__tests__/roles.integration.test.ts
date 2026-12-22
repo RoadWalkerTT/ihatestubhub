@@ -11,6 +11,7 @@ import {
   ticketAuditEvents
 } from "../db/schema.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
+import { WebhookExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { MockPaymentAdapter } from "../adapters/payment.js";
 import { provisionOperator } from "../services/staff.service.js";
 
@@ -41,6 +42,9 @@ async function install(companyId = "harbor") {
     db,
     identityAdapter: new DefaultIdentityAdapter(crypto.randomUUID()),
     paymentAdapter: new MockPaymentAdapter(),
+    externalIssuerAdapter: new WebhookExternalIssuerAdapter(
+      crypto.randomUUID(), "https://issuer.example.invalid/bridge"
+    ),
     webhookSecret: crypto.randomUUID()
   });
   const login = async (id: string) => (await services.auth.mintSession(id)).sessionToken;

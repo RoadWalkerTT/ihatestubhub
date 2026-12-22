@@ -22,6 +22,8 @@ export interface FallbackPayoutResult {
 }
 
 export interface PaymentAdapter {
+  /** A submission alone is inconclusive. Hold these refunds for operator review. */
+  readonly refundRequiresReview?: boolean;
   readonly hostedCheckout?: HostedCheckout;
   readonly stripeLiveMode?: boolean;
   readonly providerName: string;

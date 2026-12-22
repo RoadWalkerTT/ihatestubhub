@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { estimateGatewayFeeCents, getCurrencySpec } from "@ihatestubhub/core";
+import { regionalAmount, requestPayment } from "./regional-payment.js";
+import { estimateGatewayFeeCents } from "@ihatestubhub/core";
 import type {
   ChargeResult,
   FallbackPayoutResult,
@@ -31,6 +32,8 @@ interface TapPayApiResponse {
  */
 export class TapPayPaymentAdapter implements PaymentAdapter {
   readonly providerName = "tappay";
+  // Creation acknowledgements do not establish final seller settlement.
+  readonly refundRequiresReview = true;
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;
 
@@ -46,7 +49,7 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
     path: string,
     payload: Record<string, unknown>
   ): Promise<T> {
-    const res = await this.fetchFn(`${this.baseUrl}${path}`, {
+    const data = await requestPayment<T>("TapPay", this.fetchFn, `${this.baseUrl}${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -59,10 +62,7 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       })
     });
 
-    const data = (await res.json()) as T;
-    if (!res.ok || data.status !== 0) {
-      throw new Error(`TapPay API error (${data.status ?? res.status}): ${data.msg ?? "Unknown"}`);
-    }
+    if (data.status !== 0) throw new Error("TapPay declined the request.");
     return data;
   }
 
@@ -73,7 +73,7 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
-    const spec = getCurrencySpec(input.currency);
+    const spec = regionalAmount(input.amountCents, input.currency);
     const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
     const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-prime", {
       prime: `prime_${input.idempotencyKey}`,
@@ -121,7 +121,7 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       ? await this.config.resolveCardToken(input.setupIntentId)
       : { cardKey: `key_${input.setupIntentId}`, cardToken: `tok_${input.setupIntentId}` };
 
-    const spec = getCurrencySpec(input.currency);
+    const spec = regionalAmount(input.amountCents, input.currency);
     const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
     const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-token", {
       card_key: creds.cardKey,
@@ -143,19 +143,28 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
   }
 
   async refundOriginalCharge(input: {
+    existingRefundId?: string;
     originalPaymentIntentId: string;
     amountCents: number;
     idempotencyKey: string;
+    currency?: string;
   }): Promise<RefundResult> {
-    const amount = input.amountCents;
+    if (input.existingRefundId !== undefined || !input.originalPaymentIntentId.trim())
+      throw new Error("Verify the original TapPay refund before continuing.");
+    const spec = regionalAmount(input.amountCents, input.currency ?? "TWD");
+    const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
     const data = await this.postJson<TapPayApiResponse>("/transaction/refund", {
       rec_trade_id: input.originalPaymentIntentId,
       amount,
       bank_refund_id: input.idempotencyKey.slice(0, 32)
     });
 
+    if (!data.bank_transaction_id?.trim() || data.payment_url ||
+        (data.rec_trade_id && data.rec_trade_id !== input.originalPaymentIntentId))
+      throw new Error("TapPay refund reference missing or mismatched.");
     return {
-      refundId: data.bank_transaction_id ?? `tp_ref_${crypto.randomBytes(6).toString("hex")}`,
+      status: "PENDING",
+      refundId: data.bank_transaction_id,
       amountCents: input.amountCents
     };
   }

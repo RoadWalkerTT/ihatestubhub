@@ -5,6 +5,8 @@ import { WebhookExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter } from "../adapters/payment.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
+import { pendingSettlements } from "../db/schema.js";
+import { PaymentReviewService } from "../services/payment-review.service.js";
 import { seedDemoData } from "../seed.js";
 
 describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PGlite)", () => {
@@ -28,7 +30,7 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
       identityAdapter,
       externalIssuerAdapter
     });
-    return { app, services, paymentAdapter, externalIssuerAdapter };
+    return { app, db: dbHandle.db, services, paymentAdapter, externalIssuerAdapter };
   }
 
   it("blocks VoIP burner numbers and duplicate identities", async () => {
@@ -77,8 +79,9 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     ).rejects.toThrow(/US-NY/);
   });
 
-  it("executes full closed-loop lifecycle: Lottery -> Markup Block -> Auto-Buy Refund-and-Reissue -> FairPass Gate Check-In -> Telemetry", async () => {
-    const { services, paymentAdapter, externalIssuerAdapter } = await setup();
+  it.each([false, true])("lottery through exchange, gate and telemetry with refund review %s", async (review) => {
+    const { db, services, paymentAdapter, externalIssuerAdapter } = await setup();
+    if (review) Object.assign(paymentAdapter, { refundRequiresReview: true });
 
     const seller = await services.ticketing.registerIdentity({
       email: "seller@fans.test",
@@ -181,9 +184,22 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     expect(listRes.matchOutcome.breakdown?.sellerReceivesCents).toBe(5000);
     const settledTicketId = listRes.matchOutcome.newTicketId!;
 
-    // Verify seller received native refund on original charge (zero seller KYC / zero 1099-K)
-    expect(paymentAdapter.refunds).toHaveLength(1);
-    expect(paymentAdapter.refunds[0]!.amountCents).toBe(5000);
+    if (review) {
+      expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "REFUND_REVIEW" }]);
+      // A previously held item also needs review. Neither maintenance run may send money.
+      await db.update(pendingSettlements).set({ status: "HELD", releaseAt: new Date(0) });
+      for (let i = 0; i < 2; i++)
+        expect(await services.exchange.processDueSettlements()).toEqual({ releasedCount: 0 });
+      expect(paymentAdapter.refunds).toHaveLength(0);
+      const dashboard = new PaymentReviewService(db, undefined, services.exchange, services.direct);
+      const report = await dashboard.list({ view: "refunds", q: "", page: 1 }, true);
+      expect(report.items).toMatchObject([
+        { kind: "REFUND", status: "REFUND_REVIEW", amountCents: 5000, canRecheck: false }
+      ]);
+    } else {
+      expect(paymentAdapter.refunds).toHaveLength(1);
+      expect(paymentAdapter.refunds[0]!.amountCents).toBe(5000);
+    }
 
     // Verify External Issuer Bridge HMAC-signed hooks fired for both revocation and reissuance
     expect(externalIssuerAdapter.dispatchedEvents.map((e) => e.payload.type)).toEqual([

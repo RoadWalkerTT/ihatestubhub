@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { estimateGatewayFeeCents, getCurrencySpec } from "@ihatestubhub/core";
+import { regionalAmount, requestPayment } from "./regional-payment.js";
+import { estimateGatewayFeeCents } from "@ihatestubhub/core";
 import type {
   ChargeResult,
   FallbackPayoutResult,
@@ -37,12 +38,14 @@ interface AdyenApiResponse {
  */
 export class AdyenPaymentAdapter implements PaymentAdapter {
   readonly providerName = "adyen";
+  // Creation acknowledgements do not establish final seller settlement.
+  readonly refundRequiresReview = true;
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;
 
   constructor(private readonly config: AdyenConfig) {
     if (config.environment === "live") {
-      if (!config.liveUrlPrefix) {
+      if (!config.liveUrlPrefix || !/^[a-zA-Z0-9-]{1,48}$/.test(config.liveUrlPrefix)) {
         throw new Error("AdyenPaymentAdapter requires liveUrlPrefix when environment is 'live'.");
       }
       this.baseUrl = `https://${config.liveUrlPrefix}-checkout-live.adyenpayments.com/checkout/v71`;
@@ -63,7 +66,7 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
     };
     if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
 
-    const res = await this.fetchFn(`${this.baseUrl}${path}`, {
+    const data = await requestPayment<AdyenApiResponse>("Adyen", this.fetchFn, `${this.baseUrl}${path}`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -72,12 +75,8 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
       })
     });
 
-    const data = (await res.json()) as AdyenApiResponse;
-    if (!res.ok || data.resultCode === "Refused" || data.resultCode === "Error") {
-      throw new Error(
-        `Adyen API error (${res.status}): ${data.refusalReason ?? data.message ?? data.resultCode ?? "Unknown"}`
-      );
-    }
+    if (data.resultCode === "Refused" || data.resultCode === "Error")
+      throw new Error("Adyen declined the request.");
     return data;
   }
 
@@ -88,7 +87,7 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
-    const spec = getCurrencySpec(input.currency);
+    const spec = regionalAmount(input.amountCents, input.currency);
     const data = await this.postJson(
       "/payments",
       {
@@ -140,7 +139,7 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
     eventId: string;
     idempotencyKey: string;
   }): Promise<ChargeResult> {
-    const spec = getCurrencySpec(input.currency);
+    const spec = regionalAmount(input.amountCents, input.currency);
     const stored = this.config.resolveStoredMethod
       ? await this.config.resolveStoredMethod(input.setupIntentId)
       : {
@@ -182,12 +181,15 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
   }
 
   async refundOriginalCharge(input: {
+    existingRefundId?: string;
     originalPaymentIntentId: string;
     amountCents: number;
     idempotencyKey: string;
     currency?: string;
   }): Promise<RefundResult> {
-    const spec = getCurrencySpec(input.currency ?? "EUR");
+    if (input.existingRefundId !== undefined || !input.originalPaymentIntentId.trim() || !input.currency)
+      throw new Error("Verify the original Adyen refund and currency before continuing.");
+    const spec = regionalAmount(input.amountCents, input.currency);
     const data = await this.postJson(
       `/payments/${encodeURIComponent(input.originalPaymentIntentId)}/refunds`,
       {
@@ -197,8 +199,10 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
       input.idempotencyKey
     );
 
+    if (!data.pspReference?.trim()) throw new Error("Adyen refund reference missing.");
     return {
-      refundId: data.pspReference ?? `adyen_ref_${crypto.randomBytes(6).toString("hex")}`,
+      status: "PENDING",
+      refundId: data.pspReference,
       amountCents: input.amountCents
     };
   }

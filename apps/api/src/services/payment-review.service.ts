@@ -47,10 +47,10 @@ const records = sql`
     CASE WHEN s.status <> 'HELD' THEN s.status
          WHEN s.attempted_at IS NULL AND s.release_at > now() THEN 'SCHEDULED'
          ELSE 'REFUND_PENDING' END,
-    s.status IN ('HELD','REFUND_REVIEW') AND s.attempted_at IS NOT NULL
+    o.payment_provider = 'stripe' AND s.status IN ('HELD','REFUND_REVIEW') AND s.attempted_at IS NOT NULL
       AND nullif(s.settlement_ref_id, '') IS NOT NULL
   FROM pending_settlements s JOIN orders o ON o.id = s.buyer_order_id
-  WHERE s.settlement_route = 'NATIVE_REFUND' AND o.payment_provider = 'stripe'
+  WHERE s.settlement_route = 'NATIVE_REFUND' AND (o.payment_provider = 'stripe' OR s.status = 'REFUND_REVIEW')
 `;
 
 const views = {

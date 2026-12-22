@@ -59,6 +59,17 @@ export const OPENAPI_SPEC = {
     "/api/organizer/members/{id}": {
       post: { summary: "Change, remove or restore a role at the current revision and end previous sessions (admin)", security: [{ bearerAuth: [] }] }
     },
+    "/api/organizer/issuer": {
+      get: { summary: "List reserved external exchange tickets awaiting confirmation (admin)", security: [{ bearerAuth: [] }] }
+    },
+    "/api/organizer/issuer/{ticketId}/retry": {
+      post: {
+        summary: "Retry external issuer confirmation without repeating payment (admin)",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "ticketId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "Confirmed" }, "409": { description: "Unavailable or already processed" } }
+      }
+    },
     "/api/organizer/payments": {
       get: { summary: "List company payment attempts and recent checks by view, q and page (finance or admin)", security: [{ bearerAuth: [] }] }
     },

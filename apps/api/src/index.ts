@@ -1,3 +1,5 @@
+import { createPaymentAdapter } from "./adapters/payment-config.js";
+import { StripePaymentAdapter } from "./adapters/payment.js";
 import { readinessProblems } from "./readiness.js";
 import { ProviderPilot } from "./services/provider-pilot.js";
 import { verificationFromEnvironment } from "./adapters/hosted-identity.js";
@@ -6,40 +8,11 @@ import { provisionOperator } from "./services/staff.service.js";
 import { companyId, parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
-import { AdyenPaymentAdapter } from "./adapters/adyen.js";
 import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "./adapters/identity.js";
-import { MockPaymentAdapter, StripePaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
-import { TapPayPaymentAdapter } from "./adapters/tappay.js";
 import { createDatabase } from "./db/client.js";
 import { seedDemoData } from "./seed.js";
-
-function createPaymentAdapter(sandbox: boolean): PaymentAdapter {
-  const provider = process.env.PAYMENT_PROVIDER ?? "mock";
-  if (provider === "stripe" && process.env.STRIPE_SECRET_KEY) {
-    return new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY);
-  }
-  if (provider === "adyen" && process.env.ADYEN_API_KEY && process.env.ADYEN_MERCHANT_ACCOUNT) {
-    return new AdyenPaymentAdapter({
-      apiKey: process.env.ADYEN_API_KEY,
-      merchantAccount: process.env.ADYEN_MERCHANT_ACCOUNT,
-      environment: process.env.ADYEN_ENVIRONMENT === "live" ? "live" : "test",
-      liveUrlPrefix: process.env.ADYEN_LIVE_URL_PREFIX
-    });
-  }
-  if (provider === "tappay" && process.env.TAPPAY_PARTNER_KEY && process.env.TAPPAY_MERCHANT_ID) {
-    return new TapPayPaymentAdapter({
-      partnerKey: process.env.TAPPAY_PARTNER_KEY,
-      merchantId: process.env.TAPPAY_MERCHANT_ID,
-      sandbox: process.env.TAPPAY_SANDBOX !== "false"
-    });
-  }
-  if (provider !== "mock") {
-    throw new Error("Unsupported or incomplete payment provider configuration.");
-  }
-  return new MockPaymentAdapter({ sandbox });
-}
 
 async function main() {
   if (!["true", "false", undefined].includes(process.env.PROVIDER_PILOT))
@@ -67,6 +40,7 @@ async function main() {
       throw new Error("Cloud deployments require DATABASE_URL and REDIS_URL.");
     }
   }
+  const paymentAdapter = createPaymentAdapter(demoSandboxMode);
   const dbHandle = await createDatabase({
     sandbox: demoSandboxMode,
     companyId: company,
@@ -78,7 +52,6 @@ async function main() {
     await provisionOperator(dbHandle.db, process.env.ORGANIZER_EMAIL, "ORGANIZER_ADMIN");
   }
   const coordinator = createCoordinator(process.env.REDIS_URL || undefined, company);
-  const paymentAdapter = createPaymentAdapter(demoSandboxMode);
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 

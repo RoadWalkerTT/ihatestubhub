@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { can, permissions, companyPath, sessionCookieName, type SiteConfig, POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
 import { databaseCompany, isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
-import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
+import { validIssuerUrl, type ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { effectiveVerificationLevel, type IdentityVerificationAdapter } from "./adapters/identity.js";
 import { verificationMethod, type VerificationConfig } from "./adapters/hosted-identity.js";
 import { VerificationService, verificationResult } from "./services/verification.service.js";
@@ -169,6 +169,19 @@ export function createApp(deps: AppDependencies) {
   }
 
   organizerRoutes(app, deps.db, requireRole, company ? deps.siteDefaults : undefined);
+  app.get("/api/organizer/issuer", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json({ pending: await exchange.issuer.pending() });
+  });
+  app.post("/api/organizer/issuer/:ticketId/retry", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const ticketId = c.req.param("ticketId");
+    if (!await exchange.issuer.deliver(ticketId, actor.id).catch(() => false))
+      throw new HttpError(409, "Issuer sync unavailable. Check pending tickets and issuer records before retrying.");
+    return c.json({ issuerSync: "CONFIRMED" });
+  });
   app.get("/api/organizer/hosting", async (c) => {
     c.header("Cache-Control", "private, no-store");
     await requireRole(c, permissions.finance);
@@ -468,7 +481,7 @@ export function createApp(deps: AppDependencies) {
         }).optional(),
         currency: z.string().default((await publishedConfig(deps.db))?.site.currency ?? deps.defaultCurrency ?? "USD"),
         policyConfig: PolicyConfigSchema.partial(),
-        externalIssuerWebhookUrl: z.string().url().optional(),
+        externalIssuerWebhookUrl: z.string().refine(validIssuerUrl).optional(),
         tiers: z
           .array(
             z.object({
@@ -481,8 +494,15 @@ export function createApp(deps: AppDependencies) {
       })
       .parse(await c.req.json());
 
-    if (body.externalIssuerWebhookUrl && actor.role !== "ORGANIZER_ADMIN") {
-      throw new HttpError(403, "Only administrators can configure issuer integrations.");
+    if (body.externalIssuerWebhookUrl) {
+      if (actor.role !== "ORGANIZER_ADMIN") {
+        throw new HttpError(403, "Only administrators can configure issuer integrations.");
+      }
+      try {
+        exchange.issuer.requireAdapter(body.externalIssuerWebhookUrl);
+      } catch {
+        throw new HttpError(400, "Configure an approved issuer destination and compatible payment adapter first.");
+      }
     }
     const result = await ticketing.createEvent({
       ...body,

@@ -23,6 +23,7 @@ import {
 } from "../db/schema.js";
 import type { DistributedLock } from "../adapters/cache.js";
 import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
+import { IssuerSync } from "./issuer-sync.service.js";
 import { effectiveVerificationLevel, isVerifiedFan } from "../adapters/identity.js";
 import { ExchangeCheckout } from "./exchange-checkout.service.js";
 import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
@@ -32,6 +33,7 @@ function uid(prefix: string): string {
 }
 
 export interface ExchangeMatchOutcome {
+  issuerSync?: "PENDING" | "CONFIRMED";
   matched: boolean;
   mode?: "AUTO_BUY_SETTLED" | "MANUAL_OFFER_LOCKED" | "PAYMENT_PENDING";
   listingId?: string;
@@ -46,12 +48,14 @@ export interface ExchangeMatchOutcome {
 
 export class ExchangeService {
   readonly checkout?: ExchangeCheckout;
+  readonly issuer: IssuerSync;
   constructor(
     private readonly db: AppDb,
     private readonly paymentAdapter: PaymentAdapter,
-    private readonly externalIssuerAdapter?: ExternalIssuerAdapter,
+    externalIssuerAdapter?: ExternalIssuerAdapter,
     private readonly distributedLock?: DistributedLock
   ) {
+    this.issuer = new IssuerSync(db, paymentAdapter.hostedCheckout ? undefined : externalIssuerAdapter);
     if (paymentAdapter.hostedCheckout) this.checkout = new ExchangeCheckout(db,paymentAdapter.hostedCheckout,this);
   }
 
@@ -86,6 +90,7 @@ export class ExchangeService {
     const listedPriceCents = input.requestedPriceCents ?? tkt.faceValueCents;
     assertResalePriceAllowed(tkt.faceValueCents, listedPriceCents, ev.policyConfig);
 
+    if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
     if (this.checkout) {
       const [source] = await this.db.select().from(orders).where(eq(orders.id, tkt.orderId));
       if (
@@ -221,6 +226,7 @@ export class ExchangeService {
     const now = input.now ?? new Date();
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
     if (!ev) throw new Error("Event not found.");
+    if (ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
 
     if (ev.allocation === "DIRECT") {
       const [tier] = await this.db.select().from(ticketTiers).where(and(
@@ -349,6 +355,7 @@ export class ExchangeService {
   ): Promise<ExchangeMatchOutcome> {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
     if (!ev || (this.checkout && !isExchangeWindowOpen(ev.startsAt,ev.policyConfig,now))) return { matched: false };
+    if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
 
     // Phase A: Acquire atomic match reservation
     const reservation = await this.db.transaction(async (tx) => {
@@ -505,6 +512,7 @@ export class ExchangeService {
     if (!isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel))
       throw new Error("A verified customer account is required.");
 
+    if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
     // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
     const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING" })
       .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
@@ -617,7 +625,9 @@ export class ExchangeService {
 
     // Commit the refund obligation with the ticket swap. Stripe is contacted
     // only after commit, even for sellers eligible for immediate release.
-    const deferSettlement = Boolean(this.checkout) || ev.policyConfig.delaySellerRefundUntilEventComplete;
+    const manualRefund = this.paymentAdapter.refundRequiresReview && settlementRoute === "NATIVE_REFUND"
+      && breakdown.sellerReceivesCents > 0;
+    const deferSettlement = manualRefund || Boolean(this.checkout) || ev.policyConfig.delaySellerRefundUntilEventComplete;
     const pendingSettlementId = deferSettlement ? uid("pset") : null;
     const deferredReleaseAt = ev.policyConfig.delaySellerRefundUntilEventComplete
       ? new Date(ev.startsAt.getTime() + 24 * 60 * 60 * 1000)
@@ -631,6 +641,7 @@ export class ExchangeService {
       const refund = await this.paymentAdapter.refundOriginalCharge({
         originalPaymentIntentId: originalOrder.paymentIntentId,
         amountCents: breakdown.sellerReceivesCents,
+        currency: ev.currency,
         idempotencyKey: `exchange-refund:${listing.id}`
       });
       settlementRefId = refund.refundId;
@@ -645,6 +656,7 @@ export class ExchangeService {
     }
 
     const newTicketId = uid("tkt");
+    const needsIssuer = !this.checkout && !!ev.externalIssuerWebhookUrl;
 
     // Phase C: Atomic Ledger Swap (Revoke Seller Ticket + Mint Buyer Ticket + Update Order/Credit/Audit)
     await db.transaction(async (tx) => {
@@ -680,7 +692,7 @@ export class ExchangeService {
         ownerIdentityId: buyerEntry.identityId,
         seatLabel: sellerTicket.seatLabel,
         faceValueCents: sellerTicket.faceValueCents,
-        status: "ACTIVE",
+        status: needsIssuer ? "RESERVED" : "ACTIVE",
         credentialVersion: 1,
         transferCount: sellerTicket.transferCount + 1,
         parentTicketId: sellerTicket.id
@@ -712,7 +724,7 @@ export class ExchangeService {
           amountCents: breakdown.sellerReceivesCents,
           currency: ev.currency,
           releaseAt: deferredReleaseAt,
-          status: "HELD"
+          status: manualRefund ? "REFUND_REVIEW" : "HELD"
         });
       } else if (settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
         await tx
@@ -755,23 +767,12 @@ export class ExchangeService {
       ]);
     });
 
-    if (!this.checkout && this.externalIssuerAdapter && ev.externalIssuerWebhookUrl) {
-      await this.externalIssuerAdapter.notifyTicketRevoked({
-        webhookUrl: ev.externalIssuerWebhookUrl,
-        eventId: ev.id,
-        revokedTicketId: sellerTicket.id,
-        reason: "EXCHANGE_SOLD"
-      });
-      await this.externalIssuerAdapter.notifyTicketReissued({
-        webhookUrl: ev.externalIssuerWebhookUrl,
-        eventId: ev.id,
-        newTicketId,
-        parentTicketId: sellerTicket.id,
-        newOwnerIdentityId: buyerEntry.identityId
-      });
-    }
+    // A lost issuer response must never invite another payment. Reconcile
+    // the committed, non-admissible replacement through the admin retry.
+    const synced = needsIssuer && await this.issuer.deliver(newTicketId).catch(() => false);
 
     return {
+      ...(needsIssuer && { issuerSync: synced ? "CONFIRMED" : "PENDING" }),
       matched: true,
       mode: "AUTO_BUY_SETTLED",
       listingId: listing.id,
@@ -1057,9 +1058,16 @@ export class ExchangeService {
 
         let settlementRefId: string;
         if (item.settlementRoute === "NATIVE_REFUND") {
+          // Older held obligations need the same confirmation policy as new swaps.
+          if (this.paymentAdapter.refundRequiresReview && item.amountCents > 0) {
+            await tx.update(pendingSettlements).set({ status: "REFUND_REVIEW" })
+              .where(eq(pendingSettlements.id, item.id));
+            return false;
+          }
           const refund = await this.paymentAdapter.refundOriginalCharge({
             originalPaymentIntentId: item.originalPaymentIntentId,
             amountCents: item.amountCents,
+            currency: item.currency,
             idempotencyKey: `deferred-refund:${item.id}`
           });
           settlementRefId = refund.refundId;
