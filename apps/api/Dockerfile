@@ -20,7 +20,11 @@ COPY --from=build /app/packages/core/dist ./packages/core/dist
 COPY --from=build /app/apps/api/package.json ./apps/api/
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY scripts/check-readiness.mjs ./scripts/check-readiness.mjs
+# A private checkout can supply owner-only manifests. The runtime runs as
+# node and needs these public files to resolve workspace imports.
+RUN chmod 0444 packages/core/package.json apps/api/package.json scripts/check-readiness.mjs
 ENV PORT=4000 NODE_ENV=production
 USER node
+RUN node --input-type=module -e 'import "@ihatestubhub/core"; import "./apps/api/dist/app.js"'
 EXPOSE 4000
 CMD ["node", "apps/api/dist/index.js"]

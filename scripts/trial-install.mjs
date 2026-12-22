@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -73,6 +74,9 @@ function checkout(ref) {
     stdio: "pipe"
   });
   run("tar", ["-xf", "-", "-C", cwd], { input, env });
+  // Reproduce a private operator checkout even on a runner with umask 022.
+  for (const path of ["packages/core/package.json", "apps/api/package.json", "scripts/check-readiness.mjs"])
+    chmodSync(join(cwd, path), 0o600);
   assert.ok(existsSync(join(cwd, "scripts/setup.mjs")));
   for (const path of [
     "node_modules",

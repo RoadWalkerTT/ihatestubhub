@@ -220,25 +220,17 @@ export async function diagnose(state, compose, env, log, request = localJSON) {
   }
   let session;
   if (up("postgres", "PostgreSQL")) {
-    const result = probe(
+    const query = (input) => probe(
       compose,
-      [
-        "exec",
-        "-T",
-        "postgres",
-        "psql",
-        "-XqAt",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-U",
-        "postgres",
-        "-d",
-        state.current
-      ],
-      storageQuery
+      ["exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", state.current],
+      input
     );
+    const result = query(storageQuery);
     const [company, admin, active] = result?.split("|") ?? [];
-    if (result === undefined)
+    if (result === undefined && state.initialized === false &&
+        query("SELECT to_regclass('public.installation_scope') IS NULL;") === "t")
+      fix("API initialization", "PostgreSQL answered but the site schema is missing. Check the API image build and startup, then retry setup. Keep the private directory and volume.");
+    else if (result === undefined)
       fix("PostgreSQL", "Check database health, disk space and the original volume. Keep the existing data.");
     else if (company !== state.id) {
       retry = "Resolve the database binding first.";

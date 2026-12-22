@@ -316,6 +316,8 @@ test("verification fails closed on bad HTTPS, wrong API, cancellation or an old 
 });
 
 async function report({
+  initialized = true,
+  schemaMissing = false,
   services = "postgres\nredis\napi\nweb",
   sql = "venue|t|f",
   pong = "PONG",
@@ -329,12 +331,16 @@ async function report({
     commands.push({ args, input, timeout });
     if (!services) throw new Error(env.OTP_DELIVERY_TOKEN);
     if (args[0] === "ps") return services;
-    if (args[2] === "postgres") return sql;
+    if (args[2] === "postgres") {
+      if (input.includes("to_regclass")) return schemaMissing ? "t" : "f";
+      if (sql === null) throw new Error("storage query failed");
+      return sql;
+    }
     if (args[2] === "redis") return pong;
     if (args[2] === "api") return apiSettings;
   }
   const passed = await diagnose(
-    state,
+    { ...state, initialized },
     compose,
     { OTP_DELIVERY_TOKEN: env.OTP_DELIVERY_TOKEN },
     (line) => messages.push(line),
@@ -354,6 +360,18 @@ async function report({
   );
   return { passed, output };
 }
+
+test("first start distinguishes an uninitialized schema from unavailable storage", async () => {
+  const fresh = await report({ initialized: false, sql: null, schemaMissing: true });
+  assert.equal(fresh.passed, false);
+  assert.match(fresh.output, /\[FIX\] API initialization/);
+  assert.doesNotMatch(fresh.output, /\[FIX\] PostgreSQL/);
+  for (const settings of [{ initialized: true, schemaMissing: true }, { initialized: false, schemaMissing: false }]) {
+    const failed = await report({ ...settings, sql: null });
+    assert.equal(failed.passed, false);
+    assert.match(failed.output, /\[FIX\] PostgreSQL/);
+  }
+});
 
 test("status separates organizer account readiness from the optional active session", async () => {
   const first = await report();
