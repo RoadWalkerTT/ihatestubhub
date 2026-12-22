@@ -72,7 +72,7 @@ The repository includes an optional Linux [user service](../deploy/systemd/fairf
 
 1. Run `npm ci` and `npm run build` in the checkout. Confirm the service's `WorkingDirectory` and absolute Node.js 22+ executable on this host. Adjust the installed copy if needed.
 2. Put only `COMPANY_ROUTES_FILE` and `COMPANY_STATE_DIR` in `~/.config/fairfirst/operator.env` as absolute paths, one `KEY=value` per line. Protect it with mode 0600. Ensure the user service manager stays available when signed out.
-3. Run [the disposable rehearsal](#local-checks). Review every company's opt-in and open invoices. Enabling the timer can trigger a catch-up run immediately. For an approved installation, use the following steps from the project root.
+3. Run the [disposable timer rehearsal](#billing-timer-rehearsal). Review every company's opt-in and open invoices. Enabling the timer can trigger a catch-up run immediately. For an approved installation, use the following steps from the project root.
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -150,3 +150,13 @@ npm run trial:billing
 The trial uses temporary operator state, synthetic receipts, a loopback HTTPS relay and an in-memory PGlite venue. It catches up two missed months, drops the first acknowledgement, checks three unique notices across four requests, rejects a short payment and receipt reuse, matches two receipts, voids one invoice and cancels renewal. It removes the company account file and local snapshot during gate entry, restores from a separate temporary backup directory and verifies that a replay cannot admit the ticket twice. Both directories are on one machine. Success reports `local-https` and counts. It contacts no outside inbox, installs no timer and collects no money.
 
 `npm test` covers failed deliveries, concurrent settlement, cancellation, receipt isolation and damaged backups. `npm run test:company` and `npm run test:setup` exercise disposable Docker stacks, including loss and restore through the shared website. `npm run test:e2e` checks the organizer interface with simulated hosting data.
+
+### Billing timer rehearsal
+
+Run `npm run trial:billing-timer` after building. The rehearsal reads the shipped service and timer, prepares an isolated home, writes a temporary mode-0600 operator file and runs the service command against the local billing fixture. It never enables a timer, contacts an outside inbox or uses the host's operator configuration.
+
+- On Linux, install [`systemd-analyze`](https://man7.org/linux/man-pages/man1/systemd-analyze.1.html) with user-unit verification and calendar support. The check uses `verify` and evaluates the 00:10 UTC schedule across leap day and the following month boundary. A system manager need not be running. The result reports `systemd-analyze`.
+- Other platforms report `portable`. They check the shipped directives, including the calendar, catch-up setting and private paths, and exercise the same billing command. The result reports `adjusted` if the temporary service uses the current Node executable in place of `/usr/bin/node`.
+- A network-isolated Linux run with systemd 252 used the packaged Node path. Six starts covered a lost reply, an overlapping run refused by the billing lock, a successful retry, unavailable storage, restoration and delivery opt-out. Four HTTPS requests produced three unique notices. No repeat invoice, notice or admission was observed.
+
+The rehearsal directly invokes the service command. Before enabling a real company, verify that the operator's user manager fires the installed [timer](https://man7.org/linux/man-pages/man5/systemd.timer.5.html) while signed out. In an isolated staging account, compare the scheduled time, service exit status, ledger entries and relay deduplication records with the approved test inbox. Rehearse a missed run and an independent protected backup restore. Keep the schedule paused if any record differs.

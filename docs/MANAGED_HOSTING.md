@@ -72,6 +72,7 @@ For several companies, use [batch provisioning and web replicas](REPLICAS.md). A
 | `status harbor` | Check the private stack, database binding, saved and running settings, organizer access, publication, event and gate counts. Follow the next step for the route. Verify public HTTPS and actual inbox delivery separately. |
 | `start harbor` | Start the original services or reapply reviewed private changes. |
 | `usage harbor` | Sample CPU, memory and PostgreSQL storage for this organization. |
+| `usage harbor --sample sale` | Export one timestamped JSON sample for [monthly comparison](#compare-measured-and-actual-costs). Choose `idle`, `sale` or `entry`. |
 | `backup harbor` | Create a [private snapshot](COMPANY_OPERATIONS.md#back-up-and-restore-a-company). Protect the archive and manifest as sensitive data. |
 | `renew` | Run the [certificate checks](COMPANY_OPERATIONS.md#issue-and-renew-certificates) for all due active organizations. |
 | `suspend harbor` and `resume harbor` | Block new web requests for planned maintenance or an emergency. Resume requires a fresh TXT proof, valid TLS and a ready API. |
@@ -87,6 +88,38 @@ HOSTING_RATES_JSON='{"currency":"USD","core":10,"ramGiB":5,"diskGiB":2,"shared":
 ```
 
 Multiply sampled cores by `core`, RAM GiB by `ramGiB` and PostgreSQL GiB by `diskGiB`. Add `shared` once for the organization's monthly share of other costs. All rates use the same currency. This assumes the sample holds for the whole month. Measure during idle periods, sales and scanning. Compare with actual host, disk, backup, network, email and support costs before changing isolation or setting a price.
+
+## Compare measured and actual costs
+
+Use [the synthetic two-company example](../examples/hosting-costs.json) to check the calculation after `npm ci` and `npm run build`. The comparison reads JSON from standard input and writes JSON to standard output. It works offline without a Docker socket, operator registry or billing account.
+
+```sh
+npm run --silent hosting:compare < examples/hosting-costs.json
+```
+
+The example models USD 26.30 across both companies. The invented hosting expenses total USD 27.50 and support adds USD 5.50. These numbers exercise the calculation only. Keep `source` set to `synthetic` for simulations.
+
+### Collect the inputs
+
+1. Keep a private copy of the input file outside the checkout. Use a separate report for each UTC calendar month and currency. Set `source` to `operator` for your own figures. Supply the same five monthly rate fields as `HOSTING_RATES_JSON`. Include each company's shared infrastructure allocation once in the model's `shared` rate. Track support separately.
+2. On the operator host, run the appropriate command **during** each workload. Use the private registry setup above. Collect at a consistent interval within each window, including quiet periods. Repeat for every company. Add the resulting JSON objects to the corresponding company's `samples` array, leaving IDs and UTC timestamps unchanged.
+
+   ```sh
+   npm run --silent company -- usage harbor --sample idle
+   npm run --silent company -- usage harbor --sample sale
+   npm run --silent company -- usage harbor --sample entry
+   ```
+
+3. For each company, enter the number of `minutes` spent in each workload over the whole month. Count each minute once. If sales and entry overlap, choose one consistent classification and sample the combined load under that label. The [P5.2 load trial](LOAD_TESTING.md) identifies workloads to exercise. Its latency numbers alone cannot supply these resource measurements.
+4. Enter each company's actual monthly spending in major currency units. Use allocated amounts for shared expenses. Include `host`, `disk`, `backup`, `network`, `email` and `support`. Reconcile those amounts with invoices and staff records. Use zero only for a confirmed zero expense, such as storage already included in the host cost. Leave unknown expenses null. Never place invoice contents, contact details or credentials in this file.
+
+### Interpret the report
+
+Each window reports sample count, mean and highest observed CPU cores, RAM GiB and PostgreSQL GiB. The monthly model weights each mean by that window's share of the month's minutes, applies the supplied rates and adds `shared` once per company. A positive `hostingMinusModel` means observed hosting expenses exceeded the model. `actualTotal` includes support. Values are estimates rounded to six decimal places for comparison. The report cannot change invoices or provision resources.
+
+- Exit **0** means every company has all three measured windows, full time coverage and complete expenses. Confirm the input source and sample quality before using results.
+- Exit **2** gives a partial report. Read each company's `missing` list. Unmeasured windows, zero or missing durations, uncovered time and unknown expenses leave affected results and combined totals null. Retain isolated stacks while the evidence is incomplete.
+- Exit **1** means invalid input. Check the schema, calendar month, duplicate timestamps, company assignments, currencies, durations and nonnegative numbers. Supply at most 16 MiB. Correct the inputs and rerun.
 
 ## Move a free-event site
 

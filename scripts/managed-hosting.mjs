@@ -13,6 +13,7 @@ import {
 import { checkRelayCA, guidedEntry, mailSettings } from "./setup.mjs";
 import { settingsMatch } from "./setup-diagnostics.mjs";
 import { SetupError } from "./setup-recovery.mjs";
+import { hostingRates, monthlyEstimate } from "./hosting-costs.mjs";
 
 export function managedMail(dir) {
   const saved = readPrivate(join(dir, "settings.private.json"));
@@ -81,7 +82,7 @@ function memoryBytes(value) {
 }
 
 // Docker samples and rates remain local. This is a capacity estimate, never a bill.
-export function usageReport(samples, bytes, rawRates) {
+export function stackUsage(samples, bytes) {
   if (!/^\d+$/.test(bytes) || samples.length !== 3) throw new Error();
   let cores = 0;
   let memory = 0;
@@ -90,8 +91,13 @@ export function usageReport(samples, bytes, rawRates) {
     cores += parseFloat(sample.CPUPerc) / 100;
     memory += memoryBytes(sample.MemUsage);
   }
-  const ram = memory / 2 ** 30;
-  const storage = Number(bytes) / 2 ** 30;
+  if (!Number.isSafeInteger(Number(bytes)) || !Number.isFinite(cores) || !Number.isFinite(memory)) throw new Error();
+  return { cores, ramGiB: memory / 2 ** 30, diskGiB: Number(bytes) / 2 ** 30 };
+}
+
+export function usageReport(samples, bytes, rawRates) {
+  const measured = stackUsage(samples, bytes);
+  const { cores, ramGiB: ram, diskGiB: storage } = measured;
   const lines = [
     "One sample across API, PostgreSQL and Redis.",
     `CPU cores ${cores.toFixed(4)} · RAM GiB ${ram.toFixed(4)} · PostgreSQL GiB ${storage.toFixed(4)}`
@@ -99,23 +105,13 @@ export function usageReport(samples, bytes, rawRates) {
   if (rawRates) {
     let rates;
     try {
-      rates = JSON.parse(rawRates);
-      if (
-        typeof rates.currency !== "string" ||
-        !/^[A-Z]{3}$/.test(rates.currency) ||
-        Object.keys(rates).length !== 5 ||
-        !["core", "ramGiB", "diskGiB", "shared"].every(
-          (key) => Number.isFinite(rates[key]) && rates[key] >= 0
-        )
-      )
-        throw new Error();
+      rates = hostingRates.parse(JSON.parse(rawRates));
     } catch {
       throw new SetupError(
         "Check HOSTING_RATES_JSON. Supply currency and nonnegative monthly core, ramGiB, diskGiB and shared rates."
       );
     }
-    const estimate = cores * rates.core + ram * rates.ramGiB + storage * rates.diskGiB + rates.shared;
-    if (!Number.isFinite(estimate)) throw new Error();
+    const estimate = monthlyEstimate(measured, rates);
     lines.push(
       `If held for a month at supplied rates, estimated ${rates.currency} ${estimate.toFixed(2)} including shared costs.`
     );
@@ -123,7 +119,7 @@ export function usageReport(samples, bytes, rawRates) {
   return lines.join("\n");
 }
 
-export async function inspectCompany(file, entry, command, ready) {
+export async function inspectCompany(file, entry, command, ready, phase) {
   try {
     const dir = directoryFor(file, entry.id, false);
     const state = openState(dir, entry, false);
@@ -146,6 +142,7 @@ export async function inspectCompany(file, entry, command, ready) {
         "postgres",
         "SELECT sum(pg_database_size(datname)) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres';"
       );
+      if (phase) return JSON.stringify({ id: entry.id, phase, at: new Date().toISOString(), ...stackUsage(samples, bytes) });
       return entry.id + " · " + usageReport(samples, bytes, process.env.HOSTING_RATES_JSON);
     }
     const binding = sql(

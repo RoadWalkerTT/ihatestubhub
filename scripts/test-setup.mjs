@@ -399,6 +399,12 @@ try {
   });
   assert.match(usage, /CPU cores .*RAM GiB .*PostgreSQL GiB/);
   assert.match(usage, /estimated USD/);
+  const sample = JSON.parse(company(["usage", "harbor", "--sample", "idle"]));
+  assert.deepEqual(Object.keys(sample).sort(), ["at", "cores", "diskGiB", "id", "phase", "ramGiB"]);
+  assert.equal(sample.id, "harbor");
+  assert.equal(sample.phase, "idle");
+  assert.equal(new Date(sample.at).toISOString(), sample.at);
+  assert.ok(sample.cores >= 0 && sample.ramGiB > 0 && sample.diskGiB > 0);
   assert.match(company(onboarding, 1), /unique/);
   assert.match(company(["stage-managed", "harbor"], 1), /Stop both/);
   const webPort = await portNumber();

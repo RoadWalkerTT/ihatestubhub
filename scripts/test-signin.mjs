@@ -165,7 +165,7 @@ async function exerciseSignIn(dir) {
     });
     process.env.OTP_DELIVERY_URL = relay + "/deliver";
     process.env.OTP_DELIVERY_TOKEN = secret;
-    const { app, services } = createApp({
+    const loginApp = () => createApp({
       db: handle.db,
       paymentAdapter: new MockPaymentAdapter(),
       identityAdapter: new DefaultIdentityAdapter(randomUUID()),
@@ -173,16 +173,42 @@ async function exerciseSignIn(dir) {
       demoSandboxMode: false,
       deliverCode: deliveryFromEnvironment()
     });
+    const { app } = loginApp();
     const origin = await listen(getRequestListener(app.fetch));
-    const post = (path, data, source = origin) =>
-      fetch(origin + "/api/auth/otp/" + path, {
+    const post = (base, path, data, source = base) =>
+      fetch(base + "/api/auth/" + path, {
         method: "POST",
         headers: { origin: source, "content-type": "application/json" },
         body: JSON.stringify(data),
         redirect: "error"
       });
-    assert.equal((await post("request", { email }, "https://other.example.invalid")).status, 403);
+    assert.equal((await post(origin, "otp/request", { email }, "https://other.example.invalid")).status, 403);
     assert.equal(calls, 0);
+    const challengeCount = async () =>
+      (await handle.db.select({ id: authChallenges.id }).from(authChallenges)).length;
+    async function failDelivery(base, path, address) {
+      const count = await challengeCount();
+      for (const failure of [503, 307]) {
+        status = failure;
+        message = undefined;
+        const before = calls;
+        const response = await post(base, path, { email: address });
+        assert.equal(response.status, 400);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.ok(!response.headers.has("set-cookie"));
+        assert.equal(calls, before + 1);
+        assert.ok(message?.email === address);
+        const body = await response.json();
+        assert.ok(
+          Object.keys(body).length === 1 &&
+            body.error === "Sign-in code delivery is unavailable. Contact the organizer."
+        );
+        assert.equal(await challengeCount(), count);
+      }
+      // Require a fresh delivery to the same address on the recovered relay.
+      message = undefined;
+      status = 202;
+    }
     const roles = ["ORGANIZER_ADMIN", "GATE_STAFF", ...teamRoles];
     const addresses = new Map(
       roles.map((role) => [role, role === "ORGANIZER_ADMIN" ? email : randomUUID() + "@example.invalid"])
@@ -190,8 +216,9 @@ async function exerciseSignIn(dir) {
     for (const role of roles) {
       const address = addresses.get(role);
       if (!teamRoles.includes(role)) await provisionOperator(handle.db, address, role);
+      await failDelivery(origin, "otp/request", address);
       const before = calls;
-      const response = await post("request", { email: address });
+      const response = await post(origin, "otp/request", { email: address });
       assert.equal(response.status, 201);
       assert.equal(response.headers.get("cache-control"), "no-store");
       const challenge = await response.json();
@@ -200,13 +227,15 @@ async function exerciseSignIn(dir) {
       assert.ok(message?.email === address && /^\d{6}$/.test(message.code));
       assert.ok(message.expiresAt === challenge.expiresAt && Date.parse(message.expiresAt) > Date.now());
       const credentials = { challengeId: challenge.challengeId, code: message.code };
-      const verified = await post("verify", credentials);
+      const verified = await post(origin, "otp/verify", credentials);
       assert.equal(verified.status, 200);
       const cookie = verified.headers.get("set-cookie");
       assert.ok(cookie?.includes("HttpOnly") && cookie.includes("Secure") && cookie.includes("SameSite=Lax"));
       const headers = { cookie: cookie.split(";")[0] };
       const session = async () => (await fetch(origin + "/api/auth/session", { headers })).json();
-      assert.equal((await session()).identity.role, role);
+      const { identity } = await session();
+      assert.equal(identity.role, role);
+      assert.ok(identity.email === address);
       if (role === "ORGANIZER_ADMIN") {
         for (const delegated of teamRoles) {
           const grant = await fetch(origin + "/api/organizer/members", {
@@ -218,7 +247,7 @@ async function exerciseSignIn(dir) {
           await grant.body.cancel();
         }
       }
-      assert.equal((await post("verify", credentials)).status, 400);
+      assert.equal((await post(origin, "otp/verify", credentials)).status, 400);
       const logout = await fetch(origin + "/api/auth/logout", {
         method: "POST",
         headers: { ...headers, origin }
@@ -227,24 +256,10 @@ async function exerciseSignIn(dir) {
       assert.ok((await session()).identity === null);
     }
 
-    const challengeCount = async () =>
-      (await handle.db.select({ id: authChallenges.id }).from(authChallenges)).length;
-    const count = await challengeCount();
-    for (const failure of [503, 307]) {
-      status = failure;
-      const before = calls;
-      const response = await post("request", { email });
-      assert.equal(response.status, 400);
-      assert.equal(calls, before + 1);
-      const body = await response.json();
-      assert.ok(
-        Object.keys(body).length === 1 &&
-          body.error === "Sign-in code delivery is unavailable. Contact the organizer."
-      );
-      assert.equal(await challengeCount(), count);
-    }
-    // Exercise the same check as the opt-in inbox run after the relay recovers.
-    status = 202;
+    // Give the customer checks a separate per-client rate limit. Failures and
+    // their retries always hit the same app and use the same address.
+    const { app: fanApp, services } = loginApp();
+    const fanOrigin = await listen(getRequestListener(fanApp.fetch));
     for (const expected of ["EMAIL_ONLY", "SMS_CARRIER_VERIFIED", "GOV_ID_KYC"]) {
       const address = randomUUID() + "@example.invalid";
       if (expected !== "EMAIL_ONLY") {
@@ -255,9 +270,10 @@ async function exerciseSignIn(dir) {
           govIdToken: expected === "GOV_ID_KYC" ? randomUUID() : undefined
         });
       }
+      await failDelivery(fanOrigin, "fan/request", address);
       const before = calls;
       await verifyInbox({
-        base: origin,
+        base: fanOrigin,
         address,
         expected,
         readCode: () => {
@@ -266,7 +282,7 @@ async function exerciseSignIn(dir) {
         }
       });
     }
-    console.log("Local mail relay recovered. All three stored customer verification levels passed.");
+    console.log("Mail relay failure, redirect rejection and recovery passed for all six staff roles and three customer verification levels.");
     await verifyHostedIdentity(handle.db, listen);
     console.log(
       "Local HTTPS sign-in passed for organizer, delegated roles, gate staff and customers. Replay, logout, relay failure and redirect checks passed."

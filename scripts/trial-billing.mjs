@@ -25,7 +25,10 @@ import { DefaultIdentityAdapter } from "../apps/api/dist/adapters/identity.js";
 import { MockPaymentAdapter } from "../apps/api/dist/adapters/payment.js";
 import { administer } from "./company-admin.mjs";
 import { directoryFor, hostingDirectory, openState, saveInstance, writePrivate } from "./company-stack.mjs";
+import { prepareTimer } from "./billing-timer.mjs";
 
+const timed = process.argv[2] === "--timer";
+if (process.argv.length !== (timed ? 3 : 2)) throw new Error("Use only the optional --timer flag.");
 const run = promisify(execFile);
 const company = "venue";
 const root = mkdtempSync(join(realpathSync(tmpdir()), "billing-trial-"));
@@ -37,6 +40,7 @@ const recipient = randomUUID() + "@example.invalid";
 const token = randomUUID();
 const inbox = new Map();
 let attempts = 0;
+let timer, overlapRejected = false;
 
 function relay() {
   execFileSync(
@@ -80,7 +84,15 @@ function relay() {
       if (inbox.has(id)) assert.deepEqual(inbox.get(id), note);
       inbox.set(id, note);
       // The relay accepted a message, but the sender never got the first reply.
-      if (++attempts === 1) return res.destroy();
+      if (++attempts === 1) {
+        if (timer) {
+          await assert.rejects(timer.launch(), error =>
+            error.stderr?.includes("Registry is locked") && !error.stderr.includes(token) &&
+            !error.stderr.includes(recipient));
+          overlapRejected = true;
+        }
+        return res.destroy();
+      }
       res.writeHead(202).end();
     } catch {
       res.writeHead(400).end();
@@ -156,6 +168,7 @@ async function venue(db, source) {
 async function rehearse(db, url) {
   mkdirSync(join(root, "routes"), { mode: 0o700 });
   mkdirSync(state, { mode: 0o700 });
+  if (timed) timer = prepareTimer({ root, state, registry, cert });
   process.env.COMPANY_STATE_DIR = state;
   const entry = { id: company, host: "venue.example.invalid", api: "http://127.0.0.1:4000" };
   const local = (...args) => administer(registry, args);
@@ -174,10 +187,12 @@ async function rehearse(db, url) {
   const site = await venue(db, { project: instance.project, file: account });
   writePrivate(join(dir, "billing-delivery.private.json"), { company, recipient, url, token });
   async function command(...args) {
-    const { stdout } = await run(process.execPath, ["scripts/company-admin.mjs", ...args], {
-      env: { COMPANY_STATE_DIR: state, COMPANY_ROUTES_FILE: registry, NODE_EXTRA_CA_CERTS: cert },
-      timeout: 20000
-    });
+    const { stdout } = timer && args[0] === "billing-run"
+      ? await timer.launch()
+      : await run(process.execPath, ["scripts/company-admin.mjs", ...args], {
+          env: { COMPANY_STATE_DIR: state, COMPANY_ROUTES_FILE: registry, NODE_EXTRA_CA_CERTS: cert },
+          timeout: 20000
+        });
     assert.ok(!stdout.includes(recipient) && !stdout.includes(token));
     return JSON.parse(stdout);
   }
@@ -194,6 +209,7 @@ async function rehearse(db, url) {
       !error.stderr.includes(recipient)
   );
   assert.equal(inbox.size, 1);
+  if (timer) assert.equal(overlapRejected, true);
   const [retry] = await command("billing-run");
   assert.equal(retry.issued, 0);
   assert.equal(retry.accepted, 3);
@@ -242,7 +258,7 @@ async function rehearse(db, url) {
   unlinkSync(snapshot);
   assert.equal((await site.hosting()).status, 503);
   await assert.rejects(local("billing-restore", company), /Restore refused/);
-  await assert.rejects(local("billing-run"), /Billing incomplete/);
+  await assert.rejects(command("billing-run"), error => error.stderr?.includes("Billing incomplete"));
   const verifyEntry = await site.scan();
   copyFileSync(protectedCopy, snapshot);
   const recovered = await command("billing-restore", company);
@@ -250,6 +266,14 @@ async function rehearse(db, url) {
   assert.equal(readFileSync(account, "utf8"), original);
   assert.equal((await site.hosting()).status, 200);
   await verifyEntry();
+  if (timer) {
+    const [restored] = await command("billing-run");
+    assert.deepEqual(restored, { company, issued: 0, accepted: 0, status: "ok" });
+    unlinkSync(join(dir, "billing-delivery.private.json"));
+    const [disabled] = await command("billing-run");
+    assert.deepEqual(disabled, { company, issued: 0, accepted: 0, status: "skipped" });
+    writePrivate(join(dir, "billing-delivery.private.json"), { company, recipient, url, token });
+  }
   const [next] = JSON.parse(await administer(registry, ["billing-run"], { now: () => boundary(1) }));
   assert.equal(next.issued, 0);
   assert.equal(next.accepted, 0);
@@ -257,6 +281,7 @@ async function rehearse(db, url) {
   assert.equal(readFileSync(registry, "utf8"), routes);
   return {
     mode: "local-https",
+    ...(timer && { timer: { ...timer.details, overlapRejected, optedOut: true } }),
     result: "passed",
     invoices: 3,
     relayAttempts: attempts,

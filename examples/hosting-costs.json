@@ -1,0 +1,28 @@
+{
+  "source": "synthetic",
+  "month": "2026-09",
+  "rates": { "currency": "USD", "core": 10, "ramGiB": 4, "diskGiB": 1, "shared": 3 },
+  "companies": [
+    {
+      "id": "harbor",
+      "minutes": { "idle": 38880, "sale": 2880, "entry": 1440 },
+      "samples": [
+        { "id": "harbor", "phase": "idle", "at": "2026-09-01T08:00:00.000Z", "cores": 0.1, "ramGiB": 0.5, "diskGiB": 2 },
+        { "id": "harbor", "phase": "sale", "at": "2026-09-10T09:00:00.000Z", "cores": 1.2, "ramGiB": 1, "diskGiB": 2 },
+        { "id": "harbor", "phase": "sale", "at": "2026-09-10T09:01:00.000Z", "cores": 2, "ramGiB": 3, "diskGiB": 2 },
+        { "id": "harbor", "phase": "entry", "at": "2026-09-29T18:00:00.000Z", "cores": 0.7, "ramGiB": 2, "diskGiB": 2 }
+      ],
+      "actual": { "currency": "USD", "host": 4, "disk": 2, "backup": 1, "network": 2, "email": 0.5, "support": 2.5 }
+    },
+    {
+      "id": "arena",
+      "minutes": { "idle": 34560, "sale": 4320, "entry": 4320 },
+      "samples": [
+        { "id": "arena", "phase": "idle", "at": "2026-09-01T08:00:00.000Z", "cores": 0.1, "ramGiB": 1, "diskGiB": 3 },
+        { "id": "arena", "phase": "sale", "at": "2026-09-12T12:00:00.000Z", "cores": 3.1, "ramGiB": 3, "diskGiB": 4 },
+        { "id": "arena", "phase": "entry", "at": "2026-09-24T18:00:00.000Z", "cores": 1.1, "ramGiB": 2, "diskGiB": 5 }
+      ],
+      "actual": { "currency": "USD", "host": 10, "disk": 4, "backup": 2, "network": 1, "email": 1, "support": 3 }
+    }
+  ]
+}

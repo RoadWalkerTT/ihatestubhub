@@ -39,6 +39,7 @@ try {
   const config = settings(process.argv.slice(2), process.env);
   if (config.mode === "local") {
     const tests = [
+      "scripts/paid-migration.test.mjs",
       "scripts/provider-checks.test.mjs", "scripts/ticket-sandbox.test.mjs",
       "scripts/ticket-recovery.test.mjs", "scripts/ticket-auto-recovery.test.mjs",
       "scripts/ticket-dispute.test.mjs", "scripts/ticket-hosted-sale.test.mjs",

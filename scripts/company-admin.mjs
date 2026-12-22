@@ -25,7 +25,7 @@ import { companyPath, parseManagedRegistry, verificationPrefix } from "@ihatestu
 
 const usage = [
   "Usage: npm run company -- COMMAND",
-  "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID",
+  "Hosts: init | list | onboard ID HOST PORT | status ID | usage ID [--sample idle|sale|entry]",
   "Batch: plan | apply (reads provision.private.json from COMPANY_STATE_DIR)",
   "Cloud: cloud-plan | cloud-prepare | cloud-register (reads cloud.private.json from COMPANY_STATE_DIR)",
   "DNS and TLS: challenge ID | verify ID | issue ID | renew | suspend ID | resume ID",
@@ -248,7 +248,7 @@ export async function administer(file, args, checks = liveChecks) {
     "enable-hosting": 2,
     onboard: 4,
     status: 2,
-    usage: 2,
+    usage: host === "--sample" && ["idle", "sale", "entry"].includes(api) ? 4 : 2,
     ...Object.fromEntries(moveCommands.map((name) => [name, name === "move-prepare" ? 2 : 3])),
     "stage-managed": 2,
     "stage-self-host": 2,
@@ -406,7 +406,7 @@ export async function administer(file, args, checks = liveChecks) {
     const current = find(registry, id);
     if (command === "status" || command === "usage") {
       const { inspectCompany } = await import("./managed-hosting.mjs");
-      return await inspectCompany(file, current, command, checks.ready);
+      return await inspectCompany(file, current, command, checks.ready, api);
     }
     // A candidate may be healthy during private verification. Keep the route
     // closed even for a CLI process without access to the private stack.
