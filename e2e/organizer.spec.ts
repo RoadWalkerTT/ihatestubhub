@@ -21,17 +21,24 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
 });
 
-async function demoPass(page: Page) {
+async function demoTickets(page: Page) {
   await page.goto("/");
   await expect(page.locator(".nav-avatar-btn")).toContainText("Alice");
   const wallet: Wallet = await (await page.request.get(api + "/wallet")).json();
-  const ticket = wallet.tickets.find((t) => t.status === "ACTIVE")!;
-  const pass = await (
-    await page.request.post(api + "/tickets/" + ticket.id + "/fairpass", {
+  return wallet.tickets.filter(t => t.status === "ACTIVE");
+}
+
+async function credential(page: Page, ticketId: string) {
+  return (
+    await page.request.post(api + "/tickets/" + ticketId + "/fairpass", {
       data: { bypassDelayForDemo: true }
     })
   ).json();
-  return { ticket, pass };
+}
+
+async function demoPass(page: Page) {
+  const ticket = (await demoTickets(page))[0]!;
+  return { ticket, pass: await credential(page, ticket.id) };
 }
 
 async function invite(
@@ -348,11 +355,17 @@ test("a versioned theme preserves the draft and publishes safe extensions on mob
   await visitor.close();
 });
 
-test("an invited employee accepts one gate, scans on a phone and loses access when revoked", async ({
+test("an invited employee blocks rotating QR duplicates across reconnect, mixed sync and revocation", async ({
   page,
   browser
 }) => {
-  const { ticket, pass } = await demoPass(page);
+  const tickets = await demoTickets(page);
+  const ticket = tickets.find(t => tickets.some(other => other.eventId === t.eventId && other.id !== t.id))!;
+  const second = tickets.find(t => t.eventId === ticket.eventId && t.id !== ticket.id)!;
+  const [pass, rotated, otherPass, otherRotated] = await Promise.all(
+    [ticket, ticket, second, second].map(t => credential(page, t.id))
+  );
+  expect(pass.token !== rotated.token && otherPass.token !== otherRotated.token).toBe(true);
   await signIn(page, "organizer", admin);
   await invite(page, ticket.eventId);
 
@@ -370,18 +383,45 @@ test("an invited employee accepts one gate, scans on a phone and loses access wh
     await expect(staff.getByLabel("Gate ID")).not.toBeEditable();
     await expect(staff.getByText(/Anti-Scalping Telemetry/)).toHaveCount(0);
     expect(await staff.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await staff.locator("textarea").fill(pass.token);
-    await staff.getByRole("button", { name: /Offline Verify/ }).click();
-    await staff.getByRole("button", { name: "Queue Offline" }).click();
-    await staff.locator("textarea").fill(pass.token);
+    await expect(staff.getByText(/Gate data updated/)).toBeVisible();
+    await staff.context().setOffline(true);
+    const input = staff.locator("textarea");
+    const verify = staff.getByRole("button", { name: /Offline Verify/ });
+    const queue = staff.getByRole("button", { name: "Queue Offline" });
+    for (const scan of [pass, otherPass]) {
+      await input.fill(scan.token);
+      await verify.click();
+      await queue.click();
+    }
+    const resumed = staff.waitForResponse("**/gate/bundle");
+    await staff.context().setOffline(false);
+    expect((await resumed).status()).toBe(200);
+    let commits = 0;
+    staff.on("request", request => { if (request.url().endsWith("/gate/checkin")) commits++; });
+    await input.fill(rotated.token);
     await staff.getByRole("button", { name: /Commit Entry/ }).click();
-    await expect(staff.locator(".ops-grid-2").getByRole("status")).toContainText("WEST-02");
-    const sync = staff.getByRole("button", { name: /Sync 1 Offline/ });
+    await expect(staff.getByText(messagesFor("en").blocked, { exact: false })).toBeVisible();
+    expect(commits).toBe(0);
+    // A different lane records the first ticket while the second is still pending.
+    const admitted = await page.request.post(api + "/events/" + ticket.eventId + "/gate/checkin", {
+      data: { gateId: "EAST-01", token: pass.token }
+    });
+    expect(admitted.status()).toBe(200);
     const report = staff.waitForResponse(
       (r) => r.url().endsWith("/report") && r.request().postDataJSON()?.conflicts.length === 1
     );
-    await sync.click();
+    const synced = staff.waitForResponse("**/gate/sync-batch");
+    await staff.getByRole("button", { name: /Sync 2 Offline/ }).click();
+    expect(await (await synced).json()).toMatchObject({ syncedCount: 1, conflictCount: 1 });
     expect((await report).status()).toBe(200);
+    const sync = staff.getByRole("button", { name: /Sync 1 Offline/ });
+    await expect(sync).toBeVisible();
+    await staff.context().setOffline(true);
+    await input.fill(otherRotated.token);
+    await verify.click();
+    await expect(staff.getByText(messagesFor("en").blocked, { exact: false })).toBeVisible();
+    await expect(queue).toBeDisabled();
+    await staff.context().setOffline(false);
     await page.getByRole("button", { name: "Refresh" }).click();
     await page.getByText("Review conflicts").click();
     await expect(page.getByText(/DUPLICATE_SCAN/)).toBeVisible();
@@ -592,6 +632,44 @@ test.describe("gate devices", () => {
     expect(
       await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("fairfirst.gate.")))
     ).toBe(false);
+  });
+
+  test("a signed admission blocks a second offline entry when the next gate refresh fails", async ({ page, browser }) => {
+    const { ticket, pass } = await demoPass(page);
+    const rotated = await credential(page, ticket.id);
+    await signIn(page, "organizer", admin);
+    await invite(page, ticket.eventId);
+    const staff = await browser.newPage({ baseURL: new URL(page.url()).origin });
+    try {
+      await staff.route("https://fonts.**/*", route => route.fulfill({ body: "", contentType: "text/css" }));
+      await signIn(staff, "staff", employee);
+      await staff.getByRole("button", { name: "Accept invitation" }).click();
+      await staff.getByRole("button", { name: "Open scanner" }).click();
+      await expect(staff.getByText(/Gate data updated/)).toBeVisible();
+
+      // The check-in succeeds while the browser still reports connectivity.
+      // Lose only the follow-up bundle, then disconnect the whole scanner.
+      await staff.route("**/gate/bundle", route => route.abort("failed"), { times: 1 });
+      const refresh = staff.waitForEvent("requestfailed", r => r.url().endsWith("/gate/bundle"));
+      const commit = staff.getByRole("button", { name: /Commit Entry/ });
+      await staff.locator("textarea").fill(pass.token);
+      await commit.click();
+      await refresh;
+      await expect(staff.locator(".ops-grid-2").getByRole("status")).toContainText("WEST-02");
+      await staff.context().setOffline(true);
+      await staff.locator("textarea").fill(rotated.token);
+      await staff.getByRole("button", { name: /Offline Verify/ }).click();
+      await expect(staff.getByText(messagesFor("en").blocked, { exact: false })).toBeVisible();
+      await expect(staff.getByRole("button", { name: "Queue Offline" })).toBeDisabled();
+
+      // There is no unsent queue item. Online retries still go to the server.
+      await staff.context().setOffline(false);
+      const duplicate = staff.waitForResponse("**/gate/checkin");
+      await commit.click();
+      expect((await duplicate).status()).toBe(409);
+    } finally {
+      await staff.close();
+    }
   });
 
   test("a one-hour outage, lost sync reply and browser restart produce one admission", async ({ page }) => {

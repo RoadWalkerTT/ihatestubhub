@@ -147,6 +147,8 @@ Use a fresh, disposable paid pilot. Keep its website private to the participants
 
 ### Purchase through admission
 
+Prepare the scanner with the [one-phone rehearsal](VENUE_SCANNING.md#rehearse-with-one-phone) using isolated orders. The operator sees each signed admission, the duplicate count and outstanding retirements. Repeat on the intended installation using its own payment sandbox and assigned gate staff.
+
 **Local regression** · Build the workspaces and install Chromium and OpenSSL. Run `npm run test:e2e -- e2e/admission.spec.mts`. The full browser suite covers both direct and lottery purchases. Each case interrupts checkout, resumes the same reservation and verifies one order, ticket and admission after retries. It uses a temporary HTTPS certificate, a disposable PGlite database, in-memory mail and simulated Stripe responses. The scanner decodes the wallet’s QR image using a simulated camera. The test checks the receipt signature and compares the wallet, Finance and attendance records after retries.
 
 Repeat the deployment rehearsal with a separate **First come, first served** event. Open its `/events/<slug>` link in a signed-out browser, choose one ticket and sign in. Use **Buy tickets** and skip the lottery draw. Return before paying and choose **Tickets → Check payment**. Complete the remaining payment, admission and replay checks below. Use a fresh reservation for a cancellation and expiry rehearsal.

@@ -58,6 +58,8 @@ Use `npm run test:payments` for [adapter and recovery checks](../PAYMENT_ADAPTER
 
 The release owner needs an operator, venue staff, an HTTPS deployment, approved role-specific inboxes and the actual scanner devices. These checks can proceed alongside local engineering.
 
+Use the [one-phone rehearsal](../VENUE_SCANNING.md#rehearse-with-one-phone) to check a camera, an offline queue and signed receipts with disposable data before the on-site exercise. A local browser pass or successful tunnel registration alone does not establish phone access. Record actual pairing, offline capture and reconciliation separately.
+
 | Exercise | Evidence to record |
 | --- | --- |
 | [Sign-in and delivery](../ORGANIZER.md#verify-email-sign-in) | Delivery time and correct role for each account. Confirm one-use codes and logout. In staging, interrupt and restore delivery and request a fresh code. |

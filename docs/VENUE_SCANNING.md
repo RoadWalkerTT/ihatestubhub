@@ -22,6 +22,30 @@ The practice QR contains a fixed public sample. The device compares the input lo
 
 The original **Venue Ops → Gate Scanner (Staff)** remains available for organizer checks and the demo role switcher. The demo role buttons and preview codes are for local demonstrations only. Keep them off public networks.
 
+## Rehearse with one phone
+
+This disposable exercise uses the production staff interface, a private computer display and a phone camera. Three synthetic purchases use simulated payments, in-memory storage and preassigned staff access. The test needs no personal inboxes, payment credentials or cloud account. For the intended installation, also complete [purchase through admission](DEPLOYMENT.md#purchase-through-admission) with the actual sign-in and payment services.
+
+1. Use a trusted computer with Node.js 22 or newer and a phone with camera access. Run `npm ci`, `npm run build` and `npx playwright install chromium`. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) on the path or set `VENUE_CLOUDFLARED` to the executable.
+2. Run `npm run trial:venue`. This command starts a temporary Cloudflare Quick Tunnel. Cloudflare carries the scanner traffic. The operator display, ticket images, staff bearer token, payment settings and organizer routes stay off the public endpoint. Use a private screen and keep the codes out of recordings and messages.
+3. Use the phone's regular camera to open the pairing QR. It changes after two minutes and can be redeemed once. Use the same browser tab throughout. After the phone opens the assigned gate list, the computer displays the Direct ticket. A lost pairing requires a fresh rehearsal.
+4. For **Direct**, choose **Open scanner** for gate A, allow camera access and select **Start Camera**. Scan the ticket and choose **Commit Entry (Staff)**. Wait for a signed receipt. Scan and commit the same image again before it expires. Confirm duplicate denial and one admission.
+5. Select **Lottery** on the computer. On the phone choose **All gates**, then open Lottery and admit its ticket online.
+6. Select **Offline** on the computer and phone. Wait for **Gate data updated** while online. Enable airplane mode and turn off Wi-Fi. Keep this tab open. Scan, choose **1. Offline Verify** and **Queue Offline**. Scan the same QR again, verify the duplicate warning and confirm only one queued item. Restore connectivity and **Sync 1 Offline Scans**. Wait for one recorded admission and no outstanding conflicts.
+7. Check all three tasks on the phone. When each queue is empty and reported, select **Retire this scanner** and confirm. Use **All gates** between tasks. On the computer, choose **Finish**. The operator display requires three verified receipts, one rejected repeat, one admission from the offline batch and all three task retirements.
+
+The controller checks server records. The person holding the phone must separately confirm actual camera capture, airplane mode, local duplicate refusal and the conditions at the entrance. Keep a record of any step that required assistance. Do not treat a simulated browser outage as a physical test.
+
+Closing the control window or pressing Ctrl+C ends the trial. The automatic stop is 40 minutes from launch. Finish reconciliation before that deadline. If the temporary hostname does not resolve or the HTTPS proof fails, the tool closes the tunnel without offering a pairing code. A failed attempt cannot demonstrate physical admission. Use fresh test data for the next attempt.
+
+To test without an external tunnel, run `npm run test:venue` and `npm run test:e2e -- e2e/venue.spec.mts e2e/venue-display.spec.mts` after the build. The browser test passes real QR pixels through a simulated camera stream on loopback HTTPS.
+
+### Rehearsal record
+
+**2026-12-22 UTC** · The local HTTPS browser exercise reconciled three paid test orders with three signed admissions, rejected a second Direct scan and synchronized one queued Offline scan. All three gate assignments were retired. Separate regressions covered a lost reply, a browser restart, rotating QR codes, mixed results and two disconnected gates.
+
+The physical attempt stopped before pairing. Cloudflare registered a Quick Tunnel, but its public hostname returned NXDOMAIN through the final five-minute check. The tunnel was closed. Camera capture on a phone, airplane mode, real reconnection, low light and venue conditions remain unverified.
+
 ## Prepare company devices
 
 - Serve the ticketing site over HTTPS and allow camera access in the browser. `localhost` works for tests on the same computer. A phone visiting a computer's plain HTTP network address may block the camera.
@@ -52,7 +76,7 @@ The original **Venue Ops → Gate Scanner (Staff)** remains available for organi
 
 1. Keep the prepared tab open on the same event. When the browser reports a lost connection, the assigned scanner disables online entry and sync. If the site cannot reach the server even though the browser appears connected, pause online admissions. Reloading the page offline may leave the scanner without its verification data. The device only knows about revocations and check-ins available at its last refresh and its own queue.
 2. Capture the QR and tap **1. Offline Verify**. On success, tap **Queue Offline** before the pass expires. Wait for the saved confirmation before following the venue's provisional entry policy. Stop if storage fails.
-3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
+3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Sync before resuming online admissions. The scanner checks the signed ticket ID against its pending queue even if the QR has rotated. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
 4. Reconcile retained records and attendance with the supervisor before retiring the device. Queues contain pass data in browser storage. Protect the device, avoid sharing profiles and keep pass values out of chat, logs and support tickets. Do not clear storage while any records need review.
 
 ## Rehearse recovery before opening

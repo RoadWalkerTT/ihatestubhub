@@ -383,28 +383,40 @@ test("mobile checkout localizes region, quantity, status and controls in all fiv
   }
 });
 
-test("fallback camera decodes a genuine FairPass QR without a native detector", async ({ page }) => {
+async function scanWalletWithFallback(page: Page, nativeFailure: boolean) {
   await home(page);
   await navigate(page, "Tickets");
   const qr = page.locator(".qr-security-box img");
   await expect(qr).toBeVisible();
-  await qr.evaluate((element: HTMLImageElement) => {
+  await qr.evaluate((element: HTMLImageElement, fail: boolean) => {
     const canvas = document.createElement("canvas");
     canvas.width = element.naturalWidth;
     canvas.height = element.naturalHeight;
     const context = canvas.getContext("2d")!;
     const drawFrame = () => context.drawImage(element, 0, 0);
     drawFrame();
-    Object.defineProperty(window, "BarcodeDetector", { value: undefined });
+    const stats = { detections: 0, openings: 0, stream: null as MediaStream | null };
+    Object.defineProperty(window, "cameraStats", { value: stats });
+    Object.defineProperty(window, "BarcodeDetector", {
+      value: fail ? class {
+        async detect() {
+          stats.detections++;
+          if (stats.detections === 1) return [];
+          throw new DOMException("Cannot detect from video", "NotSupportedError");
+        }
+      } : undefined
+    });
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
       const stream = canvas.captureStream(10);
+      stats.openings++;
+      stats.stream = stream;
       const timer = window.setInterval(() => {
         if (stream.active) drawFrame();
         else window.clearInterval(timer);
       }, 100);
       return stream;
     } });
-  });
+  }, nativeFailure);
   await navigate(page, "Venue Ops");
   await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
   const input = page.locator("textarea");
@@ -413,6 +425,23 @@ test("fallback camera decodes a genuine FairPass QR without a native detector", 
   await input.fill("");
   await page.getByRole("button", { name: "Start Camera" }).click();
   await expect(input).toHaveValue(token);
+  return { input, token };
+}
+
+test("fallback camera keeps the same stream when native detection fails at runtime", async ({ page }) => {
+  await scanWalletWithFallback(page, true);
+  await expect(page.locator("video")).toHaveCount(0);
+  const result = await page.evaluate(() => {
+    const { detections, openings, stream } = (window as Window & {
+      cameraStats?: { detections: number; openings: number; stream: MediaStream };
+    }).cameraStats!;
+    return { detections, openings, active: stream.active };
+  });
+  expect(result).toEqual({ detections: 2, openings: 1, active: false });
+});
+
+test("fallback camera decodes a genuine FairPass QR without a native detector", async ({ page }) => {
+  const { input, token } = await scanWalletWithFallback(page, false);
   await page.getByRole("button", { name: /1. Offline Verify/ }).click();
   await expect(page.getByText(/Verified locally\. Entry pending/)).toBeVisible();
   const commit = page.getByRole("button", { name: /Commit Entry/ });

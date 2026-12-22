@@ -9,7 +9,7 @@ const host = "127.0.0.1";
 
 // Terminate TLS on loopback in front of the actual Next.js proxy. The browser
 // must carry the production Secure cookie across both hosted checkout returns.
-export function httpsSite() {
+export function httpsSite(upstreamPort = 3431) {
   const dir = mkdtempSync(join(tmpdir(), "ticket-rehearsal-"));
   try {
     const key = join(dir, "key.pem");
@@ -37,7 +37,7 @@ export function httpsSite() {
     );
     return createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       const upstream = request(
-        { hostname: host, port: 3431, method: req.method, path: req.url, headers: req.headers },
+        { hostname: host, port: upstreamPort, method: req.method, path: req.url, headers: req.headers },
         (response) => {
           res.writeHead(response.statusCode!, response.headers);
           response.pipe(res);

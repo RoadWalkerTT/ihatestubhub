@@ -72,6 +72,7 @@ The checks below distinguish local simulations, the [ticket sales pilot](docs/DE
 - [x] **P0.4 · Transactional email staging** · The [Resend pilot](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) used a verified sending subdomain and the VM's own HTTPS proxy. Stripe redelivery left one fan ticket. Separate PostgreSQL exchange tests verified payment recovery, seller refund and dispute freezing.
 - [ ] **P0.4 · Intended deployment** · Repeat [customer email](docs/DEPLOYMENT.md#test-inbox-and-customer-identity), hosted payment and [registered endpoint checks](docs/DEPLOYMENT.md#stripe-test-account) on the intended HTTPS installation with PostgreSQL, Redis and its own proxy. Trace a fan's full purchase and [verify recovery and holds](docs/DEPLOYMENT.md#payment-recovery-tests) there.
 - [x] **P0.5 · Local regression** · [Rehearse direct and lottery purchases through admission](docs/DEPLOYMENT.md#purchase-through-admission) over loopback HTTPS. An interrupted checkout resumes once. Repeated callbacks and returns produce one paid order and one ticket. The staff scanner decodes the wallet QR, rejects the wrong gate and duplicate scan, and records one signed admission.
+- [x] **P0.5 · Guided scanner rehearsal** · Add a [one-phone exercise](docs/VENUE_SCANNING.md#rehearse-with-one-phone) with a private ticket display, single-use pairing and simulated purchases. The loopback browser test verifies three distinct signed admissions, one rejected repeat, one offline sync and three task retirements.
 - [ ] **P0.5 · Deployment rehearsal** · Follow the [purchase through admission checklist](docs/DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site with a test account and physical scanner. Confirm one paid order, one ticket and one admission. Repeat for direct sales. Complete the [launch checklist](docs/DEPLOYMENT.md#production-go-live-checklist) before accepting live orders.
 
 #### Checks for optional providers
@@ -196,6 +197,8 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Local recovery drill with a simulated hour offline, a lost sync reply and a Chromium restart. One confirmed admission survives the retry. Other devices and independent scans still require duplicate review.
 - [x] [Scanner test](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) for organizers and staff with a downloadable practice QR. Browser coverage includes camera decoding, keyboard input, mismatches and camera shutdown.
 - [x] Two offline browser profiles submitted the same ticket concurrently after reconnecting. One admission and one supervisor-reviewed duplicate were recorded.
+- [x] Block a repeat on the same scanner after reconnecting with a pending queue, including a refreshed QR for the same ticket. Remember confirmed admissions when a subsequent refresh fails or a batch has both successes and conflicts.
+- [x] Exercise fallback camera decoding when the browser's built-in detector fails mid-scan. The test uses a simulated video stream and a wallet QR.
 - [x] [Local HTTPS sign-in check](docs/ORGANIZER.md#verify-email-sign-in) for administrators, all four delegated roles and gate staff using a simulated mail relay. CI runs it after building.
 - [x] Rehearse failed delivery, redirect refusal, same-address sign-in recovery and logout locally for six staff roles and three fan verification levels.
 
@@ -204,7 +207,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Exercise the [Resend pilot relay and staff sign-in flow](docs/DEPLOYMENT.md#rehearse-resend-delivery-for-seven-roles) offline. Cover the approved recipient list, concurrent sends, delivery failures, role grants, gate invitation acceptance, code replay and logout.
 - [x] Verify [seven roles in staging](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) with one real mailbox, single-use codes, revocation, administrator relay recovery and gate invitation acceptance.
 - [ ] Confirm [role-specific delivery](docs/ORGANIZER.md#verify-email-sign-in) with the intended HTTPS origin and actual staff inboxes. The staging aliases shared one mailbox.
-- [ ] Pilot cameras and keyboard-style QR readers on physical devices. Test low light, permission changes, expiring codes and multiple lanes.
+- [ ] Pilot cameras and keyboard-style QR readers on physical devices. The [first phone rehearsal](docs/VENUE_SCANNING.md#rehearsal-record) stopped at public DNS before pairing. Repeat with reachable HTTPS and test low light, permission changes, expiring codes and multiple lanes.
 - [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 
 ## v0.8.0 · Multiple companies on one installation · In development

@@ -10,20 +10,32 @@ export async function createPassReader(video: HTMLVideoElement, mode: "pass" | "
   if (Detector) {
     try {
       const detector = new Detector({ formats: ["qr_code"] });
+      let fallback: (() => string | undefined) | undefined;
       return async () => {
-        const codes = await detector.detect(video);
-        return codes.find((code) => accept(code.rawValue))?.rawValue;
+        if (fallback) return fallback();
+        try {
+          const codes = await detector.detect(video);
+          return codes.find((code) => accept(code.rawValue))?.rawValue;
+        } catch {
+          // Some mobile browsers accept the QR configuration but reject
+          // video frames. Keep the stream and switch once for this session.
+          fallback = await canvasReader(video, accept);
+          return fallback();
+        }
       };
     } catch {
       // Some native implementations do not support QR codes.
     }
   }
+  return canvasReader(video, accept);
+}
 
+async function canvasReader(video: HTMLVideoElement, accept: (value: string) => boolean) {
   const { default: decode } = await import("jsqr");
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error();
-  return async () => {
+  return () => {
     if (!video.videoWidth || !video.videoHeight) return;
     const ratio = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
     const width = Math.round(video.videoWidth * ratio);

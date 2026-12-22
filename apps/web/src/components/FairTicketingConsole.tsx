@@ -79,8 +79,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const walletRequest = useRef(0);
   const opsRequest = useRef(0);
-  const [gateBundleState, setGateBundleState] = useState<OfflineGateBundle | null>(null);
-  const gateBundle = gateBundleState?.eventId === opsSelectedEventId ? gateBundleState : null;
+  const operatorId = sessionIdentity?.id;
+  const [gateBundleState, setGateBundleState] = useState<(OfflineGateBundle & { operatorId?: string }) | null>(null);
+  const gateBundle = gateBundleState?.eventId === opsSelectedEventId && gateBundleState.operatorId === operatorId
+    ? gateBundleState : null;
   const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
 
   const [scannerToken, setScannerToken] = useState("");
@@ -190,9 +192,20 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     const requestId = ++opsRequest.current;
     const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), staffLane ? null : api.getTelemetry(eventId)]);
     if (requestId !== opsRequest.current) return;
-    setGateBundleState(bundle);
+    setGateBundleState({ ...bundle, operatorId });
     setTelemetry(metrics);
-  }, [staffLane]);
+  }, [staffLane, operatorId]);
+
+  // A receipt can arrive just before connectivity drops. Retain confirmed
+  // entries in this operator's bundle even if the subsequent refresh fails.
+  function rememberAdmissions(ticketIds: string[]) {
+    if (!ticketIds.length) return;
+    opsRequest.current++;
+    setGateBundleState(current => {
+      if (!current || current.eventId !== opsSelectedEventId || current.operatorId !== operatorId) return current;
+      return { ...current, checkedInTicketIds: [...new Set([...current.checkedInTicketIds, ...ticketIds])] };
+    });
+  }
 
   useEffect(() => {
     if (staffLane) return;
@@ -756,9 +769,29 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             if (!opsSelectedEventId || !scannerToken.trim()) return;
             setOnlineReceipt(null);
             setOfflineResult(null);
+            // A reconnect cannot make a provisional entry safe to admit again.
+            // Compare signed ticket IDs across rotating QRs. The server still
+            // decides all online scans unrelated to this device's queue.
+            if (offlineQueue.length) {
+              if (!gateBundle) {
+                setNotice({ type: "err", text: t.refreshFailed });
+                return;
+              }
+              const pending = verifyFairPassOffline(scannerToken.trim(), {
+                eventPublicKeyHex: gateBundle.eventPublicKeyHex,
+                expectedEventId: gateBundle.eventId,
+                scannedTicketIds: new Set(offlineQueue.map(scan => scan.ticketId))
+              });
+              if (!pending.valid) {
+                setNotice(null);
+                setOfflineResult(pending);
+                return;
+              }
+            }
             void runAction(async () => {
               const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), gateId);
-              if (!res.admitted || !res.receipt?.signatureHex) throw new Error(t.gateDeniedStamp);
+              if (!res.admitted || !res.ticketId || !res.receipt?.signatureHex) throw new Error(t.gateDeniedStamp);
+              rememberAdmissions([res.ticketId]);
               setScannerToken("");
               setOnlineReceipt(
                 `${t.msgGateAdmitted} · ${res.receipt.gateId} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt.signatureHex.slice(0, 16)}…`
@@ -778,6 +811,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
                   scannedAtUnixSec
                 }))
               );
+              // A mixed batch keeps conflicts for review. Both a successful
+              // row and a cross-gate duplicate confirm a recorded admission.
+              rememberAdmissions(res.results.flatMap((result, index) =>
+                (result.status === "SYNCED" || result.status === "CONFLICT_DUPLICATE") &&
+                  result.ticketId && result.ticketId === offlineQueue[index]?.ticketId
+                  ? [result.ticketId] : []
+              ));
               if (!reconcile(offlineQueue, res.results)) {
                 setNotice({ type: "err", text: t.queueStorageError });
                 return;
