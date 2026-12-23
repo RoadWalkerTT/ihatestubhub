@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { venueGateway, venuePairGateway } from "./venue-gateway.mjs";
+import { venueCameraGateway, venueGateway, venuePairGateway } from "./venue-gateway.mjs";
 
 const host = "trial.example.invalid", origin = "https://" + host;
 const webOrigin = "http://127.0.0.1:3431";
@@ -149,6 +149,105 @@ test("offline phones use independent offers, credentials and assignment scopes",
   assert.equal((await send("/staff", { headers: { cookie: cookieB } })).status, 200);
   gateway.close();
   assert.equal((await send("/staff", { headers: { cookie: cookieB } })).status, 404);
+});
+
+test("the camera rehearsal exposes only the online Direct assignment at gate A", async t => {
+  const { send, pair, fixture, requests, reply } = setup(t, venueCameraGateway);
+  const [a, b] = fixture.lanes;
+  const [grant, other] = a.assignments;
+  const headers = { origin, cookie: await pair() };
+  const get = path => send(prefix + path, { headers });
+  const post = path => send(prefix + path, { method: "POST", headers, body: "{}" });
+  reply.data = { events: fixture.events };
+  assert.deepEqual(JSON.parse((await get("events")).text).events, [fixture.events[0]]);
+  reply.data = { assignments: fixture.lanes.flatMap(lane => lane.assignments) };
+  assert.deepEqual(JSON.parse((await get("staff/assignments")).text).assignments, [grant]);
+  reply.data = {};
+  const gate = id => "events/" + id + "/gate/";
+  const assignment = id => "staff/assignments/" + id + "/";
+  assert.equal((await get(gate(grant.eventId) + "bundle")).status, 200);
+  assert.equal((await post(assignment(grant.id) + "report")).status, 200);
+  assert.equal((await post(assignment(grant.id) + "retire")).status, 200);
+  assert.ok(requests.splice(0).every(r => r.headers.get("authorization") === "Bearer " + a.token));
+  assert.equal((await get(gate(other.eventId) + "bundle")).status, 404);
+  for (const path of [gate(grant.eventId) + "sync-batch", gate(other.eventId) + "checkin",
+    assignment(b.assignments[0].id) + "retire", assignment(other.id) + "report", "organizer/staff"])
+    assert.equal((await post(path)).status, 404);
+  assert.equal(requests.length, 0);
+});
+
+async function camera(t) {
+  const { gateway, send, pair, fixture, reply, rows } = setup(t, venueCameraGateway);
+  const headers = { origin, cookie: await pair() };
+  for (const row of rows) Object.assign(row, {
+    admitted: 0, receipts: 0, offline: 0, lane: null, reports: 0, retired: 0
+  });
+  const path = prefix + "events/" + fixture.events[0].id + "/gate/checkin";
+  async function scan(token, gateId = "A", reasonCode = "TOKEN_EXPIRED") {
+    reply.status = reasonCode ? 409 : 200;
+    reply.data = reasonCode ? { admitted: false, reasonCode } : { admitted: true };
+    const response = await send(path, { method: "POST", headers, body: JSON.stringify({ token, gateId }) });
+    assert.equal(response.status, reply.status);
+    assert.deepEqual(JSON.parse(response.text), reply.data);
+  }
+  const original = randomUUID(), replacement = randomUUID();
+  gateway.expectExpired(original);
+  return { gateway, scan, original, replacement, rows };
+}
+
+test("the exact expired scan must precede admission of a displayed replacement and clean retirement", async t => {
+  const { gateway, scan, original, replacement, rows } = await camera(t);
+  const state = () => gateway.state();
+  const [direct, other] = rows;
+  assert.throws(() => gateway.expectExpired(randomUUID()));
+  assert.throws(() => gateway.expectLive(replacement));
+  await scan(original, "B");
+  await scan(randomUUID());
+  await scan(original, "A", "INVALID_SIGNATURE");
+  assert.equal((await state()).expired, false);
+  await scan(original);
+  assert.equal((await state()).expired, true);
+  assert.throws(() => gateway.expectLive(original));
+  gateway.expectLive(replacement);
+  gateway.expectLive(randomUUID()); // The image can rotate while the operator confirms the scan.
+  await scan(replacement, "A", null);
+  Object.assign(direct, { admitted: 1, receipts: 1, lane: "A", reports: 1 });
+  assert.equal((await state()).rotated, true);
+  assert.equal((await state()).ready, false);
+  direct.retired = 1;
+  assert.deepEqual(await state(), {
+    paired: true, expired: true, rotated: true, admitted: 1, receipts: 1,
+    reports: 1, retired: 1, pending: 0, conflicts: 0, ready: true
+  });
+  for (const [key, bad] of Object.entries({
+    lane: "B", orders: 2, tickets: 2, admitted: 0, receipts: 0, reports: 2, retired: 0,
+    pending: 1, conflicts: 1, reviewed: 1, offline: 1
+  })) {
+    const saved = direct[key];
+    direct[key] = bad;
+    assert.equal((await state()).ready, false, key);
+    direct[key] = saved;
+  }
+  other.reports = 1;
+  assert.equal((await state()).ready, false);
+});
+
+test("a late expiry denial cannot rescue a premature admission", async t => {
+  const { gateway, scan, original } = await camera(t);
+  await scan(original, "A", null);
+  await scan(original);
+  const state = await gateway.state();
+  assert.equal(state.expired, false);
+  assert.equal(state.rotated, false);
+  assert.equal(state.ready, false);
+});
+
+test("an accepted pass never served by the private display cannot verify rotation", async t => {
+  const { gateway, scan, original, replacement } = await camera(t);
+  await scan(original);
+  gateway.expectLive(replacement);
+  await scan(randomUUID(), "A", null);
+  assert.equal((await gateway.state()).rotated, false);
 });
 
 test("only the paired lane's staff endpoints are reachable and caller credentials never reach upstream", async t => {

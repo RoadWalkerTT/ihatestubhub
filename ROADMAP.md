@@ -25,7 +25,9 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 13. [P0.4 and P0.5 · Paid purchase and phone admission](docs/PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission). The temporary Hong Kong deployment reconciled two Stripe sandbox purchases, two wallet tickets and two signed admissions after restart and redelivery. One phone rejected a repeat scan of each ticket.
 14. [v0.7 · Two physical phones](docs/VENUE_SCANNING.md#two-phone-field-result). Two disconnected phones each queued the same synthetic ticket. Reconnection produced one signed admission and one duplicate. A supervisor confirmed the rejection and both scanners retired with empty queues.
 15. [v0.7 · Six real staff inboxes](docs/DEPLOYMENT.md#staff-inbox-staging-result). Six authorized inboxes received one sign-in code each through Resend. All six roles passed access checks, rejected code reuse and signed out. The gate staff member accepted the invitation.
-16. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Rehearse entry on venue equipment under low light, permission changes and pass expiry. Repeat the outage drill across supported networks. Check sign-in on the intended installation and repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) before accepting sales.
+16. [v0.7 · Physical camera and rotating QR](docs/VENUE_SCANNING.md#camera-field-result). One phone recovered from a permission denial and scanned a renewed QR under dimmed lighting. The expired code produced no admission. The renewed code produced one signed admission.
+17. [v0.7 · Missing online confirmation](docs/VENUE_SCANNING.md#when-an-online-confirmation-is-missing). An assigned phone can check the admission record without resubmitting the scan. A ticket with an unresolved online attempt stays blocked for offline entry on that scanner.
+18. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Verify staff sign-in on the intended installation. Rehearse phone entry, lost confirmations and outages at the actual entrances on each supported network. Repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) before accepting sales.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -201,6 +203,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Regression tests for publication, role boundaries, duplicate entry, staff onboarding and offline reconciliation. Local cloud plans support optional private sign-in settings.
 - [x] Organizer and staff workspaces in English, Traditional Chinese, French, German and Japanese. Browser tests cover sign-in, publishing, rollback, invitation acceptance, gate entry and revocation in each language.
 - [x] Local recovery drill with a simulated hour offline, a lost sync reply and a Chromium restart. One confirmed admission survives the retry. Other devices and independent scans still require duplicate review.
+- [x] [Local HTTPS recovery for lost online confirmations](docs/VENUE_SCANNING.md#when-an-online-confirmation-is-missing). Check admission without replaying a write. Keep unresolved tickets out of the offline queue after QR rotation and browser reload.
 - [x] [Scanner test](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) for organizers and staff with a downloadable practice QR. Browser coverage includes camera decoding, keyboard input, mismatches and camera shutdown.
 - [x] Two offline browser profiles submitted the same ticket concurrently after reconnecting. One admission and one supervisor-reviewed duplicate were recorded.
 - [x] Block a repeat on the same scanner after reconnecting with a pending queue, including a refreshed QR for the same ticket. Remember confirmed admissions when a subsequent refresh fails or a batch has both successes and conflicts.
@@ -217,7 +220,8 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [ ] Repeat [staff sign-in](docs/ORGANIZER.md#verify-email-sign-in) on the intended installation with its permanent hostname, mail relay and authorized staff.
 - [x] Complete an [assisted camera and outage rehearsal](docs/VENUE_SCANNING.md#rehearsal-record) on one physical phone. The operator confirmed airplane mode with Wi-Fi off, local duplicate refusal and one queued scan. Reconnection and retirement passed.
 - [x] Reconcile [two physical phones scanning one ticket offline](docs/VENUE_SCANNING.md#two-phone-field-result) on temporary public HTTPS. Verify a single signed admission, an audited duplicate review and two retired devices with no pending scans or conflicts.
-- [ ] Pilot the venue's cameras and keyboard-style QR readers. Test low light, permission changes, expiring codes and multiple lanes.
+- [x] Verify [camera permission recovery, low light and rotating codes](docs/VENUE_SCANNING.md#camera-field-result) with one physical phone on temporary HTTPS. Confirm expiry rejection, one signed admission and scanner retirement.
+- [ ] Check each entrance with the assigned phones under actual lighting and glare. [USB and Bluetooth readers](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) are optional and unverified. Test them only if the venue plans to use them.
 - [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 
 ## v0.8.0 · Multiple companies on one installation · In development

@@ -48,6 +48,7 @@ export interface UiStrings {
   scanRetained: string;
   queueStorageError: string;
   cameraUnavailable: string;
+  cameraFallback: string;
   staff: string;
   admin: string;
   fan: string;
@@ -289,7 +290,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     fan: "Fan",
     admin: "Organizer",
     staff: "Gate staff",
-    cameraUnavailable: "Camera scanning unavailable. Paste the pass instead.",
+    cameraUnavailable: "Camera access is blocked. Allow camera access in this site's settings, then select Start Camera.",
+    cameraFallback: "Camera scanning unavailable. Try again or paste the pass.",
     queueStorageError: "Local storage unavailable. Check the scan queue before continuing.",
     scanRetained: "Unconfirmed scans kept for review",
     remaining: "Seats left to review",
@@ -540,7 +542,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     fan: "觀眾",
     admin: "主辦方",
     staff: "驗票員",
-    cameraUnavailable: "無法使用相機，請貼上入場證。",
+    cameraUnavailable: "相機權限已被拒絕。請在瀏覽器的網站設定中允許使用相機，再按「啟動相機」。",
+    cameraFallback: "無法使用相機，請重試或貼上入場證。",
     queueStorageError: "無法儲存，請先確認掃描紀錄。",
     scanRetained: "未確認的掃描已保留",
     remaining: "尚待確認的座位",
@@ -791,7 +794,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     fan: "Spectateur",
     admin: "Organisateur",
     staff: "Agent d’accueil",
-    cameraUnavailable: "Caméra indisponible. Collez le billet.",
+    cameraUnavailable: "Accès à la caméra bloqué. Autorisez la caméra dans les paramètres du site, puis sélectionnez « Caméra ».",
+    cameraFallback: "Caméra indisponible. Réessayez ou collez le billet.",
     queueStorageError: "Stockage indisponible. Vérifiez les scans.",
     scanRetained: "Scans non confirmés conservés",
     remaining: "Places à confirmer",
@@ -1042,7 +1046,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     fan: "Fan",
     admin: "Veranstalter",
     staff: "Einlasspersonal",
-    cameraUnavailable: "Kamerascan nicht verfügbar. Pass einfügen.",
+    cameraUnavailable: "Kamerazugriff blockiert. Erlauben Sie den Kamerazugriff in den Website-Einstellungen und wählen Sie dann „Kamera“.",
+    cameraFallback: "Kamerascan nicht verfügbar. Erneut versuchen oder Pass einfügen.",
     queueStorageError: "Speicher nicht verfügbar. Scans prüfen.",
     scanRetained: "Unbestätigte Scans gespeichert",
     remaining: "Noch zu prüfen",
@@ -1293,7 +1298,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     fan: "ファン",
     admin: "主催者",
     staff: "入場スタッフ",
-    cameraUnavailable: "カメラを利用できません。入場証を貼り付けてください。",
+    cameraUnavailable: "カメラへのアクセスが拒否されました。ブラウザのサイト設定でカメラを許可し、「カメラ起動」を押してください。",
+    cameraFallback: "カメラを利用できません。再試行するか、入場証を貼り付けてください。",
     queueStorageError: "保存できません。記録を確認してください。",
     scanRetained: "未確認の記録を保持しました",
     remaining: "残りの確認枚数",

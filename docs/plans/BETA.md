@@ -65,7 +65,8 @@ In the [two-phone rehearsal](../VENUE_SCANNING.md#two-phone-field-result), each 
 | Exercise | Evidence to record |
 | --- | --- |
 | [Sign-in and delivery](../ORGANIZER.md#verify-email-sign-in) | Delivery time and correct role for each account. Confirm one-use codes and logout. In staging, interrupt and restore delivery and request a fresh code. |
-| [Physical readers](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | Results by phone, camera or keyboard reader, including low light, denied permission, expiry and multiple lanes. |
+| [Phone cameras](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | The [one-phone camera trial](../VENUE_SCANNING.md#camera-field-result) covered permission recovery, dim lighting, expiry rejection and a renewed QR. Check each phone at its assigned entrance. Skip USB and Bluetooth readers unless staff will use them. |
+| [Lost online confirmation](../VENUE_SCANNING.md#when-an-online-confirmation-is-missing) | Check a dropped reply and an unreachable server while Wi-Fi stays connected. Confirm the status check never submits another admission. Have a supervisor review the result before any retry. |
 | [Venue outage](../VENUE_SCANNING.md#rehearse-recovery-before-opening) | Reconcile disconnected scans after reconnect. Compare attendance with signed admissions and account for every duplicate and remaining queue. |
 
 The local HTTPS relay simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. The [paid Resend rehearsal](../PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) used aliases on one mailbox. The subsequent [staff-only rehearsal](../DEPLOYMENT.md#staff-inbox-staging-result) verified six separate inboxes, allowed and denied role actions, a gate invitation and six revoked sessions. Repeat sign-in with the intended installation's hostname, proxy and relay.

@@ -8,7 +8,7 @@ One phone or tablet per lane can read a FairPass QR in the web browser. The gues
 
 1. Sign in to `/staff` and choose **Test scanner** above the gate assignments. Organizers can open the same test under **Gate team**. Select **Download test QR** and display the image on another screen or print it at a size similar to a guest’s pass.
 2. For a phone or tablet, select **Start Camera**, allow camera access and point the camera at the sample. Look for **Camera read the test code correctly**. Repeat at the actual entrance, including low light and bright reflections. If access fails, check the site’s HTTPS address and browser permissions.
-3. For a USB or Bluetooth reader, enable keyboard mode, select **Reader input** and scan. Use Enter or **Check scan** if the reader does not send Enter. Look for **Reader input matches the test code**. A mismatch can indicate a keyboard layout difference, an extra prefix or a truncated scan.
+3. Skip this step for phone-only lanes. If staff will use a USB or Bluetooth reader, enable keyboard mode, select **Reader input** and scan. Use Enter or **Check scan** if the reader does not send Enter. Look for **Reader input matches the test code**. A mismatch can indicate a keyboard layout difference, an extra prefix or a truncated scan.
 4. Choose **Close test**. Confirm the camera indicator disappears. Then open the assigned gate and check its event and gate ID.
 
 The practice QR contains a fixed public sample. The device compares the input locally and discards it. The test never calls the gate API or adds to the offline queue. A successful match confirms that the reader can capture the sample. Use a separate rehearsal ticket to verify event permissions, entry recording and reconciliation. Keep guest data out of the test.
@@ -39,6 +39,18 @@ The controller checks server records. The person holding the phone must separate
 Closing the control window or pressing Ctrl+C ends the trial. The automatic stop is 40 minutes from launch. Finish reconciliation before that deadline. If the temporary hostname does not resolve or the HTTPS proof fails, the tool closes the tunnel without offering a pairing code. A failed attempt cannot demonstrate physical admission. Use fresh test data for the next attempt.
 
 To test without an external tunnel, run `npm run test:venue` and `npm run test:e2e -- e2e/venue.spec.mts e2e/venue-display.spec.mts` after the build. The browser test passes real QR pixels through a simulated camera stream on loopback HTTPS.
+
+## Rehearse camera recovery and QR expiry
+
+Follow the [one-phone setup](#rehearse-with-one-phone) and run `npm run trial:venue -- --camera`. This opt-in launcher opens a temporary HTTPS tunnel for a single online scanner at **Direct · A**. The supervisor display stays private. Use only the synthetic ticket and keep the phone online. The trial ends after 40 minutes or when you close the display.
+
+1. Pair the phone with the computer's QR using the system camera. In the browser choose **Open scanner** and **Start Camera**, then deny camera access. Check that the prompt explains how to restore it. There should be no scan or admission.
+2. Allow the camera for this site in the browser's site settings. If the operating system blocks access for the browser itself, check that permission too. Return to the same scanner and press **Start Camera**. If changing permission reloads the page, reopen **Direct · A** in the paired browser.
+3. The private display holds back the first signed QR until its 30-second lifetime and the verifier's 15-second clock allowance have passed. Scan that expired image with the in-page camera and choose **Commit Entry (Staff)**. Expect `TOKEN_EXPIRED`, zero admissions and zero receipts. An expired QR leaves the underlying ticket active.
+4. Dim the ambient light and keep the screen readable. Watch the replacement QR update automatically. The rehearsal refreshes it about every 15 seconds. Scan the new image and commit immediately. If another code expires, scan the latest version. Check for one admission and one signed receipt.
+5. Confirm there are no pending scans or conflicts. Select **Retire this scanner**, confirm, then choose **Finish** on the computer. Record the lighting, permission denial and recovery separately. The server verifies the submitted codes, admission and retirement. Only an observer can confirm the physical conditions.
+
+Run `npm run test:venue` and `npm run test:e2e -- e2e/venue-camera.spec.mts` after building for a local check with a simulated camera and dimmed QR frames. It waits for real expiry. The [gate integration tests](../apps/api/src/__tests__/gate-admission.integration.test.ts) also cover a ticket whose own status is `EXPIRED`. Refreshing the QR cannot reactivate that ticket.
 
 ## Rehearse a duplicate across two phones
 
@@ -87,9 +99,21 @@ The operator confirmed that both phones were disconnected when they scanned the 
 | Supervisor confirmed rejection and B reported again | Retired | Queue and conflicts cleared | 1 |
 | Supervisor finished | Retired | Retired | 1 |
 
-The server verified the original receipt signature, the rejected scan for the same ticket, one supervisor review and both retirements. Final pending scans and conflicts were zero. The operator needed a reminder to check the latest supervisor display before finishing. A local offline scan remains provisional. The [intended deployment](DEPLOYMENT.md#purchase-through-admission), venue lighting, camera permission changes, expired passes, hardware readers and each supported network still need field verification.
+The server verified the original receipt signature, the rejected scan for the same ticket, one supervisor review and both retirements. Final pending scans and conflicts were zero. The operator needed a reminder to check the latest supervisor display before finishing. A local offline scan remains provisional.
 
 After the operator finished, HTTPS was stopped and the test container and temporary DNS record were removed. All five original DNS records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 13 minutes 24 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project. The local test files and temporary SSH key were removed.
+
+### Camera field result
+
+**2026-12-23 UTC** · One physical phone paired to **Direct · A** on a temporary Vercel hostname. An 8 GB Google Cloud VM in Hong Kong ran the production staff interface and an isolated API with simulated purchases. The scanner gateway passed the HTTPS origin check and refused seven unpaired requests. The supervisor used a private display over SSH.
+
+The operator denied camera access, restored it in the browser and scanned the deliberately expired QR. The server returned HTTP 409 with `TOKEN_EXPIRED` after the credential lifetime and clock allowance had elapsed. Admission and receipt counts stayed at zero. The display then issued fresh QR codes for the same ticket and rotated automatically. The operator confirmed dimming the ambient light and using the phone camera to scan a renewed code. No light meter was used.
+
+The server verified that the accepted credential matched a replacement shown by the display. There was one admission, one verified signed receipt, one retired device and zero pending scans or conflicts at closeout. A separate local API test confirmed that a current code for an expired ticket also fails. The phone exercise covered code expiry on an active ticket.
+
+HTTPS was stopped and the temporary DNS record removed. All five original records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 9 minutes 17 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project. The temporary local files and SSH key were removed.
+
+Repeat the drill on the [intended deployment](DEPLOYMENT.md#purchase-through-admission) under actual entrance lighting and glare, using each supported network. USB and Bluetooth readers remain unverified. Check each model before using it for admission.
 
 ## Prepare company devices
 
@@ -106,7 +130,7 @@ After the operator finished, HTTPS was stopped and the test container and tempor
 1. Check the event name and **Gate ID**. Select **Start Camera** and point the rear camera at the guest's QR. The camera stops after capture.
 2. If the camera is unavailable, paste the full FairPass value beginning with `FP1.` into the scanner field. A QR reader configured as a keyboard can type into that field. Test the reader with your devices first. A booking number alone cannot be scanned.
 3. Press **Commit Entry (Staff)** once. The server checks the pass against the current ticket and records one entry. Wait for the signed receipt confirmation and verify the gate and seat.
-4. Start the camera again for the next ticket. If the response times out, have the supervisor check the recorded entry before allowing another attempt.
+4. After confirmation, start the camera again for the next ticket. If the response times out, follow the recovery steps below.
 
 | Result | Staff action |
 | --- | --- |
@@ -114,6 +138,18 @@ After the operator finished, HTTPS was stopped and the test container and tempor
 | Wrong event or expired pass | Check the event, then have the guest reopen **Tickets** online for the current QR. |
 | Revoked or superseded | Ask the current owner for a fresh pass. Escalate unresolved cases to the box office. |
 | Missing staff access or gate data | Confirm the account, role, event and connection before resuming. |
+
+## When an online confirmation is missing
+
+An assigned scanner can lose a reply even while the phone shows Wi-Fi. After a connection error or a 10-second timeout, **hold the guest at this lane**. Keep the tab open. Do not send the guest to another scanner or queue the ticket offline.
+
+1. Restore the connection and choose **Check entry status**. This reads current gate data without repeating the admission. If the read fails, keep entry paused and retry the check.
+2. If the ticket is already scanned, ask a supervisor to reconcile the entry. The record could belong to another lane. The status check cannot issue a receipt or authorize entry.
+3. If no entry appears, the original request could still finish. Ask a supervisor to review the situation. With approval, scan the guest's current QR and commit **online**. Wait for a signed receipt. Refer a duplicate to the supervisor.
+
+The phone saves a hold for the ticket ID under this operator and event before sending the request. It stores no QR in this hold. A fresh code or reopening the scanner in the same browser profile cannot bypass the offline block. Other devices and profiles cannot see this local hold.
+
+For a local rehearsal, run `npm run build` and `npm run test:e2e -- e2e/venue.spec.mts -g "online phone"`. The test uses a simulated phone and local HTTPS. It drops a signed reply after a successful admission and stalls a second ticket's request before it reaches the server. Check that only an explicit retry of the second ticket creates its admission.
 
 ## During a network outage
 

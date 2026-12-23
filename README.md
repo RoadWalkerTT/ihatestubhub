@@ -154,6 +154,8 @@ For a [one-phone gate rehearsal](docs/VENUE_SCANNING.md#rehearse-with-one-phone)
 
 For a [two-phone outage rehearsal](docs/VENUE_SCANNING.md#rehearse-a-duplicate-across-two-phones), use `npm run trial:venue -- --two-phones`. Pair each phone to its own gate, queue the same ticket on both while disconnected and reconcile the duplicate with a supervisor after sync.
 
+For [camera recovery and low-light entry](docs/VENUE_SCANNING.md#rehearse-camera-recovery-and-qr-expiry), use `npm run trial:venue -- --camera`. Deny camera access, restore it, reject an expired QR and admit the same test ticket once with a fresh code.
+
 After building, run `npm run test:providers` for local Stripe SDK, [HTTPS sign-in](docs/ORGANIZER.md#verify-email-sign-in) and identity checks. It uses OpenSSL, an in-memory Stripe transport and a temporary mail relay. The optional [Stripe CLI rehearsal](docs/DEPLOYMENT.md#forward-stripe-sandbox-events-locally) creates sandbox payments and verifies signed callbacks, recovery and refunds on a local API. The [deployed checks](docs/DEPLOYMENT.md#enable-the-isolated-rehearsal) require an isolated HTTPS pilot and separate opt-ins for Stripe and email. Run `npm run check:readiness` with the private API environment to check launch settings offline. Add `-- --pilot` to check the rehearsal environment instead.
 
 Start the interactive demo on `http://localhost:4000` with six sample events.
@@ -231,11 +233,11 @@ Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` /
 
 ## Scan tickets at the venue
 
-Before opening the doors, choose **Test scanner** in **Gate team** or on the staff assignments page. Display the practice QR on a second screen and check the camera or keyboard-style reader. The test cannot admit guests or create queued scans.
+One camera phone per lane is enough. Before opening the doors, choose **Test scanner** in **Gate team** or on the staff assignments page. Display the practice QR on a second screen and check the camera. Test a keyboard-style reader only if the venue uses one. The practice test cannot admit guests or create queued scans.
 
 Invited employees open [Staff sign-in](http://localhost:3000/staff) on the local demo or `/staff` on their company's HTTPS site. After accepting the invitation, they select a gate, tap **Start Camera**, scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for the signed receipt showing the gate and seat.
 
-The [venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans, offline queues and supervisor review. Disconnected gates cannot see each other's scans until synchronization.
+If confirmation is lost, hold the guest and choose [**Check entry status**](./docs/VENUE_SCANNING.md#when-an-online-confirmation-is-missing). Ask the supervisor to reconcile the scan before retrying online. Disconnected gates cannot see each other's scans until synchronization.
 
 ## Roadmap
 

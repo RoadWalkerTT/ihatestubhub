@@ -29,7 +29,7 @@ function verifyReceipt(row, ticket, key, staff, audit) {
     audit.metadata.receiptSignatureHex === receiptSignatureHex);
 }
 
-async function prepare(db) {
+async function prepare(db, camera) {
   const payments = new MockPaymentAdapter({ sandbox: true });
   const pepper = randomUUID();
   // No environment overrides, real inbox, external identity service or preview
@@ -78,7 +78,7 @@ async function prepare(db) {
       name, slug: name.toLowerCase(), allocation, currency: "USD", city: "Test City", venueName: "Hall",
       startsAt: new Date(Date.now() + 3600000 + events.length * 60000).toISOString(),
       policyConfig: { identityVerificationLevel: "EMAIL_ONLY", credentialRevealHoursBeforeStart: 4,
-        credentialTokenTtlSeconds: 300, maxTicketsPerIdentity: 1 },
+        credentialTokenTtlSeconds: camera && name === "Direct" ? 30 : 300, maxTicketsPerIdentity: 1 },
       tiers: [{ name: "General", faceValueCents: price, totalCapacity: 1 }]
     }, 201);
     const path = "events/" + event.id;
@@ -117,14 +117,20 @@ async function prepare(db) {
     return ticket;
   };
   const displayed = new Map();
+  async function issue(index) {
+    const ticket = ticketFor(index);
+    const result = await post("tickets/" + ticket.id + "/fairpass", fan.token);
+    check(result.payload.tid === ticket.id && !result.delayedRevealBypassed);
+    displayed.set(index, result.token);
+    return { token: result.token, expires: result.payload.exp * 1000 };
+  }
+
   async function pass(index) {
     const ticket = ticketFor(index);
     // The public API cannot issue a new pass after check-in. Keep the original
     // pixels reproducible for the duplicate test without extending their TTL.
     try {
-      const result = await post("tickets/" + ticket.id + "/fairpass", fan.token);
-      check(result.payload.tid === ticket.id && !result.delayedRevealBypassed);
-      displayed.set(index, result.token);
+      await issue(index);
     } catch {
       const [row] = await db.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticket.id));
       check(row?.status === "CHECKED_IN" && displayed.has(index));
@@ -240,13 +246,14 @@ async function prepare(db) {
   }
   const summary = async () => (await snapshot()).map(row => row.summary);
   await summary();
-  return { app, lanes, events, pass, summary, review, pairState: () => pairState(), reviewPair: () => pairState(true) };
+  return { app, lanes, events, pass, summary, review, pairState: () => pairState(), reviewPair: () => pairState(true),
+    ...(camera && { cameraPass: () => issue(0) }) };
 }
 
-export async function createVenueFixture() {
+export async function createVenueFixture({ camera = false } = {}) {
   const store = await createDatabase();
   try {
-    const fixture = await prepare(store.db);
+    const fixture = await prepare(store.db, camera);
     let closing;
     return { ...fixture, close: () => closing ??= store.close() };
   } catch {

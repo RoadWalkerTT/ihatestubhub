@@ -77,18 +77,19 @@ async function bodyOf(req, max) {
   return Buffer.concat(parts);
 }
 
-function client(lane, offline) {
+function client(lane, event, mode = "both") {
   const routes = new Set(["GET /api/auth/session", "GET /api/events", "GET /api/staff/assignments", "POST /api/auth/logout"]);
-  const grants = offline ? lane.assignments.filter(a => a.eventId === offline.id) : lane.assignments;
-  if (offline && grants.length !== 1) throw new Error("Expected a single offline assignment.");
+  const grants = event ? lane.assignments.filter(a => a.eventId === event.id) : lane.assignments;
+  if (event && (grants.length !== 1 || grants[0].gateId !== lane.gateId))
+    throw new Error("Expected a single matching gate assignment.");
   for (const { id, eventId } of grants) {
     const base = "/api/events/" + eventId + "/gate/";
     routes.add("GET " + base + "bundle");
-    if (!offline) routes.add("POST " + base + "checkin");
-    routes.add("POST " + base + "sync-batch");
+    if (mode !== "offline") routes.add("POST " + base + "checkin");
+    if (mode !== "online") routes.add("POST " + base + "sync-batch");
     for (const action of ["report", "retire"]) routes.add("POST /api/staff/assignments/" + id + "/" + action);
   }
-  return { lane, routes, grants, cookie: session + "=" + random(), paired: false, revoked: false };
+  return { lane, routes, grant: event && grants[0], cookie: session + "=" + random(), paired: false, revoked: false };
 }
 
 function staffGateway({ fixture, webOrigin, now = Date.now }, clients, onResponse) {
@@ -131,12 +132,18 @@ function staffGateway({ fixture, webOrigin, now = Date.now }, clients, onRespons
     if (!item.routes.has(method + " " + path)) return reply(404);
     // Always act as the assigned test lane. Never forward browser credentials,
     // user-supplied authorization headers or cookies to the internal API.
+    const body = method === "POST" ? await bodyOf(req, 256 * 1024) : undefined;
     const response = await fixture.app.fetch(new Request("http://127.0.0.1" + path, {
       method, headers: { authorization: "Bearer " + item.lane.token, "content-type": "application/json" },
-      body: method === "POST" ? await bodyOf(req, 256 * 1024) : undefined
+      body
     }));
     const data = await response.json();
-    onResponse(item, path, response, data);
+    if (response.ok && item.grant) {
+      if (path === "/api/events") data.events = data.events.filter(row => row.id === item.grant.eventId);
+      if (path === "/api/staff/assignments")
+        data.assignments = data.assignments.filter(row => row.id === item.grant.id);
+    }
+    await onResponse?.(path, response, data, body);
     if (path === "/api/auth/logout" && response.ok) {
       res.setHeader("set-cookie", session + "=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
       item.revoked = true;
@@ -164,7 +171,7 @@ export function venueGateway(options) {
   const { fixture } = options;
   const lane = fixture.lanes[0], phone = client(lane);
   const duplicates = fixture.events.map(() => 0);
-  const gateway = staffGateway(options, [phone], (_, path, response, data) => {
+  const gateway = staffGateway(options, [phone], (path, response, data) => {
     if (response.status !== 409 || data.reasonCode !== "DUPLICATE_SCAN") return;
     const index = fixture.events.findIndex(event => path === "/api/events/" + event.id + "/gate/checkin");
     if (index >= 0) duplicates[index]++;
@@ -185,19 +192,62 @@ export function venueGateway(options) {
   };
 }
 
+// The private display supplies the expired and renewed values. Count only
+// verdicts for those exact scans and never include the credentials in state.
+export function venueCameraGateway(options) {
+  const { fixture } = options;
+  const direct = fixture.events[0], lane = fixture.lanes.find(row => row.gateId === "A");
+  if (direct?.name !== "Direct" || !lane) throw new Error("Expected the Direct event and gate A.");
+  const phone = client(lane, direct, "online");
+  const live = new Set();
+  let original, expired = false, rotated = false, admittedOnce = false;
+  const gateway = staffGateway(options, [phone], async (path, response, data, body) => {
+    if (path !== "/api/events/" + direct.id + "/gate/checkin" || admittedOnce) return;
+    const accepted = response.status === 200 && data.admitted === true;
+    const denied = response.status === 409 && data.reasonCode === "TOKEN_EXPIRED" && data.admitted === false;
+    if (!accepted && !denied) return;
+    if (accepted) admittedOnce = true;
+    const { gateId, token } = JSON.parse(body.toString("utf8"));
+    if (gateId !== lane.gateId || !original) return;
+    if (accepted) rotated = expired && live.has(token);
+    if (denied && token === original && !expired) {
+      const [row] = await fixture.summary();
+      expired = !admittedOnce && row.admitted === 0 && row.receipts === 0;
+    }
+  });
+  return {
+    ...gateway,
+    pairingUrl: () => gateway.pairingUrl(lane.gateId),
+    expectExpired(token) {
+      if (original || typeof token !== "string" || !token) throw new Error("Expected one initial test pass.");
+      original = token;
+    },
+    expectLive(token) {
+      if (!expired || typeof token !== "string" || !token || token === original)
+        throw new Error("Expected a renewed test pass after expiry rejection.");
+      live.add(token);
+    },
+    async state() {
+      const [row, ...others] = await fixture.summary();
+      const { paired } = phone;
+      const { admitted, receipts, reports, retired, pending, conflicts } = row;
+      const ready = paired && expired && rotated && row.orders === 1 && row.tickets === 1 &&
+        admitted === 1 && receipts === 1 && row.lane === lane.gateId && row.offline === 0 &&
+        reports === 1 && retired === 1 && pending === 0 && conflicts === 0 && row.reviewed === 0 &&
+        others.every(other => other.admitted === 0 && other.receipts === 0 && other.reports === 0);
+      return { paired, expired, rotated, admitted, receipts, reports, retired, pending, conflicts, ready };
+    }
+  };
+}
+
 export function venuePairGateway(options) {
   const { fixture } = options;
   const offline = fixture.events[2];
   if (offline?.name !== "Offline" || fixture.lanes.length !== 2 ||
       !["A", "B"].every(gate => fixture.lanes.some(lane => lane.gateId === gate)))
     throw new Error("Expected offline gates A and B.");
-  const phones = fixture.lanes.map(lane => client(lane, offline));
-  const gateway = staffGateway(options, phones, (phone, path, response, data) => {
-    if (!response.ok) return;
-    if (path === "/api/events") data.events = data.events.filter(row => row.id === offline.id);
-    if (path === "/api/staff/assignments")
-      data.assignments = data.assignments.filter(row => row.id === phone.grants[0].id);
-  });
+  const phones = fixture.lanes.map(lane => client(lane, offline, "offline"));
+  const gateway = staffGateway(options, phones);
   const paired = () => phones.every(phone => phone.paired);
   return {
     ...gateway,

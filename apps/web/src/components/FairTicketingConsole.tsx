@@ -25,6 +25,7 @@ import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
+import { entryHold, submitGateEntry, validGateBundle } from "@/lib/gate-entry";
 import { messagesFor, type OperationsText } from "@/lib/operations-messages";
 import { VenueOpsView } from "./VenueOpsView";
 
@@ -88,6 +89,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   const [scannerToken, setScannerToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
+  const [entryReview, setEntryReview] = useState<{
+    ticketId: string;
+    status: "entryUncertain" | "entryMissing" | "blocked";
+  } | null>(null);
+  const [gateUnavailable, setGateUnavailable] = useState(false);
   const [accessDenied, setAccessDenied] = useState<401 | 403>();
   const checkLaneAccess = useCallback((error: unknown) => {
     if (staffLane && error instanceof ApiError && (error.status === 401 || error.status === 403)) {
@@ -190,10 +196,19 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   const loadOpsData = useCallback(async (eventId: string) => {
     if (!eventId) return;
     const requestId = ++opsRequest.current;
-    const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), staffLane ? null : api.getTelemetry(eventId)]);
-    if (requestId !== opsRequest.current) return;
-    setGateBundleState({ ...bundle, operatorId });
-    setTelemetry(metrics);
+    try {
+      const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), staffLane ? null : api.getTelemetry(eventId)]);
+      if (requestId !== opsRequest.current) return;
+      if (!validGateBundle(bundle, eventId)) throw new Error(strings.current.actionFailed);
+      setGateBundleState({ ...bundle, operatorId });
+      setGateUnavailable(false);
+      setTelemetry(metrics);
+      return bundle;
+    } catch (error) {
+      if (requestId !== opsRequest.current) return;
+      if (staffLane) setGateUnavailable(true);
+      throw error;
+    }
   }, [staffLane, operatorId]);
 
   // A receipt can arrive just before connectivity drops. Retain confirmed
@@ -311,12 +326,14 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     void loadOpsData(activeDetailEventId).catch((err: Error) => {
       if (!current) return;
       checkLaneAccess(err);
-      setNotice({ type: "err", text: staffLane ? strings.current.refreshFailed : err.message });
+      if (!staffLane) setNotice({ type: "err", text: err.message });
     });
     return () => { current = false; };
   }, [activeDetailEventId, loadOpsData, connected, staffLane, checkLaneAccess, accessDenied]);
 
   function changeScannerToken(token: string) {
+    if (entryReview?.status === "entryUncertain") return;
+    setEntryReview(null);
     setNotice(null);
     setScannerToken(token);
     setOfflineResult(null);
@@ -329,13 +346,47 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
       ...gateBundle.checkedInTicketIds,
       ...offlineQueue.map((q) => q.ticketId)
     ]);
-    return verifyFairPassOffline(scannerToken.trim(), {
+    const result = verifyFairPassOffline(scannerToken.trim(), {
       eventPublicKeyHex: gateBundle.eventPublicKeyHex,
       expectedEventId: gateBundle.eventId,
       revocationList: gateBundle.revocationList,
       scannedTicketIds: scannedSet,
       nowUnixSec
     });
+    if (lane && result.valid && result.payload) {
+      const ticketId = result.payload.tid;
+      try {
+        if (entryHold(lane.staff.id, gateBundle.eventId, ticketId).pending()) {
+          setEntryReview({ ticketId, status: "entryMissing" });
+          return null;
+        }
+      } catch {
+        setNotice({ type: "err", text: t.queueStorageError });
+        return null;
+      }
+    }
+    return result;
+  }
+
+  async function checkEntry() {
+    if (!lane || !connected || busy) return;
+    setBusy(true);
+    setNotice(null);
+    setOfflineResult(null);
+    try {
+      // A bundle only tells us whether someone admitted the ticket. It
+      // cannot replace this scanner's signed receipt or authorize entry.
+      const bundle = await loadOpsData(lane.event.id);
+      if (!bundle || !entryReview) return;
+      const { ticketId } = entryReview;
+      const recorded = bundle.checkedInTicketIds.includes(ticketId);
+      if (recorded) entryHold(lane.staff.id, bundle.eventId, ticketId).clear();
+      setEntryReview({ ticketId, status: recorded ? "blocked" : "entryMissing" });
+    } catch (error) {
+      checkLaneAccess(error);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function refreshAfterAction(refresh = true) {
@@ -348,7 +399,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
       ]);
     } catch (err) {
       checkLaneAccess(err);
-      setNotice({ type: "err", text: t.refreshFailed });
+      if (!lane) setNotice({ type: "err", text: t.refreshFailed });
     }
   }
 
@@ -710,6 +761,9 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
           assignedGate={lane?.gateId}
           laneMessages={lane?.messages}
           connected={connected}
+          entryReview={entryReview?.status}
+          gateUnavailable={gateUnavailable}
+          onCheckEntry={() => void checkEntry()}
           t={t}
           events={events}
           selectedEventId={opsSelectedEventId}
@@ -766,32 +820,41 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
           }}
           onCommitGateCheckIn={(gateId) => {
-            if (!opsSelectedEventId || !scannerToken.trim()) return;
+            if (!opsSelectedEventId || !scannerToken.trim() || entryReview?.status === "entryUncertain") return;
+            if (lane && (!gateBundle || gateUnavailable)) return;
             setOnlineReceipt(null);
             setOfflineResult(null);
             // A reconnect cannot make a provisional entry safe to admit again.
             // Compare signed ticket IDs across rotating QRs. The server still
             // decides all online scans unrelated to this device's queue.
-            if (offlineQueue.length) {
-              if (!gateBundle) {
-                setNotice({ type: "err", text: t.refreshFailed });
-                return;
-              }
-              const pending = verifyFairPassOffline(scannerToken.trim(), {
-                eventPublicKeyHex: gateBundle.eventPublicKeyHex,
-                expectedEventId: gateBundle.eventId,
-                scannedTicketIds: new Set(offlineQueue.map(scan => scan.ticketId))
-              });
-              if (!pending.valid) {
-                setNotice(null);
-                setOfflineResult(pending);
-                return;
-              }
+            const token = scannerToken.trim();
+            const pass = gateBundle && verifyFairPassOffline(token, {
+              eventPublicKeyHex: gateBundle.eventPublicKeyHex,
+              expectedEventId: gateBundle.eventId,
+              scannedTicketIds: new Set(offlineQueue.map(scan => scan.ticketId))
+            });
+            if (offlineQueue.length && !pass?.valid) {
+              setNotice(pass ? null : { type: "err", text: work.gateUnavailable });
+              setOfflineResult(pass);
+              return;
             }
+            setEntryReview(null);
             void runAction(async () => {
-              const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), gateId);
-              if (!res.admitted || !res.ticketId || !res.receipt?.signatureHex) throw new Error(t.gateDeniedStamp);
+              const res = await submitGateEntry({
+                eventId: opsSelectedEventId, gateId, token,
+                assigned: lane && pass ? { operatorId: lane.staff.id, pass } : undefined
+              });
+              if (res.status === "storageError") {
+                setNotice({ type: "err", text: t.queueStorageError });
+                return;
+              }
+              if (res.status === "uncertain") {
+                setScannerToken("");
+                setEntryReview({ ticketId: res.ticketId, status: "entryUncertain" });
+                return;
+              }
               rememberAdmissions([res.ticketId]);
+              if (res.status === "duplicate") throw res.error;
               setScannerToken("");
               setOnlineReceipt(
                 `${t.msgGateAdmitted} · ${res.receipt.gateId} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt.signatureHex.slice(0, 16)}…`
@@ -847,14 +910,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
               return t.msgLotteryDrawn;
             })
           }
-          onNotify={(type, text) => setNotice({ type, text })}
         />
       )}
       {lane && (
         <div className="work-card">
           <p>{lane.messages.retireHint}</p>
           <button
-            disabled={!connected || busy || !canRetire}
+            disabled={!connected || busy || !canRetire || entryReview?.status === "entryUncertain"}
             onClick={() => {
               if (window.confirm(lane.messages.retireConfirm)) void runAction(retire, false);
             }}

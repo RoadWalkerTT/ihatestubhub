@@ -1472,6 +1472,28 @@ const translations = {
     "Offline · Lassen Sie diesen Tab geöffnet und speichern Sie geprüfte Scans in der Warteschlange.",
     "オフライン · このタブを開いたまま、確認した記録を1件ずつ保存してください。"
   ],
+  checkEntry: ["Check entry status", "查詢入場紀錄", "Vérifier l’entrée", "Einlass prüfen", "入場記録を確認"],
+  entryUncertain: [
+    "No confirmation received. Hold entry and check the server before scanning again.",
+    "未收到核銷確認。請暫停放行，先查詢入場紀錄再掃票。",
+    "Confirmation non reçue. Suspendez l’entrée et vérifiez le serveur avant de scanner à nouveau.",
+    "Bestätigung fehlt. Einlass anhalten und vor dem nächsten Scan den Server prüfen.",
+    "入場確認が届いていません。入場を保留し、再スキャンの前に入場記録を確認してください。"
+  ],
+  entryMissing: [
+    "No entry found yet. Ask a supervisor before retrying this ticket online. Offline entry is blocked.",
+    "暫未查到入場紀錄。請先交由主管核對，此票只可在線上重新核銷，不能離線入場。",
+    "Aucune entrée trouvée pour le moment. Consultez un responsable avant de réessayer en ligne. Entrée hors ligne bloquée.",
+    "Noch kein Eintrag gefunden. Vor dem erneuten Online-Scan die Einlassleitung fragen. Offline-Einlass gesperrt.",
+    "まだ入場記録がありません。責任者に確認のうえ、オンラインで再試行してください。オフライン入場はできません。"
+  ],
+  gateUnavailable: [
+    "Cannot refresh gate data. Check the connection and try again.",
+    "無法更新驗票資料。請檢查網絡連線後重試。",
+    "Impossible d’actualiser les données de contrôle. Vérifiez la connexion et réessayez.",
+    "Einlassdaten konnten nicht aktualisiert werden. Verbindung prüfen und erneut versuchen.",
+    "入場データを更新できません。接続を確認して再試行してください。"
+  ],
   verifiedAt: [
     "Gate data updated {time}",
     "驗票資料更新時間 {time}",

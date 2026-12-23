@@ -8,14 +8,16 @@ import { portNumber } from "./install-fixture.mjs";
 import { withQuickTunnel } from "./ticket-tunnel.mjs";
 import { publicSiteAgent } from "./setup-public.mjs";
 import { createVenueFixture } from "./venue-fixture.mjs";
-import { venueGateway, venuePairGateway, localServer } from "./venue-gateway.mjs";
+import { venueCameraGateway, venueGateway, venuePairGateway, localServer } from "./venue-gateway.mjs";
 import { venueConsole } from "./venue-console.mjs";
 import { venuePairConsole } from "./venue-pair-console.mjs";
+import { venueCameraConsole } from "./venue-camera-console.mjs";
 
 const args = process.argv.slice(2);
 const twoPhones = args.length === 1 && args[0] === "--two-phones";
-if (args.length && !twoPhones) {
-  console.error("Usage: npm run trial:venue [-- --two-phones]");
+const camera = args.length === 1 && args[0] === "--camera";
+if (args.length && !twoPhones && !camera) {
+  console.error("Usage: npm run trial:venue [-- --two-phones | --camera]");
   process.exit(1);
 }
 
@@ -94,10 +96,10 @@ async function run() {
     if (process.env[key]) env[key] = process.env[key];
   try {
     stage("isolated direct, lottery and offline test tickets");
-    fixture = await createVenueFixture();
+    fixture = await createVenueFixture({ camera });
     const port = await portNumber();
     const webOrigin = "http://127.0.0.1:" + port;
-    const createGateway = twoPhones ? venuePairGateway : venueGateway;
+    const createGateway = camera ? venueCameraGateway : twoPhones ? venuePairGateway : venueGateway;
     gateway = createGateway({ fixture, webOrigin });
     phone = await localServer(gateway.handle);
     stage("production staff website on loopback");
@@ -123,7 +125,7 @@ async function run() {
       await verifyTunnel(origin, gateway.proof);
       stage("local pairing display");
       let done;
-      const createConsole = twoPhones ? venuePairConsole : venueConsole;
+      const createConsole = camera ? venueCameraConsole : twoPhones ? venuePairConsole : venueConsole;
       panel = await createConsole({ gateway, fixture, deadline, onFinish() { done = true; } });
       const page = await browser.newPage({ viewport: null });
       page.once("close", stop);
@@ -136,7 +138,10 @@ async function run() {
       let last;
       while (!done) {
         const state = await gateway.state();
-        const message = twoPhones
+        const message = camera
+          ? [state.paired ? "paired" : "waiting", "expired rejection " + state.expired,
+            "renewed admission " + state.rotated, "receipts " + state.receipts, "retired " + state.retired].join(", ")
+          : twoPhones
           ? state.lanes.map(row => row.gateId + (row.paired ? " paired" : " waiting")).join(", ") +
             " · admissions " + state.admitted + ", pending " + state.pending + ", conflicts " + state.conflicts +
             ", reviewed " + state.reviewed + ", retired " + state.lanes.reduce((n, row) => n + row.retired, 0)
@@ -171,7 +176,9 @@ async function run() {
 
 try {
   await run();
-  console.log(twoPhones
+  console.log(camera
+    ? "Expired QR rejected, renewed QR admitted once and scanner retired. Confirm camera permissions and lighting with the operator."
+    : twoPhones
     ? "Two-gate trial passed. One signed offline admission, one reviewed duplicate, both queues cleared and both scanners retired."
     : "Venue trial passed. Three admissions, three signed receipts, duplicate denied, offline batch synced and scanner retired.");
 } catch {

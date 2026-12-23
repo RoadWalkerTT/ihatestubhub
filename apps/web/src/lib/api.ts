@@ -1,6 +1,7 @@
 import {
   formatMinorUnits,
   getCurrencySpec,
+  type GateCheckInReceipt,
   type PolicyConfig,
   type UserRole,
   type RevocationListBundle
@@ -20,7 +21,7 @@ export function getSessionToken(): string | null {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly reasonCode?: string) {
     super(message);
   }
 }
@@ -45,9 +46,21 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message = data.reasonCode
       ? [data.reasonCode, data.reasonMessage].filter(Boolean).join(" · ")
       : data.error ?? `Request failed (${res.status})`;
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data.reasonCode);
   }
   return data;
+}
+
+// A phone can stay attached to Wi-Fi without a route to the venue server.
+// Bound both the request and the response body. Never retry a write here.
+async function gateRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    return await request<T>(path, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface CheckoutStatus {
@@ -408,15 +421,15 @@ export const api = {
       body: JSON.stringify({ bypassDelayForDemo })
     }),
   getGateBundle: (eventId: string) =>
-    request<OfflineGateBundle>(`/api/events/${eventId}/gate/bundle`),
+    gateRequest<OfflineGateBundle>(`/api/events/${eventId}/gate/bundle`),
   gateCheckIn: (eventId: string, token: string, gateId: string) =>
-    request<{
+    gateRequest<{
       admitted: boolean;
       ticketId?: string;
       seatLabel?: string;
       reasonCode?: string;
       reasonMessage?: string;
-      receipt?: { signatureHex: string; checkedInAtUnixSec: number; gateId: string };
+      receipt?: GateCheckInReceipt;
     }>(`/api/events/${eventId}/gate/checkin`, {
       method: "POST",
       body: JSON.stringify({ token, gateId })

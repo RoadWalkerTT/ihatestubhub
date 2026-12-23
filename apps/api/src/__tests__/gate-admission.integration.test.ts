@@ -38,7 +38,7 @@ beforeAll(async () => {
     policyConfig: POLICY_PRESETS.STRICT_FACE_VALUE, ed25519PrivateKeyHex: keys.privateKeyHex,
     ed25519PublicKeyHex: keys.publicKeyHex, lotteryCommitmentHash: eventId, lotterySecretSeedHex: eventId
   });
-  await db.insert(ticketTiers).values({ id: "tier", eventId, name: "Test", faceValueCents: 0, totalCapacity: 4 });
+  await db.insert(ticketTiers).values({ id: "tier", eventId, name: "Test", faceValueCents: 0, totalCapacity: 5 });
   await db.insert(orders).values({
     id: "order", eventId, identityId: "fan", orderType: "PRIMARY", subtotalCents: 0, totalChargedCents: 0,
     paymentProvider: "mock", paymentIntentId: "free"
@@ -46,6 +46,10 @@ beforeAll(async () => {
   await db.insert(tickets).values(["online", "offline", "held", "failure"].map(id => ({
     id, eventId, tierId: "tier", orderId: "order", seatLabel: id, faceValueCents: 0, ownerIdentityId: "fan"
   })));
+  await db.insert(tickets).values({
+    id: "expired", eventId, tierId: "tier", orderId: "order", seatLabel: "expired",
+    faceValueCents: 0, ownerIdentityId: "fan", status: "EXPIRED"
+  });
   await db.insert(gateAssignments).values(["north", "south", "revoked", "pending"].map(gateId => ({
     id: gateId, gateId, eventId, staffId: "staff", invitedBy: "admin", expiresAt: now,
     acceptedAt: gateId === "pending" ? null : now, revokedAt: gateId === "revoked" ? now : null
@@ -61,6 +65,16 @@ async function records(id: string) {
   const audit = await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.ticketId, id));
   return { status: ticket?.status, receipts, audit };
 }
+
+it("rejects a current code for an expired ticket and a stale code for an active ticket without admitting either", async () => {
+  expect(await gate.checkInAtGate(scan("expired"))).toMatchObject({ admitted: false, reasonCode: "TICKET_REVOKED" });
+  expect(await records("expired")).toEqual({ status: "EXPIRED", receipts: [], audit: [] });
+  const afterGrace = new Date(now.getTime() + 76000);
+  expect(await gate.checkInAtGate({ ...scan("held"), now: afterGrace })).toMatchObject({
+    admitted: false, reasonCode: "TOKEN_EXPIRED"
+  });
+  expect(await records("held")).toEqual({ status: "ACTIVE", receipts: [], audit: [] });
+});
 
 it("reads the event, locks the assigned ticket and persists a signed admission in three queries", async () => {
   const request = scan("online");

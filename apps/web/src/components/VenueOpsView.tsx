@@ -2,7 +2,7 @@
 
 import { useSite } from "./Site";
 import { useEffect, useState } from "react";
-import { usePassCamera } from "@/lib/usePassCamera";
+import { usePassCamera, type CameraError } from "@/lib/usePassCamera";
 import type { FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   formatCents,
@@ -35,6 +35,9 @@ interface VenueOpsViewProps {
   assignedGate?: string;
   laneMessages?: OperationsText;
   connected: boolean;
+  entryReview?: "entryUncertain" | "entryMissing" | "blocked";
+  gateUnavailable: boolean;
+  onCheckEntry: () => void;
   onSwitchRoleEmail: (email: string) => void;
   onOfflineVerify: () => void;
   onQueueOfflineScan: (gateId: string) => void;
@@ -43,7 +46,6 @@ interface VenueOpsViewProps {
   onRunExpireOffers: () => void;
   onRunReleaseSettlements: () => void;
   onDrawLottery: (eventId: string, beacon: string) => void;
-  onNotify: (type: "ok" | "err", text: string) => void;
 }
 
 function formatMetaValue(key: string, val: unknown, currency: string, intlLocale: string): string {
@@ -75,6 +77,9 @@ export function VenueOpsView({
   assignedGate,
   laneMessages,
   connected,
+  entryReview,
+  gateUnavailable,
+  onCheckEntry,
   onSwitchRoleEmail,
   onOfflineVerify,
   onQueueOfflineScan,
@@ -82,16 +87,17 @@ export function VenueOpsView({
   onSyncOfflineQueue,
   onRunExpireOffers,
   onRunReleaseSettlements,
-  onDrawLottery,
-  onNotify
+  onDrawLottery
 }: VenueOpsViewProps) {
   const { features } = useSite();
   const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "GATE_STAFF" ? "scanner" : "analytics");
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
-  const [cameraActive, setCameraActive] = useState(false);
+  const [camera, setCamera] = useState<"idle" | "active" | CameraError>("idle");
+  const cameraActive = camera === "active";
   const [gateId, setGateId] = useState(assignedGate ?? "GATE-1");
   const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
-  const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
+  const waiting = entryReview === "entryUncertain";
+  const canRecord = staff && !busy && !waiting && !cameraActive && gateId.trim().length > 0;
   useEffect(() => {
     // Load the fallback decoder before a connection loss, even if the camera is still closed.
     if (assignedGate && connected) void import("jsqr").catch(() => {});
@@ -111,12 +117,9 @@ export function VenueOpsView({
     mode: "pass",
     onRead: token => {
       onChangeScannerToken(token);
-      setCameraActive(false);
+      setCamera("idle");
     },
-    onError: () => {
-      onNotify("err", t.cameraUnavailable);
-      setCameraActive(false);
-    }
+    onError: setCamera
   });
 
   if (!staff && !demo) return <p role="status" className="page-container">{t.staffRequired}</p>;
@@ -157,7 +160,7 @@ export function VenueOpsView({
           <button
             type="button"
             className={`seg-btn ${opsTab === "analytics" ? "active" : ""}`}
-            onClick={() => { setCameraActive(false); setOpsTab("analytics"); }}
+            onClick={() => { setCamera("idle"); setOpsTab("analytics"); }}
           >
             {t.opsTabAnalytics}
           </button>
@@ -180,7 +183,7 @@ export function VenueOpsView({
             aria-label={t.opsSelectEventLabel}
             value={selectedEvent?.id ?? ""}
             disabled={busy}
-            onChange={(e) => { setCameraActive(false); onSelectEventId(e.target.value); }}
+            onChange={(e) => { setCamera("idle"); onSelectEventId(e.target.value); }}
           >
             {events.map((ev) => (
               <option key={ev.id} value={ev.id}>
@@ -210,10 +213,26 @@ export function VenueOpsView({
                   ).toLocaleTimeString(t.intlLocale))}
                 </small>
               )}
-              {laneMessages && !connected && (
+              {laneMessages && entryReview && (
+                <p role="alert" className="work-error">{laneMessages[entryReview]}</p>
+              )}
+              {laneMessages && gateUnavailable && connected && (
+                <p role="alert" className="work-connection">{laneMessages.gateUnavailable}</p>
+              )}
+              {laneMessages && (waiting || entryReview === "entryMissing" || gateUnavailable) && (
+                <button
+                  type="button"
+                  className="pill-btn navy sm"
+                  disabled={busy || !connected || cameraActive}
+                  onClick={onCheckEntry}
+                >
+                  {entryReview && entryReview !== "blocked" ? laneMessages.checkEntry : laneMessages.refresh}
+                </button>
+              )}
+              {laneMessages && !connected && !waiting && entryReview !== "entryMissing" && (
                 <p role="alert" className="work-connection">{gateBundle ? laneMessages.offline : laneMessages.notReady}</p>
               )}
-              {laneMessages && connected && offlineQueue.some(scan => !scan.reason) && (
+              {laneMessages && connected && !waiting && offlineQueue.some(scan => !scan.reason) && (
                 <p aria-live="polite" className="work-connection">{laneMessages.syncReady}</p>
               )}
               {!staff && <strong style={{ fontSize: 13 }}>{t.staffRequired}</strong>}
@@ -245,22 +264,31 @@ export function VenueOpsView({
               <textarea
                 className="field-textarea mono"
                 rows={4}
-                disabled={busy || cameraActive}
+                disabled={busy || cameraActive || waiting}
                 aria-label={t.scannerInputPlaceholder}
                 style={{ fontSize: 12 }}
                 placeholder={t.scannerInputPlaceholder}
                 value={scannerToken}
-                onChange={(e) => onChangeScannerToken(e.target.value)}
+                onChange={(e) => {
+                  setCamera("idle");
+                  onChangeScannerToken(e.target.value);
+                }}
               />
+
+              {(camera === "denied" || camera === "unavailable") && (
+                <p role="alert" className="work-error">
+                  {camera === "denied" ? t.cameraUnavailable : t.cameraFallback}
+                </p>
+              )}
 
               <div className="row-wrap">
                 <button
                   type="button"
                   className="pill-btn white sm"
-                  disabled={busy}
+                  disabled={busy || waiting}
                   onClick={() => {
                     if (!cameraActive) onChangeScannerToken("");
-                    setCameraActive(active => !active);
+                    setCamera(cameraActive ? "idle" : "active");
                   }}
                 >
                   {cameraActive ? t.stopCameraBtn : t.startCameraBtn}
@@ -268,7 +296,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn navy sm"
-                  disabled={busy || cameraActive || !gateBundle || !scannerToken.trim()}
+                  disabled={busy || waiting || cameraActive || !gateBundle || !scannerToken.trim()}
                   onClick={onOfflineVerify}
                 >
                   {t.offlineVerifyBtn}
@@ -284,7 +312,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green sm"
-                  disabled={!connected || !canRecord || !scannerToken.trim()}
+                  disabled={!connected || !canRecord || !scannerToken.trim() || (!!assignedGate && (!gateBundle || gateUnavailable))}
                   onClick={() => onCommitGateCheckIn(gateId.trim())}
                 >
                   {t.commitCheckInBtn}
@@ -299,7 +327,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green full sm"
-                  disabled={!connected || !staff || busy || cameraActive || storageError}
+                  disabled={!connected || !staff || busy || waiting || cameraActive || storageError}
                   onClick={onSyncOfflineQueue}
                 >
                   {t.syncQueuePrefix} {offlineQueue.length} {t.syncQueueSuffix}

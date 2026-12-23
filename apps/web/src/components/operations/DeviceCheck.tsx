@@ -49,7 +49,7 @@ function ReaderTest() {
   const labels = LOCALES[locale];
   const [image, setImage] = useState("");
   const [camera, setCamera] = useState(false);
-  const [result, setResult] = useState<"cameraMatched" | "readerMatched" | "checkFailed" | "cameraHelp">();
+  const [result, setResult] = useState<"cameraMatched" | "readerMatched" | "checkFailed" | "cameraHelp" | "denied">();
   const input = useRef<HTMLInputElement>(null);
   const videoRef = usePassCamera({
     active: camera,
@@ -58,9 +58,9 @@ function ReaderTest() {
       setCamera(false);
       setResult(value === sample ? "cameraMatched" : "checkFailed");
     },
-    onError: () => {
+    onError: reason => {
       setCamera(false);
-      setResult("cameraHelp");
+      setResult(reason === "denied" ? "denied" : "cameraHelp");
     }
   });
   useEffect(() => {
@@ -119,7 +119,7 @@ function ReaderTest() {
           </form>
           {result && (
             <p className={passed ? "work-success" : "work-error"} role={passed ? "status" : "alert"}>
-              {t[result]}
+              {result === "denied" ? labels.cameraUnavailable : t[result]}
             </p>
           )}
         </div>
