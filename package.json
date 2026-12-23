@@ -1,6 +1,6 @@
 {
   "name": "ihatestubhub",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Open-source closed-loop fair-value ticketing and anti-scalping exchange engine",
   "license": "Apache-2.0",

@@ -136,7 +136,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
     };
 
     expect(spec.openapi).toBe("3.1.0");
-    expect(spec.info.version).toBe("0.6.0");
+    expect(spec.info.version).toBe("0.7.0");
     expect(spec.info.license.name).toBe("Apache-2.0");
     expect(Object.keys(spec.paths)).toContain("/api/exchange/listings");
     expect(Object.keys(spec.paths)).toContain("/webhooks/stripe");

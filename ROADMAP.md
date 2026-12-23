@@ -4,9 +4,9 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 ## Beta delivery plan
 
-**v0.6.0 is the latest tag.** The next public Beta milestone is v0.7.0. Its remaining checks cover email and venue entry. Work on later milestones can proceed in parallel. A checked box records only the environment and scenario named in that item.
+**[v0.7.0 Beta](docs/releases/v0.7.0.md) is the latest source tag.** Public rollout still depends on [staff sign-in and venue checks](#remaining-before-a-public-v07-release) at the intended installation. A checked box records only the environment and scenario named in that item.
 
-[Automated Beta verification](docs/BETA_VERIFICATION.md) covers the work that can run without a participant, real provider account or live infrastructure. The [operator runbook](docs/OPERATIONS.md) lists the evidence needed to open, pause and recover each service. Versions v0.7 through v0.9 remain untagged.
+[Automated Beta verification](docs/BETA_VERIFICATION.md) covers the work that can run without a participant, real provider account or live infrastructure. The [operator runbook](docs/OPERATIONS.md) lists the evidence needed to open, pause and recover each service. Versions v0.8 and v0.9 remain untagged.
 
 **Development order**
 
@@ -192,7 +192,7 @@ Use the [cloud checklist](docs/plans/BETA.md#cloud-deployments) for each authori
 
 See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy, lotteries, exchange, global payment adapters and the mobile web wallet.
 
-## v0.7.0 · Organizer self-service · In development
+## v0.7.0 · Organizer self-service · Beta
 
 [Organizer studio guide](docs/ORGANIZER.md) · [Gate operations](docs/VENUE_SCANNING.md)
 

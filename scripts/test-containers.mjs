@@ -123,7 +123,7 @@ try {
   assert.equal(health.demoSandboxMode, false);
   assert.equal(health.paymentProvider, "mock-psp");
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
-  assert.equal(health.version, "0.6.0");
+  assert.equal(health.version, "0.7.0");
   for (const path of ["organizer/site", "organizer/staff", "organizer/members", "organizer/finance", "organizer/payments", "staff/assignments"]) {
     const response = await get(`/api-proxy/api/${path}`);
     assert.equal(response.status, 401);

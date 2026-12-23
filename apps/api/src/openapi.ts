@@ -6,7 +6,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "ihatestubhub Fair-Value Ticketing & Anti-Scalping Engine API",
-    version: "0.6.0",
+    version: "0.7.0",
     license: {
       name: "Apache-2.0",
       url: "https://www.apache.org/licenses/LICENSE-2.0"

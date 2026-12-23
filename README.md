@@ -245,13 +245,13 @@ The [Beta verification record](docs/BETA_VERIFICATION.md) separates automated re
 
 [Direct ticket sales](docs/ORGANIZER.md#choose-how-to-sell-tickets) and [React components for team websites](docs/EMBEDDING.md#react-components) are available in the working Beta. Run `npm run test:fan` after building to rehearse a purchase with simulated email and payment. Use `npm run trial:fan` for a [first-time fan trial](docs/FAN_TRIAL.md) in English or Traditional Chinese. Human timing and a separate payment pilot remain open. The [two-company isolation checks](docs/plans/BETA.md#company-isolation) passed locally with simulated providers and scanners. All six [P5.2 optimized local stress runs](docs/LOAD_TESTING.md#local-measurements) reconciled orders and admissions with API p95 below 500 ms. The [sustained local profile](docs/LOAD_TESTING.md#sustained-measurements) passed after further optimization. Repeat it with an independent load generator before setting production limits. The [P5.3 local recovery drill](docs/DISASTER_RECOVERY.md#local-results) rebuilt two companies and detected a stale backup. Independent-host verification remains open. [P5.4 local provisioning](docs/CLOUD_PROVISIONING.md#local-results) passed with three API stacks and two web replicas. Live checks remain open for all three clouds.
 
-The next public Beta milestone is v0.7.0. It needs [email delivery and physical scanner checks](ROADMAP.md#remaining-before-a-public-v07-release). Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on the intended deployment.
+[v0.7.0 Beta](docs/releases/v0.7.0.md) is the latest source tag. Before public rollout, repeat [staff sign-in and venue checks](ROADMAP.md#remaining-before-a-public-v07-release) at the intended site. Paid ticket sales still need [customer checkout and admission checks](ROADMAP.md#p0-launch-checks) on that deployment.
 
 | Version | Focus |
 | --- | --- |
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
-| **v0.7.0 · In development** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions, offline retry recovery and conflict review |
+| **v0.7.0 · Beta** | Visual site editor with live previews, publishing and rollback, direct sales, staff invitations, event permissions, offline retry recovery and conflict review |
 | **v0.8.0 · In development** | Independent company APIs and databases, delegated roles, domain verification, export isolation and scanner retirement |
 | **v0.9.0 · In development** | Versioned themes, WordPress and Shopify examples, a payment adapter guide and a pretix test bridge |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |

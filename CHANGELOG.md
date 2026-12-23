@@ -8,6 +8,16 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+This [Beta source tag](docs/releases/v0.7.0.md) includes organizer self-service, direct sales and offline gate operations. [Public rollout checks](ROADMAP.md#remaining-before-a-public-v07-release) remain open.
+
+- Added English and Traditional Chinese rehearsals for [first-time organizers](docs/ORGANIZER_TRIAL.md) and [first-time fans](docs/FAN_TRIAL.md). A purchase counts only once payment is confirmed and the matching ticket is visible.
+- Preserved the fan's language on return from checkout. Added coverage for cancelled payments, retries and duplicate callbacks.
+- Added scanner recovery after a lost admission confirmation and field checks for rotating QR codes, camera permissions and two disconnected phones scanning one ticket.
+
+### Additional Beta changes
+
 - Added [versioned theme packages](docs/CUSTOMIZATION.md#versioned-theme-packages), a Matchday example and [WordPress and Shopify integrations](docs/EMBEDDING.md#wordpress-and-shopify).
 - Added [payment adapter checks](docs/PAYMENT_ADAPTERS.md) and an [exchange-only pretix test bridge](docs/EXTERNAL_ISSUERS.md). Unconfirmed issuer replacements stay unavailable at the gate. Adyen and TapPay experiments reject production and live settings and flag unconfirmed seller refunds for review.
 - Reduced database round trips for reservations and gate entry. Scoped admission locks the assignment and ticket before committing the ticket change, signed receipt and audit entry together.
