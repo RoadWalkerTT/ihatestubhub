@@ -56,7 +56,7 @@ The controller verified one order, one ticket, one admission and one signed rece
 
 The HTTPS proxy was stopped and the temporary record removed. The original DNS records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 16 minutes 14 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project.
 
-This assisted exercise used simulated payments. The [deployed purchase check](DEPLOYMENT.md#purchase-through-admission), venue lighting, camera permission changes, expired passes, hardware readers and simultaneous disconnected devices still need field verification.
+This assisted exercise used simulated payments. A [subsequent paid pilot](PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission) verified two online admissions on one phone using actual wallet tickets from direct and lottery Stripe sandbox purchases. The [intended deployment](DEPLOYMENT.md#purchase-through-admission), venue lighting, camera permission changes, expired passes, hardware readers and simultaneous disconnected devices still need field verification.
 
 ## Prepare company devices
 

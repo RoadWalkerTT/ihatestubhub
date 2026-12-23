@@ -102,7 +102,25 @@ This assisted trial covered one direct purchase. The final site's own domain, pr
 | Exchange | Isolated PostgreSQL databases on the same VM exercised payment recovery after reopening storage, a signed seller refund, a disputed buyer payment and a frozen seller settlement. The exchange worker removed both sandbox customers and its temporary database container. |
 | Cleanup | Stripe reported no active or matching trial endpoints. The operator removed both temporary Resend keys, the sending subdomain, all five trial DNS records and the Docker stacks. Google Cloud reported zero VMs, disks, snapshots and reserved addresses in the temporary project and accepted its deletion request. |
 
-The staging trial uses one inbox provider, an assisted operator and Stripe test mode. Check the permanent installation's domain and mail routing before enabling public sales. Physical admission and independent usability trials remain separate.
+The staging trial used one inbox provider, an assisted operator and Stripe test mode. Check the permanent installation's domain and mail routing before enabling public sales. The subsequent trial below included physical admission. Independent usability trials remain open.
+
+### Paid purchase and phone admission
+
+**2026-12-22 UTC · Revision `822058c`.** A temporary 8 GB Google Cloud VM in Hong Kong ran the production web and API images, PostgreSQL 17, Redis 7 and a restricted gateway behind Caddy. Vercel DNS pointed a temporary hostname at that VM. Resend delivered one fan code and one gate staff code to two aliases of the same mailbox. The operator entered both privately. The phone paired once with the authenticated staff session for two preassigned gates.
+
+An assisted browser bought one seat in each event through hosted Stripe Checkout. The pilot used a dedicated sandbox. An independent Stripe read matched both successful charges to the two database orders. There were no open sessions for this site, refunds or linked Stripe customers.
+
+| Sale | Test charge | Paid orders | Tickets | Signed completion deliveries | Signed admissions | Repeat scans rejected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct | USD 1.00 | 1 | 1 | 2 | 1 | 1 |
+| Lottery winner | USD 1.00 | 1 | 1 | 2 | 1 | 1 |
+
+- **Recovery before payment.** The browser helper paused while checking sign-in. The operator verified the existing secure fan session and empty wallet. Both initial Checkout handoffs also interrupted the browser helper. Before continuing, the verifier checked that each session was still unpaid and had issued no ticket. **Tickets → Check payment** reopened the original Direct reservation. Repeating **Claim and pay** reopened the same winning claim. The helper checked the Stripe session, test mode, amount and currency before each submission.
+- **Restart and redelivery.** Each sale had one browser return and one signed completion event. A request returned HTTP 502 during the web and API restart. Once readiness recovered, Stripe redelivered each original event to the registered endpoint with a later signature timestamp. The signed-in wallet retained the same two tickets and the database retained one issuance per order.
+- **Physical admission.** The operator scanned each wallet QR online with one phone, then presented the same image again. For each event, the original admission matched the ticket, gate, staff identity and signed receipt in the audit trail. Both repeat submissions were rejected. The wallet had zero remaining active tickets. Both tasks were retired with empty queues and no conflicts. Sign-out left zero active fan or staff sessions and the wallet rejected further access.
+- **Cleanup.** The trial removed its webhook, sending domain, two temporary Resend keys, five DNS records, containers, volume and private local files. The original DNS records matched the baseline. The project had zero instances, disks, reserved addresses and snapshots 20 minutes 28 seconds after the VM request. Google Cloud accepted project deletion. Stripe retains sandbox history.
+
+This result covers the temporary site and online admission. The [offline phone exercise](VENUE_SCANNING.md#rehearsal-record) used simulated payments. On the intended deployment, repeat the [full checklist](DEPLOYMENT.md#purchase-through-admission) with staff inboxes, Finance and attendance review, and a repeated browser return.
 
 ## Prepare a separate pilot
 
