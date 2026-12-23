@@ -146,7 +146,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-To [time a first event](docs/ORGANIZER_TRIAL.md), use `npm run test:e2e -- e2e/onboarding.spec.mts` for a scripted rehearsal or `npm run trial:organizer` for a first-time participant on a local practice site.
+To [time a first event](docs/ORGANIZER_TRIAL.md), run `npm run test:organizer` for the automated rehearsal. Use `npm run trial:organizer` with a first-time participant. The local task and simulated inbox support English and Traditional Chinese.
 
 Run `npm run test:payments` to exercise [payment recovery](docs/DEPLOYMENT.md#payment-recovery-tests) locally with simulated Stripe responses. The test suite uses no payment credentials. To follow one paid order from a lottery win through the wallet and scanner, run `npm run test:e2e -- e2e/admission.spec.mts` after building and installing Chromium. See [purchase through admission](docs/DEPLOYMENT.md#purchase-through-admission) for the deployment checks.
 

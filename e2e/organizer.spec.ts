@@ -493,6 +493,7 @@ test.describe("workspace translations", () => {
       await expect(page.getByRole("status")).toHaveText(t.saved);
       await page.reload();
       await expect(page.locator(".work-session select")).toHaveValue(locale);
+      await expect(page).toHaveTitle(t.studio);
       await expect(page.getByLabel(t.siteName)).toHaveValue("Local Hall");
       await page.getByRole("button", { name: t.publish, exact: true }).click();
       await page.getByRole("button", { name: t.confirmPublish, exact: true }).click();
@@ -514,6 +515,7 @@ test.describe("workspace translations", () => {
           route.fulfill({ body: "", contentType: "text/css" })
         );
         await signIn(staff, "staff", employee, locale);
+        await expect(staff).toHaveTitle(t.staff);
         await staff.getByRole("button", { name: t.accept, exact: true }).click();
         await staff.getByRole("button", { name: t.openScanner, exact: true }).click();
         await expect(staff.getByLabel(LOCALES[locale].gateLabel)).toHaveValue("WEST-02");

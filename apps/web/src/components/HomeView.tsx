@@ -304,6 +304,7 @@ export function HomeView({
               return (
                 <button
                   key={ev.id}
+                  data-event-slug={ev.slug}
                   type="button"
                   className={`event-poster-card ${posterThemeClass(ev.policyConfig.jurisdictionCode)}`}
                   onClick={() => onGoToMarketplace(ev.slug)}

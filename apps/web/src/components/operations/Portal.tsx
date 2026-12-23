@@ -120,9 +120,8 @@ export function Portal({
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = organizer ? t.studio : t.staff;
     setError("");
-  }, [locale, organizer, t]);
+  }, [locale]);
 
   async function run(action: () => Promise<void>) {
     setError("");
@@ -138,6 +137,7 @@ export function Portal({
 
   return (
     <WorkspaceLocale.Provider value={locale}>
+      <title>{organizer ? t.studio : t.staff}</title>
       <div className="workspace" lang={locale}>
         <header className="work-bar">
           <a href="/" className="work-brand">

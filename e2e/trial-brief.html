@@ -6,39 +6,98 @@
   <title>Task and test inbox</title>
   <style>
     body { background:#f1f6f5; color:#172c2e; font:17px/1.5 system-ui,sans-serif; margin:0 }
-    main { max-width:39rem; margin:4vh auto; padding:1.5rem 2rem; border:1px solid #c4d3d2; border-radius:1rem; background:white }
+    main { max-width:39rem; margin:4vh auto; padding:clamp(1rem,4vw,2rem); border:1px solid #c4d3d2; border-radius:1rem; background:white; overflow-wrap:anywhere }
+    html[lang=en] main [lang=zh-TW], html[lang=zh-TW] main [lang=en] { display:none }
+    .language { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:.5rem; margin-bottom:1rem }
+    select { background:white; color:inherit; border:1px solid #617b7a; border-radius:.5rem; padding:.5rem; font:inherit }
     h1 { font: bold 2rem Georgia,serif; margin:0 }
     #mail { padding:.85rem; background:#eef7f5; border-left:4px solid #005354 }
     output { font-weight:bold }
     button { font:inherit; background:#005354; color:white; border:0; border-radius:.5rem; padding:.6rem 1rem; cursor:pointer }
     label { display:block; margin:.4rem 0 }
-    fieldset { margin:1rem 0; border:1px solid #c4d3d2 }
+    fieldset { min-width:0; margin:1rem 0; border:1px solid #c4d3d2 }
   </style>
 </head>
 <body>
   <main>
-    <h1>Open day at Harbor Hall</h1>
-    <p>This is a local practice site. Use only the fictional details below. Your browser session will be discarded. The trial records times, task completion and where you needed help.</p>
-    <p id="mail">Test inbox for <b>organizer@example.invalid</b><br>Sign-in code &nbsp; <output id="code">Waiting for a request</output></p>
-    <p>Give <b>Harbor Hall</b> a website using any template. Publish a free event that visitors can find, then invite a gate worker.</p>
-    <ul>
+    <label class="language">
+      Language / 語言
+      <select id="language">
+        <option value="en">English</option>
+        <option value="zh-TW">繁體中文</option>
+      </select>
+    </label>
+    <h1 lang="en">Open day at Harbor Hall</h1>
+    <h1 lang="zh-TW">Harbor Hall 開放日</h1>
+    <p lang="en">This is a local practice site. Use only the fictional details below. Your browser session will be discarded. The trial records times, task completion and where you needed help. Start only if this is your first time using the organizer studio and you agree to take part.</p>
+    <p lang="zh-TW">這是本機練習網站。請只使用下方的虛構資料。測試會記錄所需時間、任務完成情況和需要協助的項目。測試結束後會清除本次瀏覽資料。請確認你是首次使用主辦方工作室，並同意參與，才開始測試。</p>
+    <p id="mail">
+      <span lang="en">Test inbox for</span><span lang="zh-TW">模擬收件箱</span> <b>organizer@example.invalid</b><br>
+      <label for="code"><span lang="en">Sign-in code</span><span lang="zh-TW">登入驗證碼</span>
+        <output id="code">Waiting for a request</output>
+      </label>
+    </p>
+    <p lang="en">Give <b>Harbor Hall</b> a website using any template. Publish a free event that visitors can find, then invite a gate worker.</p>
+    <p lang="zh-TW">請用任一範本為 <b>Harbor Hall</b> 建立網站，發佈一場訪客能找到的免費活動，然後邀請一名驗票員。</p>
+    <ul lang="en">
       <li>Event <b>Open day</b> at <b>Harbor Hall</b> in <b>London</b>. Use the slug <b>open-day</b>.</li>
       <li>Choose any future date and time. Allow 40 guests, with email verification alone under the UK policy.</li>
       <li>Invite <b>gate@example.invalid</b> to gate <b>WEST-01</b> for this event.</li>
     </ul>
-    <p>Keep this tab open for your code. Return here when you finish or decide to stop, even if you get stuck.</p>
-    <button id="start" onclick="this.hidden=true; document.querySelector('#review').hidden=false">Start trial</button>
+    <ul lang="zh-TW">
+      <li>活動名稱為 <b>Open day</b>，場館為 <b>Harbor Hall</b>，城市為 <b>London</b>。網址代稱為 <b>open-day</b>。</li>
+      <li>任選未來的日期和時間，總票數為 40 張。採用英國規則，只需驗證電郵。</li>
+      <li>邀請 <b>gate@example.invalid</b> 在這場活動的 <b>WEST-01</b> 閘口驗票。</li>
+    </ul>
+    <p lang="en">Keep this tab open for your code. Return here when you finish or decide to stop, even if you get stuck.</p>
+    <p lang="zh-TW">請保持此分頁開啟，以便查收驗證碼。完成任務或遇到困難決定停止時，請回到此分頁結束測試。</p>
+    <button id="start"><span lang="en">Start trial</span><span lang="zh-TW">開始測試</span></button>
     <form id="review" hidden onsubmit="event.preventDefault(); this.hidden=true; document.querySelector('#done').hidden=false">
       <fieldset>
-        <legend>Where did you need help? Leave blank if nowhere.</legend>
-        <label><input type="checkbox" value="signin"> Signing in</label>
-        <label><input type="checkbox" value="website"> Designing or publishing the site</label>
-        <label><input type="checkbox" value="event"> Publishing the event</label>
-        <label><input type="checkbox" value="gate"> Inviting staff</label>
+        <legend><span lang="en">Where did you need help? Leave blank if nowhere.</span><span lang="zh-TW">哪些項目需要別人協助？如無，請留空。</span></legend>
+        <label><input type="checkbox" value="signin"> <span lang="en">Signing in</span><span lang="zh-TW">登入</span></label>
+        <label><input type="checkbox" value="website"> <span lang="en">Designing or publishing the site</span><span lang="zh-TW">設計或發佈網站</span></label>
+        <label><input type="checkbox" value="event"> <span lang="en">Publishing the event</span><span lang="zh-TW">發佈活動</span></label>
+        <label><input type="checkbox" value="gate"> <span lang="en">Inviting staff</span><span lang="zh-TW">邀請驗票員</span></label>
       </fieldset>
-      <button>Finish or stop trial</button>
+      <button><span lang="en">Finish or stop trial</span><span lang="zh-TW">完成或停止測試</span></button>
     </form>
-    <p id="done" hidden>Thank you. The trial has ended.</p>
+    <p id="done" hidden><span lang="en">Thank you. The trial has ended.</span><span lang="zh-TW">測試已結束，謝謝參與。</span></p>
   </main>
+  <script>
+    const language = document.querySelector("#language");
+    const start = document.querySelector("#start");
+    const code = document.querySelector("#code");
+    const waiting = code.textContent;
+    const title = document.title;
+    function applyLanguage() {
+      const chinese = language.value === "zh-TW";
+      document.documentElement.lang = language.value;
+      document.title = chinese ? "任務及模擬收件箱" : title;
+      if (!/^\d{6}$/.test(code.textContent)) code.textContent = chinese ? "等待索取驗證碼" : waiting;
+    }
+    language.value = sessionStorage.getItem("organizerTrialLanguage") === "zh-TW" ? "zh-TW" : "en";
+    language.disabled = start.hidden;
+    applyLanguage();
+    language.addEventListener("change", () => {
+      sessionStorage.setItem("organizerTrialLanguage", language.value);
+      applyLanguage();
+    });
+    start.addEventListener("click", () => {
+      language.disabled = true;
+      start.hidden = true;
+      document.querySelector("#review").hidden = false;
+    });
+    // Keep only the fixed help categories in this tab across a refresh.
+    const help = [...document.querySelectorAll('#review input[type="checkbox"]')];
+    const selected = (sessionStorage.getItem("organizerTrialHelp") || "").split(",");
+    for (const item of help) {
+      item.checked = start.hidden && selected.includes(item.value);
+      item.addEventListener("change", () => {
+        const values = help.filter(box => box.checked).map(box => box.value);
+        sessionStorage.setItem("organizerTrialHelp", values.join(","));
+      });
+    }
+  </script>
 </body>
 </html>

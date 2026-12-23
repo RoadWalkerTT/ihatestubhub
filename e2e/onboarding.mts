@@ -37,6 +37,13 @@ export function outcome(publicMs: number | undefined, branded: boolean, eventMat
   return publicMs < limit ? "under 15 minutes" : "15 minutes or longer";
 }
 
+// Inviting staff is a separate task after publication. An unsubmitted
+// questionnaire cannot establish that the organizer worked independently.
+export function publicationAssistance(help: string[] | null) {
+  if (help === null) return "unknown";
+  return help.some(item => item !== "gate") ? "assisted" : "independent";
+}
+
 // The timer lives outside the website. Reloading, retrying and switching tabs cannot reset it.
 function observe(studio: BrowserContext, visitor: Page) {
   const elapsedMs: Milestones = {};
@@ -44,29 +51,34 @@ function observe(studio: BrowserContext, visitor: Page) {
   const elapsed = () => Math.floor(performance.now() - started);
   let branded = false;
   let firstEventId: string | undefined;
+  const invitations = new Map<string, number>();
   let eventMatchesTask = false;
   let checks = Promise.resolve();
   let failed = false;
 
   async function record(response: Response, path: string, at: number) {
     if (path === "/auth/otp/verify") elapsedMs.signedIn ??= at;
+    if (path === "/organizer/staff") {
+      invitations.set((await response.json()).id, at);
+      return;
+    }
     if (path === "/organizer/site") {
       const action = response.request().postDataJSON().action;
       if (action === "save") elapsedMs.draft ??= at;
-      if (action === "publish") elapsedMs.website ??= at;
-    }
-    if (path === "/organizer/staff" && firstEventId) {
-      const data = response.request().postDataJSON();
-      if (data.eventId === firstEventId && data.gateId === "WEST-01" && data.email === staff)
-        elapsedMs.gate ??= at;
-    }
-    if (path !== "/events" || firstEventId) return;
-    elapsedMs.eventCreated = at;
-    firstEventId = (await response.json()).event.id;
+      if (action !== "publish" && action !== "rollback") return;
+      elapsedMs.website ??= at;
+    } else if (path === "/events" && !firstEventId) {
+      elapsedMs.eventCreated = at;
+      firstEventId = (await response.json()).event.id;
+    } else return;
+
+    // Staff can create an event from Gate team before publishing the site.
+    // Recheck that same first event if the organizer publishes or fixes the site.
+    if (!firstEventId || elapsedMs.website === undefined || (branded && elapsedMs.publicEvent !== undefined)) return;
 
     // A successful POST alone cannot prove that a visitor can find the listing.
     const { published } = await (await visitor.request.get(api + "/site")).json();
-    branded =
+    const matchingSite =
       published?.site.title === "Harbor Hall" &&
       /^\/templates\/(music|arts|community)\.svg$/.test(published.home.banner);
     const catalog = await visitor.request.get(api + "/events");
@@ -85,12 +97,14 @@ function observe(studio: BrowserContext, visitor: Page) {
       event.tiers[0]?.faceValueCents === 0 &&
       event.tiers[0].totalCapacity === 40;
     await visitor.goto("/", { waitUntil: "domcontentloaded" });
-    const title = visitor.getByText(event.name, { exact: true }).and(visitor.locator(".poster-title"));
+    const card = visitor.locator(`.event-poster-card[data-event-slug=${JSON.stringify(event.slug)}]`);
+    const title = card.locator(".poster-title").and(visitor.getByText(event.name, { exact: true }));
     try {
       await title.waitFor({ state: "visible", timeout: 10_000 });
-      elapsedMs.publicEvent = elapsed();
       const brand = visitor.locator(".brand-lockup .site-title");
-      branded = branded && (await brand.isVisible()) && (await brand.textContent())?.trim() === "Harbor Hall";
+      branded = matchingSite && (await brand.isVisible()) && (await brand.textContent())?.trim() === "Harbor Hall";
+      // A later correction must not inherit an earlier, unbranded listing's time.
+      if (branded || elapsedMs.publicEvent === undefined) elapsedMs.publicEvent = elapsed();
     } catch (error) {
       if (!(error instanceof errors.TimeoutError)) throw error;
     }
@@ -112,13 +126,13 @@ function observe(studio: BrowserContext, visitor: Page) {
     studio.off("response", onResponse);
     await checks;
     if (failed) throw new Error("Could not verify the trial. Discard this run.");
-    return { elapsedMs, firstEventId, branded, eventMatchesTask };
+    return { elapsedMs, firstEventId, branded, eventMatchesTask, invitations };
   };
 }
 
 export async function runTrial(
   browser: Browser,
-  viewport: { width: number; height: number },
+  { width, height, language = "en" }: { width: number; height: number; language?: "en" | "zh-TW" },
   drive?: Driver,
   guestBrowser = browser
 ) {
@@ -139,7 +153,7 @@ export async function runTrial(
       const context = await owner.newContext({
         baseURL: origin,
         ignoreHTTPSErrors: true,
-        viewport,
+        viewport: { width, height },
         serviceWorkers: "block"
       });
       contexts.push(context);
@@ -202,41 +216,49 @@ export async function runTrial(
     expect((await (await visitor.request.get(api + "/auth/session")).json()).identity).toBeNull();
     await brief.goto("/trial");
     await brief.bringToFront();
-    if (drive) await brief.locator("#start").click();
+    if (drive) {
+      await brief.locator("#language").selectOption(language);
+      await brief.locator("#start").click();
+    }
     await brief.locator("#review").waitFor({ timeout: 4 * 60_000 });
     started = true;
+    const locale = await brief.locator("#language").inputValue();
+    await brief.evaluate(value => localStorage.setItem("fairfirst.workspace.locale", value), locale);
     const studio = await workspace.newPage();
     await studio.goto("/organizer", { waitUntil: "domcontentloaded" });
     await studio.locator(".work-login input[type=email]").waitFor();
     const finish = observe(workspace, visitor);
     if (drive) await drive(studio, brief);
     let timedOut = false;
+    let help: string[] | null = null;
     try {
       await brief.locator("#done").waitFor({ timeout: 30 * 60_000 });
+      help = await brief.locator("#review input:checked")
+        .evaluateAll(items => items.map(item => (item as HTMLInputElement).value));
     } catch (error) {
-      if (drive || !(error instanceof errors.TimeoutError)) throw error;
-      timedOut = true;
+      if (drive || (!brief.isClosed() && !(error instanceof errors.TimeoutError))) throw error;
+      timedOut = error instanceof errors.TimeoutError;
     }
-    const { elapsedMs, firstEventId, branded, eventMatchesTask } = await finish();
-    const help = await brief
-      .locator("input:checked")
-      .evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value));
+    const { elapsedMs, firstEventId, branded, eventMatchesTask, invitations } = await finish();
     const assignments = await listAssignments(store.db);
-    const gate = assignments.some(
+    const gate = assignments.find(
       (item) =>
         item.eventId === firstEventId && item.email === staff && item.gateId === "WEST-01" && !item.revokedAt
     );
+    if (gate) elapsedMs.gate = invitations.get(gate.id);
     expect(paymentRequests).toBe(0);
     const result = {
       mode: drive ? "scripted" : "participant",
       environment: "local simulated providers",
-      width: viewport.width,
+      width,
+      locale,
       elapsedMs,
       publication: outcome(elapsedMs.publicEvent, branded, eventMatchesTask),
       timedOut,
       branded,
       eventMatchesTask,
-      gate,
+      gate: !!gate,
+      publicationAssistance: drive ? "scripted" : publicationAssistance(help),
       help
     };
     console.log("Organizer trial", JSON.stringify(result));
