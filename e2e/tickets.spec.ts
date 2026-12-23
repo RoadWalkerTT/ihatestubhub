@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   const health = await (await page.request.get("/api-proxy/health")).json();
   expect(health).toMatchObject({ demoSandboxMode: true, dbDriver: "pglite", paymentProvider: "mock-psp" });
   const reset = await page.request.post(api + "/demo/reset");
-  expect(reset.ok()).toBeTruthy();
+  await expect(reset).toBeOK();
 });
 
 test.afterEach(async ({ page }) => {

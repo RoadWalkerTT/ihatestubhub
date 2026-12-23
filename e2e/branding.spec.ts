@@ -4,11 +4,11 @@ import type { EventRecord, Wallet } from "../apps/web/src/lib/api";
 const branded = "http://127.0.0.1:3418/";
 const walletOnly = "http://127.0.0.1:3421/";
 
-// These checks are read-only. Share a single reset to stay within the sandbox rate limit.
+// Both branded sites share a sandbox. Relative requests would reset the checkout suite instead.
 test.beforeAll(async ({ request }) => {
-  const health = await (await request.get("/api-proxy/health")).json();
+  const health = await (await request.get(branded + "api-proxy/health")).json();
   expect(health).toMatchObject({ demoSandboxMode: true, dbDriver: "pglite", paymentProvider: "mock-psp" });
-  expect((await request.post("/api-proxy/api/demo/reset")).ok()).toBeTruthy();
+  await expect(await request.post(branded + "api-proxy/api/demo/reset")).toBeOK();
 });
 
 test.beforeEach(async ({ page }) => {
