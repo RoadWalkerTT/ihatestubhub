@@ -53,18 +53,18 @@ test("keeps temporary Stripe sandbox keys, claim links and CLI profiles out of s
   assert.deepEqual(scanContent("deploy.yml", "HOSTING_STRIPE_TEST_KEY: ${HOSTING_STRIPE_TEST_KEY}"), []);
 });
 
-test("blocks CWE-798 hardcoded fallback secrets in production source but allows explicit test vectors", () => {
+test("blocks CWE-798 hardcoded fallback secrets in production source even with an inline opt-out", () => {
   const prodFinding = scanContent(
     "apps/api/src/config.ts",
     'const s = process.env.STRIPE_WEBHOOK_SECRET ?? "dev-fallback";'
   );
   assert.equal(prodFinding[0]?.rule, "CWE-798 Hardcoded Secret Fallback");
 
-  const allowedLine = scanContent(
+  const override = scanContent(
     "apps/api/src/config.ts",
     'const s = process.env.STRIPE_WEBHOOK_SECRET ?? "dev-fallback"; // secret-scan:allow'
   );
-  assert.equal(allowedLine.length, 0);
+  assert.equal(override[0]?.rule, "CWE-798 Hardcoded Secret Fallback");
 });
 
 test("flags personal config and literal credentials without retaining the matched text", () => {
@@ -121,4 +121,17 @@ test("checks split service variables and accepts secret references", () => {
   assert.deepEqual(scanContent("render.yaml", "- key: IDENTITY_PEPPER\n  generateValue: true"), []);
   assert.deepEqual(scanContent("main.tf", 'name = "EXAMPLE_TOKEN"\nvalue = var.token'), []);
   assert.deepEqual(scanContent("workflow.yml", "API_KEY: ${{ secrets.API_KEY }}"), []);
+});
+
+test("blocks non-example contacts and home paths in ordinary files, including CODEOWNERS", () => {
+  const contact = "person" + "@" + "unreserved" + ".org";
+  for (const file of ["README.md", "src/view.ts", ".github/CODEOWNERS", "git-metadata"]) {
+    assert.equal(scanContent(file, contact)[0]?.rule, "Non-example email address");
+    assert.equal(scanContent(file, "/home/" + "fixture/private")[0]?.rule, "Personal home directory");
+  }
+  assert.equal(scanContent(contact + ".txt", "")[0]?.file, "[redacted path]");
+  assert.equal(scanContent(contact + ".pem", "")[0]?.file, "[redacted path]");
+  assert.deepEqual(scanContent("tests/case.ts", "user@unit.example.org"), []);
+  assert.deepEqual(scanContent("tests/case.ts", "user@unit.invalid"), []);
+  assert.ok(scanContent(".env.example", "CONTACT=user@unit.invalid").length);
 });

@@ -3,10 +3,10 @@
  * Zero-dependency secret, token, private-key, and CWE-798 fallback-secret scanner.
  * Used by:
  *   - .githooks/pre-commit (`node scripts/check-secrets.mjs --staged`)
- *   - .githooks/pre-push   (`node scripts/check-secrets.mjs --push`)
+ *   - .githooks/pre-push   (files, alongside check-git-privacy.mjs --push)
  *   - GitHub Actions CI    (`npm run security:scan`)
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,9 +93,10 @@ function hasLiteralCredential(line, pendingField) {
   return false;
 }
 
+const homeDirectory = /(?:\/(?:Users|home)\/|[A-Z]:\\+Users\\+)[\w.-]+/i;
 const configRules = [
   { name: "Email address in configuration", regex: /[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i },
-  { name: "Personal home directory", regex: /(?:\/(?:Users|home)\/|[A-Z]:\\+Users\\+)[^/\\\s]+/i },
+  { name: "Personal home directory", regex: homeDirectory },
   { name: "Personal metadata", regex: /["']?(?:author|maintainer|user_name|full_name)["']?\s*[:=]\s*["']?[\w]/i },
   { name: "Credential fallback in configuration", regex: /\$\{[\w-]*(?:SECRET|KEY|PASSWORD|TOKEN|PEPPER):?[-=][^}]+}/i }
 ];
@@ -110,7 +111,18 @@ const handles = fs.existsSync(ownerFile)
       .map(owner => new RegExp(`\\b${owner.slice(1)}\\b`, "i"))
   : [];
 
-function scanLines(file, lines) {
+// A fixture may be delivered to a real person if it uses a routable domain.
+// Config files retain the stricter ban on all email addresses.
+function hasPrivateAddress(line) {
+  for (const match of line.matchAll(/[\w.+%-]+@([\w.-]+\.[a-z]{2,})\b/gi)) {
+    if (!/(?:^|\.)(?:example|test|invalid|localhost|example\.(?:org|com|net))$/i.test(match[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scanLines(file, lines, metadata = false) {
   const findings = [];
   const rules = [...SECRET_RULES];
   if (!isTestFile(file)) rules.push(FALLBACK_SECRET_RULE);
@@ -128,8 +140,11 @@ function scanLines(file, lines) {
       }
       const field = line.match(/^\s*(?:-\s*)?["']?(?:name|key)["']?\s*[:=]\s*["']?([\w-]+)/i);
       if (!comment) pendingField = !!field && credentialField.test(field[1]);
-    } else if (line.includes("secret-scan:allow")) {
-      continue;
+    } else {
+      if (homeDirectory.test(line)) findings.push({ file, line: index + 1, rule: "Personal home directory" });
+      if (!metadata && hasPrivateAddress(line)) {
+        findings.push({ file, line: index + 1, rule: "Non-example email address" });
+      }
     }
     for (const rule of rules) {
       if (rule.regex.test(line)) findings.push({ file, line: index + 1, rule: rule.name });
@@ -138,10 +153,17 @@ function scanLines(file, lines) {
   return findings;
 }
 
+export function scanMetadata(text) {
+  return scanLines("git-metadata", text.split(/\r?\n/), true);
+}
+
 export function scanContent(filePath, content) {
   const file = filePath.replace(/\\/g, "/");
+  if (hasPrivateAddress(file) || homeDirectory.test(file) || handles.some(pattern => pattern.test(file)) || SECRET_RULES.some(rule => rule.regex.test(file))) {
+    return [{ file: "[redacted path]", line: 0, rule: "Sensitive file name" }];
+  }
   if (FORBIDDEN_FILE_PATTERNS.some(pattern => pattern.test(file))) {
-    return [{ file, line: 0, rule: "Forbidden Secret/Credential File" }];
+    return [{ file: "[redacted path]", line: 0, rule: "Forbidden Secret/Credential File" }];
   }
   if (isIgnoredPath(file)) return [];
   return scanLines(file, content.split(/\r?\n/));
@@ -185,34 +207,6 @@ function scanStagedFiles() {
   return findings;
 }
 
-function scanCommitDiffRange(rangeExpr) {
-  const diffText = git(["log", "-p", "--unified=0", rangeExpr, "--", "."]);
-  const findings = [];
-  let file;
-  let added = [];
-  function flush() {
-    if (file && added.length && !isIgnoredPath(file)) {
-      for (const { rule } of scanLines(file, added)) {
-        findings.push({ file: `${file} (in ${rangeExpr})`, line: 0, rule });
-      }
-    }
-    added = [];
-  }
-  for (const line of diffText.split(/\r?\n/)) {
-    if (line.startsWith("+++ b/")) {
-      flush();
-      file = line.slice(6);
-      findings.push(...scanContent(file, ""));
-    } else if (line.startsWith("+")) {
-      added.push(line.slice(1));
-    } else {
-      flush();
-    }
-  }
-  flush();
-  return findings;
-}
-
 function runCli() {
   const args = process.argv.slice(2);
   const modeStaged = args.includes("--staged");
@@ -224,23 +218,15 @@ function runCli() {
 
   if (modeStaged) {
     findings = scanStagedFiles();
-  } else if (modePush) {
-    findings.push(...scanTrackedFiles());
-    // Also inspect all commits not yet on upstream so deleted-in-later-commit secrets cannot slip out
-    let upstreamRange = "HEAD";
-    try {
-      const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).trim();
-      if (upstream) upstreamRange = `${upstream}..HEAD`;
-    } catch {
-      upstreamRange = "HEAD";
-    }
-    if (upstreamRange !== "HEAD") {
-      findings.push(...scanCommitDiffRange(upstreamRange));
-    }
   } else {
-    findings.push(...scanTrackedFiles());
-    if (explicitRange) {
-      findings.push(...scanCommitDiffRange(explicitRange));
+    findings = scanTrackedFiles();
+    // Compatibility for older release instructions. The hook itself supplies
+    // Git's actual update list to check-git-privacy.mjs --push.
+    if (modePush || rangeIdx >= 0) {
+      const historyArgs = modePush || explicitRange === "--all" ? ["--all"] : ["--range", explicitRange ?? ""];
+      const scanner = fileURLToPath(new URL("./check-git-privacy.mjs", import.meta.url));
+      const result = spawnSync(process.execPath, [scanner, ...historyArgs], { stdio: "inherit" });
+      if (result.status !== 0) process.exit(1);
     }
   }
 
@@ -256,7 +242,7 @@ function runCli() {
     process.exit(1);
   }
 
-  const label = modeStaged ? "staged files" : modePush ? "repository and unpushed commits" : "repository";
+  const label = modeStaged ? "staged files" : modePush ? "repository and Git history" : "repository";
   console.log(`[security:scan] PASS: no matches for credential or privacy rules in ${label}.`);
 }
 

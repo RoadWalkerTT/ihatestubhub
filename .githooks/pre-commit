@@ -2,4 +2,5 @@
 set -eu
 
 echo "[pre-commit] Running secret and credential leak scan on staged files..."
+node scripts/check-git-privacy.mjs --identity
 node scripts/check-secrets.mjs --staged
