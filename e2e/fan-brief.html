@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Task and test inbox</title>
+  <style>
+    body { background:#f1f6f5; color:#172c2e; font:17px/1.5 system-ui,sans-serif; margin:0 }
+    main { max-width:39rem; margin:4vh auto; padding:clamp(1rem,4vw,2rem); border:1px solid #c4d3d2; border-radius:1rem; background:white; overflow-wrap:anywhere }
+    html[lang=en] article [lang=zh-TW], html[lang=zh-TW] article [lang=en], [hidden] { display:none }
+    .language { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:.5rem; margin-bottom:1rem }
+    select { background:white; color:inherit; border:1px solid #617b7a; border-radius:.5rem; padding:.5rem; font:inherit }
+    h1 { font:bold 2rem Georgia,serif; margin:0 }
+    #mail { padding:.85rem; background:#eef7f5; border-left:4px solid #005354 }
+    #mail strong { user-select:all }
+    #code { font-weight:bold; font-variant-numeric:tabular-nums; letter-spacing:.1em; user-select:all }
+    #code:not(:empty) + span { display:none }
+    button { font:inherit; background:#005354; color:white; border:0; border-radius:.5rem; padding:.6rem 1rem; cursor:pointer }
+    fieldset { min-width:0; margin:1rem 0; border:1px solid #c4d3d2 }
+    fieldset label { display:flex; align-items:center; gap:.5rem; min-height:44px; cursor:pointer }
+    input[type=checkbox] { width:1.2rem; height:1.2rem; accent-color:#005354 }
+    :focus-visible { outline:3px solid #1269b7; outline-offset:3px }
+  </style>
+</head>
+<body>
+  <main>
+    <label class="language">
+      Language / 語言
+      <select id="language" autocomplete="off">
+        <option lang="en" value="en">English</option>
+        <option lang="zh-TW" value="zh-TW">繁體中文</option>
+      </select>
+    </label>
+    <article>
+      <h1><span lang="en">Match day</span><span lang="zh-TW">比賽日</span></h1>
+      <div id="task">
+        <p lang="en">Buy <strong>one East Stand ticket</strong> for the <strong>Cup final</strong>. Find the ticket in your wallet.</p>
+        <p lang="zh-TW">請購買 <strong>Cup final</strong> 的<strong>一張 East Stand 門票</strong>，並在票券錢包中找到這張票。</p>
+        <div id="mail">
+          <span lang="en">Test inbox</span><span lang="zh-TW">模擬收件箱</span>
+          <strong>guest@example.invalid</strong><br>
+          <label for="code"><span lang="en">Sign-in code</span><span lang="zh-TW">登入驗證碼</span></label>
+          <output id="code" aria-live="polite">{{CODE}}</output><span>
+            <span lang="en">Waiting for a request</span><span lang="zh-TW">等待索取驗證碼</span>
+          </span>
+        </div>
+        <p lang="en">This local trial uses a simulated inbox and payment page. Use only the address above. Never enter personal details or card information. No money will be charged.</p>
+        <p lang="zh-TW">這是本機測試，收件箱和付款頁面均為模擬，不會扣款。請只使用上方的虛構電郵地址，切勿輸入個人或信用卡資料。</p>
+        <p lang="en">Keep this tab open for your code. Return here when you finish or decide to stop.</p>
+        <p lang="zh-TW">請保持此分頁開啟，以便查收驗證碼。完成任務或決定停止時，請回到此分頁。</p>
+      </div>
+      <div id="consent">
+        <p lang="en">The trial records elapsed times, task completion and where you needed help. Start only if this is your first time buying tickets here and you agree to take part.</p>
+        <p lang="zh-TW">測試會記錄所需時間、任務完成情況及需要協助的項目。請確認你是首次使用這個網站購票，並同意參與，才開始測試。</p>
+        <button id="start" type="button"><span lang="en">Start trial</span><span lang="zh-TW">開始測試</span></button>
+      </div>
+      <form id="review" hidden autocomplete="off">
+        <fieldset>
+          <legend><span lang="en">Where did you need help? Leave blank if nowhere.</span><span lang="zh-TW">哪些項目需要別人協助？如無，請留空。</span></legend>
+          <label><input type="checkbox" value="selection"><span lang="en">Choosing a ticket</span><span lang="zh-TW">選票</span></label>
+          <label><input type="checkbox" value="signin"><span lang="en">Signing in</span><span lang="zh-TW">登入</span></label>
+          <label><input type="checkbox" value="payment"><span lang="en">Paying for the ticket</span><span lang="zh-TW">付款</span></label>
+          <label><input type="checkbox" value="wallet"><span lang="en">Finding the ticket</span><span lang="zh-TW">尋找門票</span></label>
+        </fieldset>
+        <button id="stop" type="submit"><span lang="en">Finish or stop trial</span><span lang="zh-TW">完成或停止測試</span></button>
+      </form>
+      <p id="done" hidden tabindex="-1" role="status"><span lang="en">Thank you. The trial has ended.</span><span lang="zh-TW">測試已結束，謝謝參與。</span></p>
+    </article>
+  </main>
+  <script>
+    const language = document.querySelector("#language");
+    const review = document.querySelector("#review");
+    const done = document.querySelector("#done");
+    const help = [...review.querySelectorAll('input[type="checkbox"]')];
+    function displayLanguage() {
+      document.documentElement.lang = language.value;
+      document.title = language.value === "zh-TW" ? "任務及模擬收件箱" : "Task and test inbox";
+    }
+    function displayStage(stage) {
+      language.disabled = stage === "running" || stage === "submitted";
+      document.querySelector("#consent").hidden = language.disabled;
+      document.querySelector("#task").hidden = stage === "submitted";
+      review.hidden = stage !== "running";
+      done.hidden = stage !== "submitted";
+    }
+
+    // Only the language, stage and fixed help categories survive a tab reload.
+    language.value = sessionStorage.getItem("fanTrialLanguage") === "zh-TW" ? "zh-TW" : "en";
+    displayLanguage();
+    displayStage(sessionStorage.getItem("fanTrialStage"));
+    const selected = (sessionStorage.getItem("fanTrialHelp") || "").split(",");
+    for (const item of help) item.checked = selected.includes(item.value);
+    language.addEventListener("change", () => {
+      sessionStorage.setItem("fanTrialLanguage", language.value);
+      displayLanguage();
+    });
+    document.querySelector("#start").addEventListener("click", () => {
+      sessionStorage.setItem("fanTrialStage", "running");
+      displayStage("running");
+    });
+    review.addEventListener("change", () => {
+      const values = help.filter(item => item.checked).map(item => item.value);
+      sessionStorage.setItem("fanTrialHelp", values.join(","));
+    });
+    review.addEventListener("submit", event => {
+      event.preventDefault();
+      sessionStorage.setItem("fanTrialStage", "submitted");
+      displayStage("submitted");
+      done.focus();
+    });
+  </script>
+</body>
+</html>

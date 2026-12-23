@@ -21,11 +21,13 @@ npm run test:e2e -- e2e/customer.spec.ts e2e/tickets.spec.ts e2e/widgets.spec.ts
 | P2.4.3 | Add an organizer choice between lottery and direct sales. Reserve direct-sale inventory on the server with an expiry. | Race two customers for the last ticket. Verify purchase limits, cancellation, expiry, late payment and retry. Reconcile any late charge without issuing an oversold ticket. Existing events retain their allocation rules. |
 | P2.4.4 | Guide buyers from checkout back to their wallet. | Cancel, resume, retry and replay the payment callback. Confirm exactly one order and ticket for a single-ticket purchase. Show pending or failed states accurately and explain delayed QR release. |
 | P2.4.5 | Provide installable React components for listings, details and selection. | Mount on a sample team website. Verify the chosen company, event, language, tier and quantity on the ticketing site. Revalidate all selections there. Keep account credentials and payment details off the embedding site. |
-| P2.4.6 | Rehearse the timer locally with simulated services. | Verify the start and stop conditions below, including a pending payment, the 180-second boundary and an incomplete attempt. Keep the human trial open until first-time fans take part. |
+| P2.4.6 | Rehearse the timer locally with simulated services. | Check the ticket is in view and matches the paid order. Test the 180-second boundary, pending returns, released holds, wrong quantities and missing feedback. Keep the human trial open until first-time fans take part. |
 
 ## First purchase trial
 
-After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give a first-time fan a mobile event link, a working test inbox and sandbox payment instructions. Use an available direct-sale ticket. Run without a real charge.
+Start with `npm run trial:fan` for each consenting first-time participant. The [local trial](../FAN_TRIAL.md#run-one-local-participant-trial) uses a phone-sized browser, a simulated inbox and checkout in English or Traditional Chinese. Record results using the [anonymous tally](../FAN_TRIAL.md#interpret-the-result).
+
+After the [P0.4 ticket payment pilot](#paid-ticket-sales) is ready, give new participants a mobile event link, a working test inbox and sandbox payment instructions. Use an available direct-sale ticket. Run without a real charge.
 
 1. Start when the signed-out fan sees the event page. Include ticket selection, sign-in, required verification, checkout and any retries. Keep the clock running across redirects and reloads.
 2. Stop when the correct issued ticket appears in the wallet and the server confirms payment. A checkout return or pending order cannot finish the trial. A scheduled QR reveal can occur later.

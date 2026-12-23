@@ -61,6 +61,22 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   const [userLocale, setLocale] = useState<LocaleKey>(initialLocale);
   const locale = lane ? initialLocale : userLocale;
   const t = LOCALES[locale];
+  // Hosted returns contain a checkout reference only. Restore the language
+  // for this attempt in this tab without changing the provider's return URL.
+  useEffect(() => {
+    if (staffLane) return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("checkout");
+    if (!id || !/^[a-f0-9-]{36}$/i.test(id)) return;
+    try {
+      const key = "fairfirst.checkout.locale." + id;
+      const saved = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (!params.has("locale") && saved && Object.hasOwn(LOCALES, saved)) setLocale(saved as LocaleKey);
+    } catch {
+      // The site language still works in a browser without session storage.
+    }
+  }, [staffLane]);
   const strings = useRef(t);
   useEffect(() => { strings.current = t; }, [t]);
 
@@ -438,6 +454,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     if (!result.checkoutUrl) return work.paymentPending;
     const destination = new URL(result.checkoutUrl);
     if (destination.protocol !== "https:" || destination.username || destination.password) throw new Error(t.actionFailed);
+    try {
+      sessionStorage.setItem("fairfirst.checkout.locale." + result.checkoutId, locale);
+    } catch {
+      // A language preference must never interrupt checkout.
+    }
     window.location.assign(destination.href);
   }
 

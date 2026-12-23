@@ -124,8 +124,10 @@ The Beta supports [lottery and direct sales](docs/ORGANIZER.md#choose-how-to-sel
 - [x] **P2.4.3 · Direct sales** · Let organizers opt into first-come, first-served sales per event. Keep the lottery as the default. Enforce purchase limits and prevent overselling when holds expire or buyers retry.
 - [x] **P2.4.4 · Payment and tickets** · Show how to recover a cancelled, failed or pending payment. After confirmed payment, link to the issued ticket and explain when its QR code becomes available.
 - [x] **P2.4.5 · React components** · Package [reusable listings, event details and ticket selection](packages/react/README.md) for team websites. Hand off sign-in and payment to the ticketing site.
-- [x] **P2.4.6 · Local rehearsal** · [Run the mobile and desktop simulations](docs/FAN_TRIAL.md#rehearse-locally). Check unpaid returns, incorrect tickets, callback replay and the exact three-minute boundary.
-- [ ] **P2.4.6 · First-time fans** · [Run local participant trials](docs/FAN_TRIAL.md#run-one-local-participant-trial), then [time first-time fans](docs/plans/BETA.md#first-purchase-trial) on the P0.4 pilot. Target one direct purchase within 3 minutes from the event page to an issued ticket in the wallet.
+- [x] **P2.4.6 · Local rehearsal** · [13 automated checks passed](docs/FAN_TRIAL.md#scripted-evidence). English and Traditional Chinese purchases on phone and desktop layouts retained their language across checkout. The timer requires a paid order and a matching ticket in view. Wrong quantities, wrong stands, unfinished purchases and tickets below the fold cannot pass.
+- [x] **P2.4.6 · Participant trial preparation** · Provide a bilingual task, simulated inbox and checkout. Preserve the timer across retries and distinguish missing feedback from unassisted completion. No first-time fans have been timed.
+- [ ] **P2.4.6 · First-time fans** · [Run local participant trials](docs/FAN_TRIAL.md#run-one-local-participant-trial) with a fresh profile per fan. Report how many first attempts reached the correct wallet ticket within 180 seconds, including all incomplete and incorrect attempts in the denominator.
+- [ ] **P2.4.6 · Pilot timing** · [Time new participants](docs/plans/BETA.md#first-purchase-trial) on the P0.4 pilot with a real inbox and sandbox payment. Report those outcomes separately from local trials.
 
 ### P3 · Optional managed hosting
 
