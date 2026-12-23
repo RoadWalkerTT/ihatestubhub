@@ -34,7 +34,7 @@ Run `npm run site:check` with the default settings and the public sample in `SIT
 
 ## Remaining evidence
 
-1. **Public Beta** requires the intended mail service, staff and fan inboxes, physical scanners and a venue outage drill. The [temporary Hong Kong checkout](PAID_SELF_HOSTING.md#cloud-purchase-results) covered one assisted purchase and provider redelivery. The [two-phone trial](VENUE_SCANNING.md#two-phone-field-result) reconciled a disconnected duplicate on temporary HTTPS. Repeat it on the venue's devices and networks.
+1. **Public Beta** requires sign-in on the intended deployment and a venue outage drill. The [staff inbox trial](DEPLOYMENT.md#staff-inbox-staging-result) verified six independent inboxes and role permissions on temporary HTTPS. The [Hong Kong checkout](PAID_SELF_HOSTING.md#cloud-purchase-results) covered one assisted purchase and provider redelivery. The [two-phone trial](VENUE_SCANNING.md#two-phone-field-result) reconciled a disconnected duplicate. Repeat it on the venue's devices and networks.
 2. **First-time use** requires independent installation, [organizer publication](ORGANIZER_TRIAL.md) in under 15 minutes and [first purchase](FAN_TRIAL.md) within three minutes. Record assistance separately.
 3. **Paid deployments** require an authorized domain, registered payment endpoints, intended mail relay, provider recovery and admission on physical equipment. Repeat company isolation with separate accounts. Validate each optional provider before enabling it.
 4. **Managed operations** require independent servers and scanners, a real invoice inbox and timer, actual cost records, off-host recovery, a separate load generator and individually authorized smoke tests on all three clouds. See the [operator runbook](OPERATIONS.md).

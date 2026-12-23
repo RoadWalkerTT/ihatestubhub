@@ -24,7 +24,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 12. [P0.5 and v0.7 · One physical phone](docs/VENUE_SCANNING.md#rehearsal-record). A phone using public HTTPS admitted three synthetic tickets, rejected online and offline repeats, synchronized a single queued scan and retired all three assignments.
 13. [P0.4 and P0.5 · Paid purchase and phone admission](docs/PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission). The temporary Hong Kong deployment reconciled two Stripe sandbox purchases, two wallet tickets and two signed admissions after restart and redelivery. One phone rejected a repeat scan of each ticket.
 14. [v0.7 · Two physical phones](docs/VENUE_SCANNING.md#two-phone-field-result). Two disconnected phones each queued the same synthetic ticket. Reconnection produced one signed admission and one duplicate. A supervisor confirmed the rejection and both scanners retired with empty queues.
-15. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Verify separate staff inboxes and repeat the outage drill on the venue's devices and networks. Before accepting sales, repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) on the intended installation.
+15. [v0.7 · Six real staff inboxes](docs/DEPLOYMENT.md#staff-inbox-staging-result). Six authorized inboxes received one sign-in code each through Resend. All six roles passed access checks, rejected code reuse and signed out. The gate staff member accepted the invitation.
+16. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Rehearse entry on venue equipment under low light, permission changes and pass expiry. Repeat the outage drill across supported networks. Check sign-in on the intended installation and repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) before accepting sales.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -211,7 +212,9 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 
 - [x] Exercise the [Resend pilot relay and staff sign-in flow](docs/DEPLOYMENT.md#rehearse-resend-delivery-for-seven-roles) offline. Cover the approved recipient list, concurrent sends, delivery failures, role grants, gate invitation acceptance, code replay and logout.
 - [x] Verify [seven roles in staging](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) with one real mailbox, single-use codes, revocation, administrator relay recovery and gate invitation acceptance.
-- [ ] Confirm [role-specific delivery](docs/ORGANIZER.md#verify-email-sign-in) with the intended HTTPS origin and actual staff inboxes. The staging aliases shared one mailbox.
+- [x] Rehearse [independent staff sign-in](docs/DEPLOYMENT.md#verify-separate-staff-inboxes) locally with six simulated inboxes, allowed and denied role actions, one accepted gate invitation, six consumed codes and six revoked sessions. Support partial staff trials without a payment account.
+- [x] Confirm [role-specific delivery in staging](docs/DEPLOYMENT.md#staff-inbox-staging-result) through public HTTPS with six operator-confirmed independent staff inboxes. Check each role's permissions, code reuse rejection and session revocation.
+- [ ] Repeat [staff sign-in](docs/ORGANIZER.md#verify-email-sign-in) on the intended installation with its permanent hostname, mail relay and authorized staff.
 - [x] Complete an [assisted camera and outage rehearsal](docs/VENUE_SCANNING.md#rehearsal-record) on one physical phone. The operator confirmed airplane mode with Wi-Fi off, local duplicate refusal and one queued scan. Reconnection and retirement passed.
 - [x] Reconcile [two physical phones scanning one ticket offline](docs/VENUE_SCANNING.md#two-phone-field-result) on temporary public HTTPS. Verify a single signed admission, an audited duplicate review and two retired devices with no pending scans or conflicts.
 - [ ] Pilot the venue's cameras and keyboard-style QR readers. Test low light, permission changes, expiring codes and multiple lanes.

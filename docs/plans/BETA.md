@@ -68,7 +68,7 @@ In the [two-phone rehearsal](../VENUE_SCANNING.md#two-phone-field-result), each 
 | [Physical readers](../VENUE_SCANNING.md#check-the-scanner-before-a-shift) | Results by phone, camera or keyboard reader, including low light, denied permission, expiry and multiple lanes. |
 | [Venue outage](../VENUE_SCANNING.md#rehearse-recovery-before-opening) | Reconcile disconnected scans after reconnect. Compare attendance with signed admissions and account for every duplicate and remaining queue. |
 
-The local HTTPS relay simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. The [Resend staging rehearsal](../PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) verified all six staff roles with a single mailbox, including a gate invitation and administrator recovery. Verify the intended provider, proxy and inboxes independently.
+The local HTTPS relay simulates an outage and refused redirect for each staff role and fan verification level. Same-address recovery is covered by `npm run test:providers`. The [paid Resend rehearsal](../PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) used aliases on one mailbox. The subsequent [staff-only rehearsal](../DEPLOYMENT.md#staff-inbox-staging-result) verified six separate inboxes, allowed and denied role actions, a gate invitation and six revoked sessions. Repeat sign-in with the intended installation's hostname, proxy and relay.
 
 ## First-time users
 

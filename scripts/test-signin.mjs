@@ -11,6 +11,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { administer, certificateExpiry, companyReady, runCertificateHook } from "./company-admin.mjs";
 import { verifyInbox } from "./provider-checks.mjs";
+import { createResendRelay } from "./resend-relay.mjs";
+import { staffMailTrial } from "./role-mail-trial.mjs";
+import { createStaffMailSite } from "./staff-mail-site.mjs";
+import { pilotId } from "./company-stack.mjs";
 import { publicSiteAgent } from "./setup-public.mjs";
 import { siteProbe } from "./setup-verify.mjs";
 import { teamRoles } from "@ihatestubhub/core";
@@ -284,6 +288,7 @@ async function exerciseSignIn(dir) {
     }
     console.log("Mail relay failure, redirect rejection and recovery passed for all six staff roles and three customer verification levels.");
     await verifyHostedIdentity(handle.db, listen);
+    await verifyStaffDelivery(listen);
     console.log(
       "Local HTTPS sign-in passed for organizer, delegated roles, gate staff and customers. Replay, logout, relay failure and redirect checks passed."
     );
@@ -293,6 +298,48 @@ async function exerciseSignIn(dir) {
       server.closeAllConnections();
     }
     await handle.close();
+  }
+}
+
+async function verifyStaffDelivery(listen) {
+  const roles = ["ORGANIZER_ADMIN", ...teamRoles, "GATE_STAFF"];
+  const addresses = Object.fromEntries(roles.map(role => [role, randomUUID() + "@example.invalid"]));
+  const token = randomUUID();
+  const recipients = Object.values(addresses);
+  const inboxes = new Map(), accepted = [];
+  const relay = createResendRelay({
+    token, from: "trial@example.invalid", recipients, apiKey: "re_" + randomUUID(),
+    onAccepted: ({ recipientIndex }) => accepted.push(recipientIndex),
+    async fetchImpl(_, options) {
+      const { to, text } = JSON.parse(options.body);
+      assert.equal(to.length, 1);
+      assert.ok(recipients.includes(to[0]) && !inboxes.has(to[0]));
+      inboxes.set(to[0], text.match(/code is (\d{6})\./)?.[1]);
+      return Response.json({ id: randomUUID() });
+    }
+  });
+  const relayUrl = await listen(relay.handler) + "/send";
+  let handler;
+  const origin = await listen((req, res) => handler(req, res));
+  const site = await createStaffMailSite({ origin, roles, addresses, relayUrl, relayToken: token });
+  try {
+    handler = getRequestListener(site.fetch);
+    await assert.rejects(site.verify());
+    const result = await staffMailTrial({
+      origin, roles, addresses, eventId: site.eventId, proof: site.proof,
+      stage() {}, setMode: relay.setMode,
+      readCode: role => inboxes.get(addresses[role]),
+      request(path, options) {
+        assert.ok(path.startsWith("/api-proxy/api/"));
+        return fetch(origin + "/companies/" + pilotId + path.slice("/api-proxy".length), options);
+      }
+    });
+    assert.equal(result.accepted, true);
+    assert.deepEqual(accepted, roles.map((_, index) => index));
+    assert.deepEqual(await site.verify(), { roles: 6, consumed: 6, revoked: 6, acceptedGates: 1 });
+    console.log("Staff HTTPS rehearsal passed with six simulated inboxes, one gate invitation and six revoked sessions.");
+  } finally {
+    await site.close();
   }
 }
 

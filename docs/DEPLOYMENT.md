@@ -132,6 +132,45 @@ The forwarding check does not register or test a public endpoint. To verify host
 2. Run `npm run test:providers -- --email-sandbox` in a private interactive terminal. Enter the six-digit code at the hidden prompt within five minutes. The check verifies the address, customer role, stored level, secure cookie, code replay rejection and logout.
 3. The default expected level is `EMAIL_ONLY`. For an independently verified test account set `PILOT_EXPECTED_LEVEL` to `SMS_CARRIER_VERIFIED` or `GOV_ID_KYC`. These checks read the stored level. They cannot establish phone ownership or validate documents. Connect the [hosted identity relay](IDENTITY.md) and verify successful, failed and revoked checks with your own identity service before opening a restricted event.
 
+#### Verify separate staff inboxes
+
+Use this exercise to check staff access independently of ticket sales. A complete run needs six independently accessible inboxes, one for each role below. A smaller run can cover the administrator and selected staff. Report only the roles actually checked. Confirm with the participants that the addresses do not forward to a common inbox. The tool rejects duplicate addresses, plus tags and common Gmail aliases, but it cannot inspect mail routing.
+
+| Role | Expected access |
+| --- | --- |
+| Organizer administrator | Members, site settings, gate assignments, finance and event creation |
+| Site designer | Site settings |
+| Event manager | Event creation |
+| Gate supervisor | Gate assignments for the organizer |
+| Finance | Finance reports |
+| Gate staff | Personal assignments and acceptance of the test gate invitation |
+
+1. Run `npm run build` and `npm run test:providers` first. The local HTTPS rehearsal simulates the provider and uses synthetic inboxes.
+2. Use a fresh, disposable host with a valid HTTPS certificate. Restrict access to the operator, including the API proxy. Set up a verified sending subdomain and a [Resend relay](../scripts/resend-relay.mjs) on private HTTPS with a sending-only key and one approved recipient per role. Keep the management key off the host. Allow one send per inbox and keep addresses, codes, provider responses and cookies out of logs.
+3. The [staff fixture](../scripts/staff-mail-site.mjs) exports `createStaffMailSite`. Supply the HTTPS origin, ordered roles, addresses keyed by role, private relay URL and bearer token. Run in production mode on loopback with the `ticket-pilot` company route. It provisions only the administrator and one free test event in a new in-memory database. The fixture's marker route exists only in that process. Never expose this fixture on a live installation.
+4. Use [`staffMailTrial`](../scripts/role-mail-trial.mjs) with the same roster and origin. Get the expected event ID and proof through the private deployment channel. Supply a same-origin HTTPS transport that refuses redirects, a hidden prompt per role, private relay mode controls and a status callback. Verify that the marker matches before the first send. The trial checks delivery failure and redirect rejection, then restores the relay and grants access only to the selected roles.
+5. Have the authorized operator enter each code privately. Record provider acceptance, receipt and successful login separately. Code entry time includes the operator's response time. The check verifies the role, tests allowed and denied operations, rejects code reuse and revokes each session. The event creation probe uses an invalid payload so no additional event is created.
+6. Run the fixture's `verify()` to reconcile consumed codes, revoked sessions and any accepted gate invitation. Call `close()` even on failure. Remove the temporary keys, sending domain and trial DNS records, then release the host and its storage. Keep only aggregate results. Provider history may remain.
+
+#### Staff inbox staging result
+
+**2026-12-23 UTC** · An operator confirmed six independent staff inboxes and entered the codes privately. A temporary Vercel hostname pointed to an 8 GB Google Cloud VM in Hong Kong. The test used the production web proxy, the API in production mode, a disposable in-memory database and a private HTTPS relay with a Resend key restricted to the temporary sending domain. No payment account was involved.
+
+Five anonymous requests returned HTTP 404. The operator verified the test site's marker over HTTPS against the value obtained through the private deployment channel. A simulated relay outage and a redirect both failed without issuing a session or sending mail. Once delivery resumed, Resend accepted one message per role. All six sign-ins succeeded. The 36 role checks covered five read operations and the event creation permission for each account.
+
+| Role | Request to acceptance response | Request to code entry | Access, replay rejection and logout |
+| --- | ---: | ---: | --- |
+| Organizer administrator | 428 ms | 50.5 s | Passed |
+| Site designer | 394 ms | 67.8 s | Passed |
+| Event manager | 357 ms | 94.6 s | Passed |
+| Gate supervisor | 386 ms | 67.3 s | Passed |
+| Finance | 346 ms | 24.9 s | Passed |
+| Gate staff | 333 ms | 15.5 s | Passed |
+
+Acceptance includes the API and relay round trip. Code entry includes time spent checking the inbox and typing. The trial did not measure inbox arrival time separately. The operator attested to mailbox independence. The server verified the matching accounts, six consumed codes, six revoked sessions, one accepted gate assignment and one unchanged test event. Repeat the sign-in check on the intended deployment before launch.
+
+The temporary sending domain and both trial keys were removed. The five temporary DNS records were deleted and all five original records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 11 minutes 37 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project. Local trial files and SSH credentials were removed. Provider history and delivered messages may remain.
+
 #### Rehearse Resend delivery for seven roles
 
 Use a fresh, disposable paid pilot. Keep its website private to the participants and expose the signed Stripe callback separately. The [organizer sign-in checks](ORGANIZER.md#verify-email-sign-in) also apply to installations using another mail provider.

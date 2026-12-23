@@ -1,19 +1,67 @@
-// Operator-only rehearsal on a disposable ticket pilot after the fan purchase.
+// Operator-only rehearsal on a disposable paid pilot or isolated staff site.
 // The caller supplies private transport, relay controls and a hidden code prompt.
 // The new members and gate assignment belong to the pilot until its teardown.
 import { sessionCookieName, teamRoles } from "@ihatestubhub/core";
 import { z } from "zod";
 import { pilotId } from "./company-stack.mjs";
 
-const roles = ["ORGANIZER_ADMIN", ...teamRoles, "GATE_STAFF"];
+const allRoles = ["ORGANIZER_ADMIN", ...teamRoles, "GATE_STAFF"];
 const cookieName = sessionCookieName(pilotId);
 const gateId = "PILOT";
+// Keep the expected access matrix independent of the API's permission table.
+const reads = [
+  ["organizer/members", ["ORGANIZER_ADMIN"], "members"],
+  ["organizer/site", ["ORGANIZER_ADMIN", "SITE_DESIGNER"], "revision"],
+  ["organizer/staff", ["ORGANIZER_ADMIN", "GATE_SUPERVISOR"], "assignments"],
+  ["organizer/finance", ["ORGANIZER_ADMIN", "FINANCE"], "events"],
+  ["staff/assignments", ["GATE_STAFF"], "assignments"]
+];
 
 function check(condition) {
   if (!condition) throw new Error("Unexpected role trial state.");
 }
 
-export async function roleMailTrial({ origin, eventId, addresses, readCode, stage, request, setMode }) {
+// Reject obvious aliases. The operator must still confirm that each inbox
+// receives mail independently, including any domain-specific forwarding rules.
+function staffInboxKey(email) {
+  const [local, domain] = email.split("@");
+  check(!local.includes("+"));
+  return ["gmail.com", "googlemail.com"].includes(domain)
+    ? local.replaceAll(".", "") + "@gmail.com" : email;
+}
+
+// Check the complete roster before provisioning an administrator or contacting
+// a provider. Returning a copy prevents changes during a long interactive run.
+export function staffInboxes(roles, addresses) {
+  try {
+    check(Array.isArray(roles) && roles.length >= 2 && roles.length <= allRoles.length &&
+      roles[0] === "ORGANIZER_ADMIN" && Object.keys(addresses).length === roles.length);
+    const inboxes = {};
+    let previous = -1;
+    for (const role of roles) {
+      const index = allRoles.indexOf(role);
+      check(index > previous && Object.hasOwn(addresses, role));
+      previous = index;
+      inboxes[role] = z.email().max(254).parse(addresses[role].trim().toLowerCase());
+    }
+    check(new Set(Object.values(inboxes).map(staffInboxKey)).size === roles.length);
+    return inboxes;
+  } catch {
+    throw new Error("Check the selected roles and independent staff inboxes.");
+  }
+}
+
+export function roleMailTrial(options) {
+  return rehearse(options, false);
+}
+
+export function staffMailTrial(options) {
+  return rehearse(options, true);
+}
+
+async function rehearse(options, staffOnly) {
+  const { origin, eventId, addresses, readCode, stage, request, setMode, proof } = options ?? {};
+  let roles = allRoles;
   let step = "pilot settings";
   const at = label => {
     step = label;
@@ -63,16 +111,35 @@ export async function roleMailTrial({ origin, eventId, addresses, readCode, stag
 
   async function invite(cookie) {
     for (const role of teamRoles) {
+      if (!roles.includes(role)) continue;
       at(role + " grant");
       const email = inbox[role];
       const member = await json(await send("organizer/members", { email, role }, cookie), 201);
       check(member.id && member.role === role && member.email === email);
       grants.set(role, member.id);
     }
+    if (!roles.includes("GATE_STAFF")) return;
     at("GATE_STAFF invitation");
     const body = { eventId, gateId, email: inbox.GATE_STAFF };
     const { id } = await json(await send("organizer/staff", body, cookie), 201);
     invitation = z.uuid().parse(id);
+  }
+
+  async function access(role, cookie) {
+    for (const [path, permitted, field] of reads) {
+      at(role + " access " + path);
+      const allowed = permitted.includes(role);
+      const data = await json(await send(path, undefined, cookie), allowed ? 200 : 403);
+      if (allowed) check(field === "revision" ? Number.isInteger(data.revision) : Array.isArray(data[field]));
+      else check(Object.keys(data).length === 1 && data.error?.startsWith("Forbidden:"));
+    }
+    // Event managers have no exclusive read endpoint. Authorization runs
+    // before schema validation, so an empty body tests access without a write.
+    at(role + " access events");
+    const allowed = role === "ORGANIZER_ADMIN" || role === "EVENT_MANAGER";
+    const data = await json(await send("events", {}, cookie), allowed ? 400 : 403);
+    check(Object.keys(data).length === 1 &&
+      (allowed ? data.error === "Invalid request fields." : data.error?.startsWith("Forbidden:")));
   }
 
   async function accept(cookie) {
@@ -130,6 +197,7 @@ export async function roleMailTrial({ origin, eventId, addresses, readCode, stag
       const cookie = await verify(false);
       at(role + " replay rejection");
       await verify(true);
+      if (staffOnly) await access(role, cookie);
       if (role === "ORGANIZER_ADMIN") await invite(cookie);
       if (role === "GATE_STAFF") await accept(cookie);
     } finally {
@@ -150,15 +218,29 @@ export async function roleMailTrial({ origin, eventId, addresses, readCode, stag
     check(origin?.startsWith("https://") && URL.parse(origin)?.origin === origin &&
       typeof eventId === "string" && /^[\w-]{1,128}$/.test(eventId) &&
       [request, readCode, stage, setMode].every(callback => typeof callback === "function"));
-    for (const role of roles) inbox[role] = z.email().max(254).parse(addresses[role].trim().toLowerCase());
-    check(new Set(Object.values(inbox)).size === roles.length);
+    if (staffOnly) {
+      check(typeof proof === "string" && /^[a-f0-9]{64}$/i.test(proof));
+      Object.assign(inbox, staffInboxes(options.roles, addresses));
+      roles = Object.keys(inbox);
+    } else {
+      for (const role of roles) inbox[role] = z.email().max(254).parse(addresses[role].trim().toLowerCase());
+      check(new Set(Object.values(inbox)).size === roles.length);
+    }
     if (addresses.FAN !== undefined) {
       const fan = z.email().max(254).parse(addresses.FAN.trim().toLowerCase());
       check(!Object.values(inbox).includes(fan));
     }
-    at("isolated email pilot");
-    const pilot = await json(await send("pilot"));
-    check(pilot.origin === origin && pilot.email === true && pilot.stripe === true);
+    if (staffOnly) {
+      at("isolated staff site");
+      const response = await send("staff-trial");
+      const site = await json(response);
+      check(!response.headers.has("set-cookie") && site.origin === origin && site.email === true &&
+        site.stripe === false && site.proof === proof && site.eventId === eventId);
+    } else {
+      at("isolated email pilot");
+      const pilot = await json(await send("pilot"));
+      check(pilot.origin === origin && pilot.email === true && pilot.stripe === true);
+    }
     await failures();
     for (const role of roles) await signIn(role);
     return { codeEntryMs, accepted: true };
