@@ -188,9 +188,59 @@ async function prepare(db) {
       check((await post("organizer/reports/" + id + "/review", admin.token, { revision })).reviewed);
     return pending.length;
   }
+
+  // Use one snapshot for both lanes. A heartbeat can change the revision
+  // between display and review, so the API must also check the exact report.
+  async function pairState(acknowledge = false) {
+    const index = 2;
+    const ticket = ticketFor(index);
+    const { summary, grants, devices, trail } = (await snapshot())[index];
+    const reviews = trail.filter(row => row.action === "GATE_CONFLICT_REVIEWED");
+    const retirements = trail.filter(row => row.action === "SCANNER_RETIRED");
+    const states = grants.map(grant => {
+      const rows = devices.filter(device => device.assignmentId === grant.id);
+      return {
+        gateId: grant.gateId,
+        reports: rows.length,
+        pending: rows.reduce((n, row) => n + row.pending, 0),
+        conflicts: rows.reduce((n, row) => n + row.conflicts.length, 0),
+        reviewed: reviews.filter(row => row.metadata.assignmentId === grant.id).length,
+        retired: rows.filter(row => row.retiredAt).length
+      };
+    });
+    const distinct = states.every(row => row.reports === 1) && new Set(devices.map(d => d.deviceId)).size === 2;
+    const admitted = distinct && summary.admitted === 1 && summary.receipts === 1 && summary.offline === 1;
+    const other = grants.find(g => g.gateId !== summary.lane);
+    const report = devices.find(row => row.assignmentId === other.id);
+    // A device cannot establish a duplicate by submitting a conflict report.
+    // Match it to the *other* operator's server-recorded sync against this ticket.
+    const failedSync = time => trail.some(row => row.action === "OFFLINE_GATE_CROSS_CONFLICT" &&
+      row.actorIdentityId === staff.get(other.gateId) && row.ticketId === ticket.id &&
+      row.metadata.gateId === other.gateId && row.metadata.scannedAtUnixSec === time);
+    const item = report?.conflicts[0];
+    const canReview = admitted && summary.pending === 1 && summary.conflicts === 1 && !summary.reviewed &&
+      !report.reviewed && !report.retiredAt && report.pending === 1 && item?.reason === "DUPLICATE_SCAN" &&
+      item.ticketId === ticket.id && failedSync(item.scannedAtUnixSec);
+    if (acknowledge) {
+      check(canReview);
+      const result = await post("organizer/reports/" + report.id + "/review", admin.token, { revision: report.revision });
+      check(result.reviewed);
+      return 1;
+    }
+    const reviewed = reviews[0];
+    const ready = admitted && summary.reviewed === 1 && !summary.pending && !summary.conflicts &&
+      reviewed.actorIdentityId === admin.id && reviewed.ticketId === ticket.id &&
+      reviewed.metadata.assignmentId === other.id && reviewed.metadata.gateId === other.gateId &&
+      reviewed.metadata.deviceId === report.deviceId && reviewed.metadata.reason === "DUPLICATE_SCAN" &&
+      failedSync(reviewed.metadata.scannedAtUnixSec) && retirements.length === 2 &&
+      grants.every(grant => devices.some(device => device.assignmentId === grant.id && device.retiredAt &&
+        retirements.some(row => row.actorIdentityId === staff.get(grant.gateId) &&
+          row.metadata.assignmentId === grant.id && row.metadata.deviceId === device.deviceId)));
+    return { ...summary, lanes: states, canReview, ready };
+  }
   const summary = async () => (await snapshot()).map(row => row.summary);
   await summary();
-  return { app, lanes, events, pass, summary, review };
+  return { app, lanes, events, pass, summary, review, pairState: () => pairState(), reviewPair: () => pairState(true) };
 }
 
 export async function createVenueFixture() {

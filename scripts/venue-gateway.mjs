@@ -1,4 +1,4 @@
-// One disposable staff browser. Only its gate routes cross the tunnel.
+// Each disposable staff browser gets a single lane. Only its gate routes cross the tunnel.
 // Pairing uses a one-time URL fragment so the code stays out of request logs.
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -62,8 +62,8 @@ export async function localServer(handle) {
   };
 }
 
-function hasCookie(headers, name, value) {
-  return headers.cookie?.split(";").some(entry => entry.trim() === name + "=" + value);
+function sessionCookies(headers) {
+  return (headers.cookie ?? "").split(";").map(s => s.trim()).filter(s => s.startsWith(session + "="));
 }
 
 async function bodyOf(req, max) {
@@ -77,21 +77,24 @@ async function bodyOf(req, max) {
   return Buffer.concat(parts);
 }
 
-export function venueGateway({ fixture, webOrigin, now = Date.now }) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(webOrigin)) throw new Error("Private website required.");
-  const lane = fixture.lanes[0];
+function client(lane, offline) {
   const routes = new Set(["GET /api/auth/session", "GET /api/events", "GET /api/staff/assignments", "POST /api/auth/logout"]);
-  const checkins = new Map(), duplicates = fixture.events.map(() => 0);
-  for (const { id, eventId } of lane.assignments) {
+  const grants = offline ? lane.assignments.filter(a => a.eventId === offline.id) : lane.assignments;
+  if (offline && grants.length !== 1) throw new Error("Expected a single offline assignment.");
+  for (const { id, eventId } of grants) {
     const base = "/api/events/" + eventId + "/gate/";
     routes.add("GET " + base + "bundle");
-    routes.add("POST " + base + "checkin");
+    if (!offline) routes.add("POST " + base + "checkin");
     routes.add("POST " + base + "sync-batch");
-    checkins.set(base + "checkin", fixture.events.findIndex(item => item.id === eventId));
     for (const action of ["report", "retire"]) routes.add("POST /api/staff/assignments/" + id + "/" + action);
   }
-  const proof = random(), cookie = random();
-  let site, offer, paired = false, closed = false;
+  return { lane, routes, grants, cookie: session + "=" + random(), paired: false, revoked: false };
+}
+
+function staffGateway({ fixture, webOrigin, now = Date.now }, clients, onResponse) {
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(webOrigin)) throw new Error("Private website required.");
+  const proof = random();
+  let site, closed = false;
   const handle = async (req, res) => {
     const { headers, method, url } = req;
     const reply = (status, content = "", type = "text/plain") =>
@@ -99,20 +102,24 @@ export function venueGateway({ fixture, webOrigin, now = Date.now }) {
     if (!site || closed || headers.host !== site.host) return reply(404);
     if (method === "GET" && url === "/probe") return reply(200, proof);
     if (method === "POST" && headers.origin !== site.origin) return reply(403);
-    if (url === "/pair" && !paired) {
+    const cookies = sessionCookies(headers);
+    if (url === "/pair" && clients.some(item => !item.paired)) {
       if (method === "GET") {
         res.setHeader("content-security-policy", "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'");
         return reply(200, pairing, "text/html; charset=utf-8");
       }
       if (method !== "POST") return reply(405);
       const code = (await bodyOf(req, 64)).toString("utf8");
-      if (paired || !offer || now() >= offer.until || code !== offer.code) return reply(403);
-      paired = true;
-      offer = undefined;
-      res.setHeader("set-cookie", session + "=" + cookie + "; Path=/; Secure; HttpOnly; SameSite=Strict");
+      const item = clients.find(item => item.offer?.code === code);
+      // Reject an already paired browser before consuming the other phone's offer.
+      if (closed || cookies.length || !item || item.paired || now() >= item.offer.until) return reply(403);
+      item.paired = true;
+      item.offer = undefined;
+      res.setHeader("set-cookie", item.cookie + "; Path=/; Secure; HttpOnly; SameSite=Strict");
       return reply(204);
     }
-    if (!paired || !hasCookie(headers, session, cookie)) return reply(404);
+    const item = clients.find(item => item.paired && !item.revoked && item.cookie === cookies[0]);
+    if (cookies.length !== 1 || !item) return reply(404);
     if (method === "GET" && (url === "/staff" ||
         (/^\/_next\/static\/[a-zA-Z0-9._/~-]+(?:\?[a-zA-Z0-9_=-]+)?$/.test(url) && !url.includes("..")))) {
       const source = await fetch(webOrigin + url, { redirect: "error", signal: AbortSignal.timeout(15000) });
@@ -121,19 +128,18 @@ export function venueGateway({ fixture, webOrigin, now = Date.now }) {
     }
     if (!url.startsWith("/api-proxy/")) return reply(404);
     const path = url.slice("/api-proxy".length);
-    if (!routes.has(method + " " + path)) return reply(404);
+    if (!item.routes.has(method + " " + path)) return reply(404);
     // Always act as the assigned test lane. Never forward browser credentials,
     // user-supplied authorization headers or cookies to the internal API.
     const response = await fixture.app.fetch(new Request("http://127.0.0.1" + path, {
-      method, headers: { authorization: "Bearer " + lane.token, "content-type": "application/json" },
+      method, headers: { authorization: "Bearer " + item.lane.token, "content-type": "application/json" },
       body: method === "POST" ? await bodyOf(req, 256 * 1024) : undefined
     }));
     const data = await response.json();
-    const index = checkins.get(path);
-    if (response.status === 409 && index >= 0 && data.reasonCode === "DUPLICATE_SCAN") duplicates[index]++;
+    onResponse(item, path, response, data);
     if (path === "/api/auth/logout" && response.ok) {
       res.setHeader("set-cookie", session + "=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
-      closed = true;
+      item.revoked = true;
     }
     return reply(response.status, JSON.stringify(data), "application/json");
   };
@@ -144,12 +150,30 @@ export function venueGateway({ fixture, webOrigin, now = Date.now }) {
       if (site || value.origin !== origin || value.protocol !== "https:") throw new Error("Expected one HTTPS site.");
       site = value;
     },
-    pairingUrl() {
-      if (!site || paired || closed) throw new Error("Pairing unavailable.");
-      if (!offer || now() >= offer.until) offer = { code: random(), until: now() + 120000 };
-      return site.origin + "/pair#" + offer.code;
+    pairingUrl(gateId) {
+      const item = clients.find(item => item.lane.gateId === gateId);
+      if (!site || !item || item.paired || closed) throw new Error("Pairing unavailable.");
+      if (!item.offer || now() >= item.offer.until) item.offer = { code: random(), until: now() + 120000 };
+      return site.origin + "/pair#" + item.offer.code;
     },
+    close() { closed = true; for (const item of clients) item.offer = undefined; }
+  };
+}
+
+export function venueGateway(options) {
+  const { fixture } = options;
+  const lane = fixture.lanes[0], phone = client(lane);
+  const duplicates = fixture.events.map(() => 0);
+  const gateway = staffGateway(options, [phone], (_, path, response, data) => {
+    if (response.status !== 409 || data.reasonCode !== "DUPLICATE_SCAN") return;
+    const index = fixture.events.findIndex(event => path === "/api/events/" + event.id + "/gate/checkin");
+    if (index >= 0) duplicates[index]++;
+  });
+  return {
+    ...gateway,
+    pairingUrl: () => gateway.pairingUrl(lane.gateId),
     async state() {
+      const paired = phone.paired;
       const rows = await fixture.summary();
       const events = rows.map((row, i) => ({ ...row, name: fixture.events[i].name, duplicates: duplicates[i] }));
       const ready = paired && events.length === 3 && duplicates[0] > 0 && events.every((event, i) =>
@@ -157,7 +181,36 @@ export function venueGateway({ fixture, webOrigin, now = Date.now }) {
         event.lane === lane.gateId && event.offline === Number(i === 2) && event.pending === 0 &&
         event.conflicts === 0 && event.reports === 1 && event.retired === 1);
       return { paired, events, ready };
+    }
+  };
+}
+
+export function venuePairGateway(options) {
+  const { fixture } = options;
+  const offline = fixture.events[2];
+  if (offline?.name !== "Offline" || fixture.lanes.length !== 2 ||
+      !["A", "B"].every(gate => fixture.lanes.some(lane => lane.gateId === gate)))
+    throw new Error("Expected offline gates A and B.");
+  const phones = fixture.lanes.map(lane => client(lane, offline));
+  const gateway = staffGateway(options, phones, (phone, path, response, data) => {
+    if (!response.ok) return;
+    if (path === "/api/events") data.events = data.events.filter(row => row.id === offline.id);
+    if (path === "/api/staff/assignments")
+      data.assignments = data.assignments.filter(row => row.id === phone.grants[0].id);
+  });
+  const paired = () => phones.every(phone => phone.paired);
+  return {
+    ...gateway,
+    async state() {
+      const state = await fixture.pairState();
+      const lanes = state.lanes.map(row => ({
+        ...row, paired: phones.find(phone => phone.lane.gateId === row.gateId).paired
+      }));
+      return { ...state, lanes, ready: paired() && state.ready, canReview: paired() && state.canReview };
     },
-    close() { closed = true; offer = undefined; }
+    async review() {
+      if (!paired()) throw new Error("Both phones must be paired before review.");
+      return fixture.reviewPair();
+    }
   };
 }

@@ -76,7 +76,9 @@ test("isolated mock purchases admit once per direct and lottery event with scope
 test("two offline lanes reconcile one signed receipt, reject an unmatched review and retire empty devices", async t => {
   const fixture = await createVenueFixture();
   t.after(fixture.close);
-  const { events, lanes, pass, summary, review } = fixture;
+  const { events, lanes, pass, summary, review, pairState, reviewPair } = fixture;
+  assert.equal((await pairState()).canReview, false);
+  await assert.rejects(reviewPair());
   const token = await pass(2);
   const gate = "events/" + events[2].id + "/gate/";
   const scannedAtUnixSec = Math.floor(Date.now() / 1000);
@@ -107,9 +109,13 @@ test("two offline lanes reconcile one signed receipt, reject an unmatched review
   const conflict = { ticketId, scannedAtUnixSec, reason: reasonCode };
   await other.report(1, [{ ...conflict, scannedAtUnixSec: scannedAtUnixSec - 1 }]);
   await assert.rejects(review(2));
+  assert.equal((await pairState()).canReview, false);
+  await assert.rejects(reviewPair());
   assert.equal((await summary())[2].reviewed, 0);
   await other.report(1, [conflict]);
-  assert.equal(await review(2), 1);
+  assert.equal((await pairState()).canReview, true);
+  assert.equal(await reviewPair(), 1);
+  await assert.rejects(reviewPair());
   assert.equal(await review(2), 0);
   assert.equal((await other.report(1, [conflict])).reviewed, true);
   await other.retire(409);
@@ -117,9 +123,39 @@ test("two offline lanes reconcile one signed receipt, reject an unmatched review
     admitted: 1, receipts: 1, offline: 1, reports: 2, reviewed: 1 };
   assert.deepEqual((await summary())[2], { ...record, pending: 1, conflicts: 1 });
   await other.report(0);
+  assert.equal((await pairState()).ready, false);
   for (const device of devices) {
     assert.equal((await device.retire()).retired, true);
     await device.sync(403);
   }
   assert.deepEqual(await summary(), [initial, initial, { ...record, retired: 2 }]);
+  const result = await pairState();
+  assert.equal(result.ready, true);
+  assert.equal(result.canReview, false);
+  assert.equal(result.lanes[1 - accepted].reviewed, 1);
+  assert.equal(result.lanes[accepted].reviewed, 0);
+});
+
+test("the same browser reporting both lanes cannot satisfy the two-device review", async t => {
+  const fixture = await createVenueFixture();
+  t.after(fixture.close);
+  const { events, lanes, pass, pairState, reviewPair } = fixture;
+  const token = await pass(2);
+  const path = "events/" + events[2].id + "/gate/sync-batch";
+  const scannedAtUnixSec = Math.floor(Date.now() / 1000);
+  const deviceId = randomUUID();
+  for (const [index, lane] of lanes.entries()) {
+    const request = client(fixture, lane);
+    const scans = [{ token, gateId: lane.gateId, scanId: randomUUID(), scannedAtUnixSec }];
+    const { results: [result] } = await request(path, { scans });
+    assert.equal(result.status, index ? "CONFLICT_DUPLICATE" : "SYNCED");
+    const conflicts = index ? [{ ticketId: result.ticketId, scannedAtUnixSec, reason: result.reasonCode }] : [];
+    await request("staff/assignments/" + lane.assignments[2].id + "/report", { deviceId, pending: index, conflicts });
+  }
+  const state = await pairState();
+  assert.deepEqual(state.lanes.map(row => row.reports), [1, 1]);
+  assert.equal(state.conflicts, 1);
+  assert.equal(state.canReview, false);
+  await assert.rejects(reviewPair());
+  assert.equal((await pairState()).reviewed, 0);
 });

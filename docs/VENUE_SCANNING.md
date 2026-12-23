@@ -40,7 +40,21 @@ Closing the control window or pressing Ctrl+C ends the trial. The automatic stop
 
 To test without an external tunnel, run `npm run test:venue` and `npm run test:e2e -- e2e/venue.spec.mts e2e/venue-display.spec.mts` after the build. The browser test passes real QR pixels through a simulated camera stream on loopback HTTPS.
 
-### Rehearsal record
+## Rehearse a duplicate across two phones
+
+Use two separate phones, one supervisor and one synthetic ticket. Keep the computer online independently of the phones. For the local launcher, follow the [one-phone setup](#rehearse-with-one-phone) and run `npm run trial:venue -- --two-phones`. This opt-in command uses a temporary Cloudflare Quick Tunnel and stops after 40 minutes. The private supervisor display holds the ticket and review controls. Only the restricted scanner gateway is public.
+
+1. Open the A pairing image with the first phone and the B image with the second. Each code works once. On the phones, open **Offline · A** and **Offline · B** respectively. Stay online until both scanners show **Gate data updated**. Keep the original tabs open.
+2. Switch **both** phones to airplane mode and turn off Wi-Fi. Wait for both offline indicators before scanning. Use **Start Camera** on each phone to scan the same ticket on the computer. Choose **1. Offline Verify**, then **Queue Offline**. Check for exactly one queued scan on *each phone* before restoring either connection. The supervisor only sees the last online reports.
+3. Restore both connections, then choose **Sync 1 Offline Scans** on each phone. Either gate can win. Expect one signed admission and a `DUPLICATE_SCAN` on the other phone. Keep both tabs open and online.
+4. Compare the admitted gate with the rejected gate and the signed receipt on the private display. Choose **確認拒絕重複驗票** only after checking the original admission. The action records a supervisor decision. It cannot admit another guest. Investigate any missing or inconsistent report before closeout.
+5. Allow about 30 seconds for the next device report. Once both phones and the display show zero pending scans and zero conflicts, select **Retire this scanner** on each phone and confirm. Choose **Finish** on the computer. The final check requires one signed offline admission, one reviewed duplicate and two distinct retired device reports.
+
+Disconnected scanners cannot see each other's queues. Two local verifications can succeed before the server detects the duplicate. At a real venue, route guests to a single offline lane or use another supervised fallback to prevent physical double entry. Record the actual device and network conditions separately from server counts.
+
+If a pairing code expires, reload the supervisor display and scan the new image for the unpaired gate. Leave any paired phone on its original tab. For local regression checks after building, run `npm run test:venue` and `npm run test:e2e -- e2e/venue-pair.spec.mts e2e/venue-pair-display.spec.mts`. The browser tests use separate profiles and simulated camera input.
+
+## Rehearsal record
 
 **2026-12-22 UTC** · The local HTTPS browser exercise reconciled three paid test orders with three signed admissions, rejected a second Direct scan and synchronized one queued Offline scan. All three gate assignments were retired. Separate regressions covered a lost reply, a browser restart, rotating QR codes, mixed results and two disconnected gates.
 
@@ -56,7 +70,26 @@ The controller verified one order, one ticket, one admission and one signed rece
 
 The HTTPS proxy was stopped and the temporary record removed. The original DNS records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 16 minutes 14 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project.
 
-This assisted exercise used simulated payments. A [subsequent paid pilot](PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission) verified two online admissions on one phone using actual wallet tickets from direct and lottery Stripe sandbox purchases. The [intended deployment](DEPLOYMENT.md#purchase-through-admission), venue lighting, camera permission changes, expired passes, hardware readers and simultaneous disconnected devices still need field verification.
+This assisted exercise used simulated payments. A [subsequent paid pilot](PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission) verified two online admissions on one phone using actual wallet tickets from direct and lottery Stripe sandbox purchases.
+
+### Two-phone field result
+
+**2026-12-23 UTC** · A temporary Vercel DNS record pointed to an 8 GB Google Cloud VM in Hong Kong. The VM hosted the production build of the staff interface, a restricted HTTPS gateway and an isolated test API with simulated payments. The supervisor display ran over a private SSH connection. Seven unpaired requests covering the dashboard, QR images, staff page and API all returned HTTP 404.
+
+The first pairing attempt returned an invalid or expired code. Both phones paired after the operator reloaded the supervisor display. A local Chromium reproduction showed that the browser could reuse a displayed QR image through two refresh intervals without requesting it again. Both rehearsal displays now request a fresh image URL on each refresh. Browser tests verified the fix locally.
+
+The operator confirmed that both phones were disconnected when they scanned the same synthetic ticket and each queued one scan. The server received two distinct device reports after reconnection.
+
+| Checkpoint | Gate A | Gate B | Signed admissions |
+| --- | --- | --- | --- |
+| Reconnected before batch sync | 1 pending | 1 pending | 0 |
+| Synced | Accepted | `DUPLICATE_SCAN` pending review | 1 |
+| Supervisor confirmed rejection and B reported again | Retired | Queue and conflicts cleared | 1 |
+| Supervisor finished | Retired | Retired | 1 |
+
+The server verified the original receipt signature, the rejected scan for the same ticket, one supervisor review and both retirements. Final pending scans and conflicts were zero. The operator needed a reminder to check the latest supervisor display before finishing. A local offline scan remains provisional. The [intended deployment](DEPLOYMENT.md#purchase-through-admission), venue lighting, camera permission changes, expired passes, hardware readers and each supported network still need field verification.
+
+After the operator finished, HTTPS was stopped and the test container and temporary DNS record were removed. All five original DNS records matched the baseline. The temporary project had no instances, disks, reserved addresses or snapshots 13 minutes 24 seconds after the VM request. Google Cloud reported `DELETE_REQUESTED` for the project. The local test files and temporary SSH key were removed.
 
 ## Prepare company devices
 

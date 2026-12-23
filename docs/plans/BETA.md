@@ -58,7 +58,9 @@ Use `npm run test:payments` for [adapter and recovery checks](../PAYMENT_ADAPTER
 
 The release owner needs an operator, venue staff, an HTTPS deployment, approved role-specific inboxes and the actual scanner devices. These checks can proceed alongside local engineering.
 
-The [assisted one-phone rehearsal](../VENUE_SCANNING.md#rehearsal-record) passed on public HTTPS with synthetic purchases. The operator used the camera in airplane mode with Wi-Fi off and confirmed one queued scan after a rejected repeat. The server reconciled three signed admissions and all three assignments were retired. Repeat the [exercise](../VENUE_SCANNING.md#rehearse-with-one-phone) on the venue's supported devices and networks, then reconcile simultaneous offline scans across lanes with a supervisor.
+The [assisted one-phone rehearsal](../VENUE_SCANNING.md#rehearsal-record) passed on public HTTPS with synthetic purchases. The operator used the camera in airplane mode with Wi-Fi off and confirmed one queued scan after a rejected repeat. The server reconciled three signed admissions and all three assignments were retired.
+
+In the [two-phone rehearsal](../VENUE_SCANNING.md#two-phone-field-result), each disconnected phone queued the same ticket. After synchronization, a supervisor reviewed the duplicate and both scanners retired with one signed admission in total. Repeat the [two-lane exercise](../VENUE_SCANNING.md#rehearse-a-duplicate-across-two-phones) on the venue's equipment and networks. Agree on a single offline lane or pause entry when connectivity fails.
 
 | Exercise | Evidence to record |
 | --- | --- |

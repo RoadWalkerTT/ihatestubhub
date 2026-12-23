@@ -23,7 +23,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 11. [P0.4 and v0.7 · Resend staging](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal). Seven roles signed in through one real mailbox. The Hong Kong pilot verified Stripe Checkout, redelivery, payment recovery, a seller refund and a disputed exchange.
 12. [P0.5 and v0.7 · One physical phone](docs/VENUE_SCANNING.md#rehearsal-record). A phone using public HTTPS admitted three synthetic tickets, rejected online and offline repeats, synchronized a single queued scan and retired all three assignments.
 13. [P0.4 and P0.5 · Paid purchase and phone admission](docs/PAID_SELF_HOSTING.md#paid-purchase-and-phone-admission). The temporary Hong Kong deployment reconciled two Stripe sandbox purchases, two wallet tickets and two signed admissions after restart and redelivery. One phone rejected a repeat scan of each ticket.
-14. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Verify separate staff inboxes and run the multi-lane outage drill on venue equipment. Before accepting sales, repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) on the intended installation.
+14. [v0.7 · Two physical phones](docs/VENUE_SCANNING.md#two-phone-field-result). Two disconnected phones each queued the same synthetic ticket. Reconnection produced one signed admission and one duplicate. A supervisor confirmed the rejection and both scanners retired with empty queues.
+15. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Verify separate staff inboxes and repeat the outage drill on the venue's devices and networks. Before accepting sales, repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) on the intended installation.
 
 Run the following work in parallel as the required people, devices and services become available.
 
@@ -212,6 +213,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [x] Verify [seven roles in staging](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) with one real mailbox, single-use codes, revocation, administrator relay recovery and gate invitation acceptance.
 - [ ] Confirm [role-specific delivery](docs/ORGANIZER.md#verify-email-sign-in) with the intended HTTPS origin and actual staff inboxes. The staging aliases shared one mailbox.
 - [x] Complete an [assisted camera and outage rehearsal](docs/VENUE_SCANNING.md#rehearsal-record) on one physical phone. The operator confirmed airplane mode with Wi-Fi off, local duplicate refusal and one queued scan. Reconnection and retirement passed.
+- [x] Reconcile [two physical phones scanning one ticket offline](docs/VENUE_SCANNING.md#two-phone-field-result) on temporary public HTTPS. Verify a single signed admission, an audited duplicate review and two retired devices with no pending scans or conflicts.
 - [ ] Pilot the venue's cameras and keyboard-style QR readers. Test low light, permission changes, expiring codes and multiple lanes.
 - [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 

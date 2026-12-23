@@ -89,7 +89,7 @@ export const displayHtml = String.raw`<!doctype html>
   const names = ["Direct","Lottery","Offline"];
   const labels = tabs.map(tab => tab.textContent);
   let state, selected = 0, online = false, sending = false, ended = false, finishError = false;
-  let source = "", generation = 0, refresh;
+  let source = "", generation = 0, refresh, imageVersion = 0;
   const pairCaption = "手機配對碼　·　請勿截圖或分享";
 
   // Swap only a fully decoded replacement. Discard late loads on tab changes.
@@ -104,7 +104,8 @@ export const displayHtml = String.raw`<!doctype html>
       if (generation !== current) return;
       const image = new Image();
       image.alt = path === "/pair.png" ? "配對碼" : names[selected] + " 測試門票";
-      image.src = path;
+      // Browsers can reuse a still-visible image even with Cache-Control: no-store.
+      image.src = path + "?v=" + ++imageVersion;
       try {
         await image.decode();
         if (current !== generation) return;

@@ -152,6 +152,8 @@ Run `npm run test:payments` to exercise [payment recovery](docs/DEPLOYMENT.md#pa
 
 For a [one-phone gate rehearsal](docs/VENUE_SCANNING.md#rehearse-with-one-phone), use `npm run trial:venue` with Chromium and `cloudflared`. This opt-in trial opens a temporary public HTTPS tunnel to a restricted scanner. It uses synthetic tickets and simulated payments. Run `npm run test:venue` after building for the offline fixture and access checks.
 
+For a [two-phone outage rehearsal](docs/VENUE_SCANNING.md#rehearse-a-duplicate-across-two-phones), use `npm run trial:venue -- --two-phones`. Pair each phone to its own gate, queue the same ticket on both while disconnected and reconcile the duplicate with a supervisor after sync.
+
 After building, run `npm run test:providers` for local Stripe SDK, [HTTPS sign-in](docs/ORGANIZER.md#verify-email-sign-in) and identity checks. It uses OpenSSL, an in-memory Stripe transport and a temporary mail relay. The optional [Stripe CLI rehearsal](docs/DEPLOYMENT.md#forward-stripe-sandbox-events-locally) creates sandbox payments and verifies signed callbacks, recovery and refunds on a local API. The [deployed checks](docs/DEPLOYMENT.md#enable-the-isolated-rehearsal) require an isolated HTTPS pilot and separate opt-ins for Stripe and email. Run `npm run check:readiness` with the private API environment to check launch settings offline. Add `-- --pilot` to check the rehearsal environment instead.
 
 Start the interactive demo on `http://localhost:4000` with six sample events.

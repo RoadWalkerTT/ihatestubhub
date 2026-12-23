@@ -35,9 +35,10 @@ export async function venueConsole({ gateway, fixture, deadline, onFinish }) {
     if (url === "/state")
       return reply(200, "application/json", JSON.stringify({ ...state, remainingSeconds, finished }));
     if (!remainingSeconds || finished) return reply(410);
-    const pass = url.match(/^\/pass\/([0-2])\.png$/);
+    const imagePath = url.replace(/\?v=\d{1,10}$/, "");
+    const pass = imagePath.match(/^\/pass\/([0-2])\.png$/);
     let value;
-    if (!state.paired && url === "/pair.png") {
+    if (!state.paired && imagePath === "/pair.png") {
       value = gateway.pairingUrl();
     } else if (state.paired && pass) {
       const index = Number(pass[1]);

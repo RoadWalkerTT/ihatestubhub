@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { venueGateway } from "./venue-gateway.mjs";
+import { venueGateway, venuePairGateway } from "./venue-gateway.mjs";
 
 const host = "trial.example.invalid", origin = "https://" + host;
 const webOrigin = "http://127.0.0.1:3431";
 const prefix = "/api-proxy/api/";
 
 // Exercise the actual handler without binding a port or contacting a web server.
-function setup(t) {
+function setup(t, create = venueGateway) {
   const assets = [], requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assets.push({ url, options });
@@ -35,7 +35,7 @@ function setup(t) {
     }
   };
   let now = 0;
-  const gateway = venueGateway({ fixture, webOrigin, now: () => now });
+  const gateway = create({ fixture, webOrigin, now: () => now });
   const send = async (url, { method = "GET", headers = {}, body = "" } = {}) => {
     const req = Object.assign(Readable.from([Buffer.from(body)]), { method, url, headers: { host, ...headers } });
     const res = {
@@ -47,7 +47,7 @@ function setup(t) {
     await gateway.handle(req, res);
     return res;
   };
-  const code = () => new URL(gateway.pairingUrl()).hash.slice(1);
+  const code = gate => new URL(gateway.pairingUrl(gate)).hash.slice(1);
   const redeem = (body, headers = { origin }) => send("/pair", { method: "POST", headers, body });
   async function pair() {
     gateway.bind(origin);
@@ -101,6 +101,54 @@ test("pairing requires one exact HTTPS origin and a fresh single-use fragment, e
   gateway.close();
   assert.equal((await send("/probe")).status, 404);
   assert.equal((await send("/staff", { headers: { cookie: value } })).status, 404);
+});
+
+test("offline phones use independent offers, credentials and assignment scopes", async t => {
+  const { gateway, code, send, redeem, advance, fixture, requests, reply } = setup(t, venuePairGateway);
+  gateway.bind(origin);
+  assert.throws(() => code("C"));
+  const a = code("A");
+  advance(60000);
+  const b = code("B");
+  advance(60000);
+  assert.equal((await redeem(a)).status, 403);
+  const cookieB = (await redeem(b)).headers["set-cookie"].split(";")[0];
+  assert.throws(() => code("B"));
+  assert.equal((await redeem(b)).status, 403);
+  assert.equal((await redeem(code("A"), { origin, cookie: cookieB })).status, 403);
+  await assert.rejects(gateway.review(), /paired/);
+  const cookieA = (await redeem(code("A"))).headers["set-cookie"].split(";")[0];
+  assert.ok(cookieA !== cookieB);
+  assert.equal((await send("/pair")).status, 404);
+  assert.equal((await send("/staff", { headers: { cookie: cookieA + "; " + cookieB } })).status, 404);
+  const event = fixture.events[2];
+  const base = prefix + "events/" + event.id + "/gate/";
+  const path = grant => prefix + "staff/assignments/" + grant.id + "/";
+  for (const [i, lane] of fixture.lanes.entries()) {
+    const headers = { origin, cookie: i ? cookieB : cookieA, authorization: "Bearer invalid" };
+    const get = url => send(url, { headers });
+    const post = url => send(url, { method: "POST", headers, body: "{}" });
+    reply.data = { events: fixture.events };
+    assert.deepEqual(JSON.parse((await get(prefix + "events")).text).events, [event]);
+    reply.data = { assignments: fixture.lanes.flatMap(row => row.assignments) };
+    const grant = lane.assignments[2];
+    assert.deepEqual(JSON.parse((await get(prefix + "staff/assignments")).text).assignments, [grant]);
+    reply.data = {};
+    assert.equal((await get(base + "bundle")).status, 200);
+    for (const url of [base + "sync-batch", path(grant) + "report", path(grant) + "retire"])
+      assert.equal((await post(url)).status, 200);
+    assert.ok(requests.splice(0).every(r => r.headers.get("authorization") === "Bearer " + lane.token));
+    for (const url of [base + "checkin", path(lane.assignments[0]) + "report",
+      path(fixture.lanes[1 - i].assignments[2]) + "retire", prefix + "organizer/reports/random/review",
+      prefix + "events/" + fixture.events[0].id + "/gate/sync-batch"])
+      assert.equal((await post(url)).status, 404);
+    assert.equal(requests.length, 0);
+  }
+  assert.equal((await send(prefix + "auth/logout", { method: "POST", headers: { origin, cookie: cookieA } })).status, 200);
+  assert.equal((await send("/staff", { headers: { cookie: cookieA } })).status, 404);
+  assert.equal((await send("/staff", { headers: { cookie: cookieB } })).status, 200);
+  gateway.close();
+  assert.equal((await send("/staff", { headers: { cookie: cookieB } })).status, 404);
 });
 
 test("only the paired lane's staff endpoints are reachable and caller credentials never reach upstream", async t => {
