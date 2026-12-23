@@ -17,13 +17,27 @@ Before proposing features or submitting pull requests, ensure your changes uphol
 
 Prerequisites: Node.js 22+ and npm 10+. No Docker daemon is required for local development or integration testing (embedded PGlite PostgreSQL is used automatically when `DATABASE_URL` is unset).
 
-Running `npm install` automatically activates the repository's `.githooks/` via `git config core.hooksPath .githooks`:
-- **`pre-commit`:** Scans all staged files for secrets, tokens, forbidden `.env`/key files, and CWE-798 hardcoded secret fallbacks.
-- **`pre-push`:** Scans tracked and non-ignored untracked files and every unpushed commit diff (`@{u}..HEAD`) for secrets, then runs `npm run typecheck` and `npm test` before any push leaves your machine.
+## Git privacy
+
+Use the project identity in this checkout before making a commit or an annotated tag. These settings apply only to this repository. Check that your editor does not override them.
 
 ```bash
+git config --local user.name "ihatestubhub Project"
+git config --local user.email "project@ihatestubhub.invalid"
+git config --local user.useConfigOnly true
 npm install
 npm run security:scan
+npm run security:history
+npm run security:test
+```
+
+Installing dependencies activates the hooks in `.githooks/`. The pre-commit and commit-msg hooks check your effective Git identity, staged files and commit message. The pre-push hook checks the actual outgoing branches and tags, including previously deleted files, merge parents, commit headers, messages and tag annotations. It also runs the working tree scan, type checks and tests.
+
+The history check needs a full clone. It accepts the project identities and the platform bots listed in `scripts/check-git-privacy.mjs`. Use reserved example domains for fixtures. Keep personal details out of file and ref names. The only exception for an individual reviewer handle is `.github/CODEOWNERS`. A clean scan cannot rule out sensitive text inside an image or a new credential format. Check screenshots and documents manually.
+
+After a history rewrite, clone the cleaned branches again. Reapply any private work as reviewed changes. Merging an old branch could restore the data that was removed.
+
+```bash
 npm run build
 npm run typecheck
 npm test

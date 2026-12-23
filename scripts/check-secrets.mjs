@@ -3,23 +3,25 @@
  * Zero-dependency secret, token, private-key, and CWE-798 fallback-secret scanner.
  * Used by:
  *   - .githooks/pre-commit (`node scripts/check-secrets.mjs --staged`)
- *   - .githooks/pre-push   (`node scripts/check-secrets.mjs --push`)
+ *   - .githooks/pre-push   (files, alongside check-git-privacy.mjs --push)
  *   - GitHub Actions CI    (`npm run security:scan`)
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const FORBIDDEN_FILE_PATTERNS = [
-  /(^|\/)site\.local\.json$/i,
+  /(^|\/)(?:hosting\/account\.json(?:\..*)?|hosting-\d{4}-\d{2}.*\.json)$/i,
+  /(^|\/)(?:site|companies)\.local\.json(?:\..*)?$/i,
+  /(?:\.registry-token(?:\..*)?|\.private\.json(?:\..*)?|\.dump(?:\.json)?|\.move)$/i,
   /(^|\/)\.env(\.(?!example$)[A-Za-z0-9._-]+)?$/,
   /\.(pem|key|p12|pfx|jks|keystore)$/i,
   /(^|\/)(?:terraform\.rc|credentials\.tfrc\.json|\.netrc|\.npmrc)$/i,
   /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/,
   /(^|\/)service[-_]?account.*\.json$/i,
   /(^|\/)(?:application_default_)?credentials\.json$/i,
-  /(^|\/)(?:\.aws|\.azure|\.config\/gcloud|\.terraform)\//,
+  /(^|\/)(?:\.aws|\.azure|\.config\/(?:gcloud|stripe)|\.stripe|\.terraform)\//,
   /\.(?:tfstate(?:\..*)?|tfvars(?:\.json)?|tfplan|terraformrc|tfbackend)$/i
 ];
 
@@ -30,9 +32,11 @@ const IGNORED_PATH_PREFIXES = ["node_modules/", ".git/", "dist/", ".next/", ".pg
  */
 export const SECRET_RULES = [
   { name: "Password embedded in URL", regex: /\b(?:postgres(?:ql)?|rediss?|https?):\/\/[^\s/:@]*:[^\s$@/]+@/i },
-  { name: "Stripe Secret/Restricted Key", regex: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}\b/ },
+  { name: "Stripe Secret/Restricted Key", regex: /\b(?:[sr]k|rkcs)_(?:live|test)_[0-9A-Za-z]{16,}\b/ },
+  { name: "Stripe Sandbox Claim Link", regex: /\bdashboard\.stripe\.com\/onboard_sandbox\/[^\s"'<>]+/i },
   { name: "Stripe Live Publishable Key", regex: /\bpk_live_[0-9A-Za-z]{16,}\b/ },
   { name: "Stripe Webhook Signing Secret", regex: /\bwhsec_[0-9A-Za-z]{20,}\b/ },
+  { name: "Resend API Key", regex: /\bre_[0-9A-Za-z]{8,12}_[0-9A-Za-z_-]{20,}/ },
   { name: "GitHub Personal/OAuth Token", regex: /\b(?:ghp|gho|ghu|ghs)_[0-9A-Za-z]{20,}\b/ },
   { name: "GitHub Fine-Grained PAT", regex: /\bgithub_pat_[0-9A-Za-z_]{30,}\b/ },
   { name: "AWS Access Key ID", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
@@ -74,7 +78,7 @@ function isTestFile(filePath) {
 
 const configPath = /(?:^|\/)(?:Dockerfile(?:\..+)?|\.env\.example|[^/]+\.(?:ya?ml|toml|json|tf|hcl|tfvars\.example|ini|conf|config\.[cm]?[jt]s))$/i;
 // Cover both direct assignments and name/value pairs in service definitions.
-const credentialField = /(?:^|[_-])(?:secret(?:_key)?|password|token|pepper|api_key|private_key|access_key|partner_key|access_key_id|account_key|authkey|_authToken)$/i;
+const credentialField = /(?:^|[_-])(?:secret(?:_key)?|password|token|pepper|api_key|stripe_test_key|private_key|access_key|partner_key|access_key_id|account_key|authkey|_authToken)$/i;
 const literalValue = /^["']?(?!\$\{|(?:var|local|module|data|env|secret)\.)[^\s"'#,$}\]]/i;
 
 function hasLiteralCredential(line, pendingField) {
@@ -89,9 +93,10 @@ function hasLiteralCredential(line, pendingField) {
   return false;
 }
 
+const homeDirectory = /(?:\/(?:Users|home)\/|[A-Z]:\\+Users\\+)[\w.-]+/i;
 const configRules = [
   { name: "Email address in configuration", regex: /[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i },
-  { name: "Personal home directory", regex: /(?:\/(?:Users|home)\/|[A-Z]:\\+Users\\+)[^/\\\s]+/i },
+  { name: "Personal home directory", regex: homeDirectory },
   { name: "Personal metadata", regex: /["']?(?:author|maintainer|user_name|full_name)["']?\s*[:=]\s*["']?[\w]/i },
   { name: "Credential fallback in configuration", regex: /\$\{[\w-]*(?:SECRET|KEY|PASSWORD|TOKEN|PEPPER):?[-=][^}]+}/i }
 ];
@@ -106,7 +111,18 @@ const handles = fs.existsSync(ownerFile)
       .map(owner => new RegExp(`\\b${owner.slice(1)}\\b`, "i"))
   : [];
 
-function scanLines(file, lines) {
+// A fixture may be delivered to a real person if it uses a routable domain.
+// Config files retain the stricter ban on all email addresses.
+function hasPrivateAddress(line) {
+  for (const match of line.matchAll(/[\w.+%-]+@([\w.-]+\.[a-z]{2,})\b/gi)) {
+    if (!/(?:^|\.)(?:example|test|invalid|localhost|example\.(?:org|com|net))$/i.test(match[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scanLines(file, lines, metadata = false) {
   const findings = [];
   const rules = [...SECRET_RULES];
   if (!isTestFile(file)) rules.push(FALLBACK_SECRET_RULE);
@@ -124,8 +140,11 @@ function scanLines(file, lines) {
       }
       const field = line.match(/^\s*(?:-\s*)?["']?(?:name|key)["']?\s*[:=]\s*["']?([\w-]+)/i);
       if (!comment) pendingField = !!field && credentialField.test(field[1]);
-    } else if (line.includes("secret-scan:allow")) {
-      continue;
+    } else {
+      if (homeDirectory.test(line)) findings.push({ file, line: index + 1, rule: "Personal home directory" });
+      if (!metadata && hasPrivateAddress(line)) {
+        findings.push({ file, line: index + 1, rule: "Non-example email address" });
+      }
     }
     for (const rule of rules) {
       if (rule.regex.test(line)) findings.push({ file, line: index + 1, rule: rule.name });
@@ -134,10 +153,17 @@ function scanLines(file, lines) {
   return findings;
 }
 
+export function scanMetadata(text) {
+  return scanLines("git-metadata", text.split(/\r?\n/), true);
+}
+
 export function scanContent(filePath, content) {
   const file = filePath.replace(/\\/g, "/");
+  if (hasPrivateAddress(file) || homeDirectory.test(file) || handles.some(pattern => pattern.test(file)) || SECRET_RULES.some(rule => rule.regex.test(file))) {
+    return [{ file: "[redacted path]", line: 0, rule: "Sensitive file name" }];
+  }
   if (FORBIDDEN_FILE_PATTERNS.some(pattern => pattern.test(file))) {
-    return [{ file, line: 0, rule: "Forbidden Secret/Credential File" }];
+    return [{ file: "[redacted path]", line: 0, rule: "Forbidden Secret/Credential File" }];
   }
   if (isIgnoredPath(file)) return [];
   return scanLines(file, content.split(/\r?\n/));
@@ -181,34 +207,6 @@ function scanStagedFiles() {
   return findings;
 }
 
-function scanCommitDiffRange(rangeExpr) {
-  const diffText = git(["log", "-p", "--unified=0", rangeExpr, "--", "."]);
-  const findings = [];
-  let file;
-  let added = [];
-  function flush() {
-    if (file && added.length && !isIgnoredPath(file)) {
-      for (const { rule } of scanLines(file, added)) {
-        findings.push({ file: `${file} (in ${rangeExpr})`, line: 0, rule });
-      }
-    }
-    added = [];
-  }
-  for (const line of diffText.split(/\r?\n/)) {
-    if (line.startsWith("+++ b/")) {
-      flush();
-      file = line.slice(6);
-      findings.push(...scanContent(file, ""));
-    } else if (line.startsWith("+")) {
-      added.push(line.slice(1));
-    } else {
-      flush();
-    }
-  }
-  flush();
-  return findings;
-}
-
 function runCli() {
   const args = process.argv.slice(2);
   const modeStaged = args.includes("--staged");
@@ -220,23 +218,15 @@ function runCli() {
 
   if (modeStaged) {
     findings = scanStagedFiles();
-  } else if (modePush) {
-    findings.push(...scanTrackedFiles());
-    // Also inspect all commits not yet on upstream so deleted-in-later-commit secrets cannot slip out
-    let upstreamRange = "HEAD";
-    try {
-      const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).trim();
-      if (upstream) upstreamRange = `${upstream}..HEAD`;
-    } catch {
-      upstreamRange = "HEAD";
-    }
-    if (upstreamRange !== "HEAD") {
-      findings.push(...scanCommitDiffRange(upstreamRange));
-    }
   } else {
-    findings.push(...scanTrackedFiles());
-    if (explicitRange) {
-      findings.push(...scanCommitDiffRange(explicitRange));
+    findings = scanTrackedFiles();
+    // Compatibility for older release instructions. The hook itself supplies
+    // Git's actual update list to check-git-privacy.mjs --push.
+    if (modePush || rangeIdx >= 0) {
+      const historyArgs = modePush || explicitRange === "--all" ? ["--all"] : ["--range", explicitRange ?? ""];
+      const scanner = fileURLToPath(new URL("./check-git-privacy.mjs", import.meta.url));
+      const result = spawnSync(process.execPath, [scanner, ...historyArgs], { stdio: "inherit" });
+      if (result.status !== 0) process.exit(1);
     }
   }
 
@@ -252,7 +242,7 @@ function runCli() {
     process.exit(1);
   }
 
-  const label = modeStaged ? "staged files" : modePush ? "repository and unpushed commits" : "repository";
+  const label = modeStaged ? "staged files" : modePush ? "repository and Git history" : "repository";
   console.log(`[security:scan] PASS: no matches for credential or privacy rules in ${label}.`);
 }
 

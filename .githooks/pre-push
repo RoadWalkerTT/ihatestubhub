@@ -1,8 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
-echo "[pre-push] 1/2 Scanning tracked files and unpushed commits for secrets..."
-node scripts/check-secrets.mjs --push
+echo "[pre-push] 1/2 Checking outgoing Git history, identities and files..."
+node scripts/check-git-privacy.mjs --push
+node scripts/check-secrets.mjs
 
 if [ "${SKIP_PREPUSH_TESTS:-0}" != "1" ]; then
   echo "[pre-push] 2/2 Running typecheck and automated tests..."
