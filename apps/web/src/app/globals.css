@@ -76,8 +76,33 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 2.5px solid var(--gold-500);
+  outline: 3px solid #124ac1;
+  box-shadow: 0 0 0 3px white;
   outline-offset: 2px;
+}
+
+.visually-hidden, .skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link:focus {
+  position: fixed;
+  z-index: 150;
+  top: 12px;
+  left: 12px;
+  padding: 12px;
+  background: white;
+  color: #102453;
+}
+
+#fan-content :focus-visible {
+  scroll-margin-block: 90px;
 }
 
 .mono {
@@ -757,7 +782,6 @@ a:focus-visible {
 .market-search-input {
   width: 100%;
   border: none;
-  outline: none;
   font-size: 14px;
   color: var(--text-primary);
   background: transparent;
@@ -1437,14 +1461,30 @@ a:focus-visible {
    MODAL DIALOG (CONSUMER SELL / TRANSFER / REGISTER)
    ========================================================= */
 .modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
+  border: none;
+  margin: auto;
+  background: transparent;
+  color: inherit;
+  width: min(540px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  padding: 20px;
+}
+
+.modal-backdrop::backdrop {
   background: rgba(9, 19, 52, 0.62);
   backdrop-filter: blur(4px);
+}
+
+.dialog-close {
   display: grid;
   place-items: center;
-  padding: 20px;
+  min-width: 40px;
+  min-height: 40px;
+  background: transparent;
+  border: none;
+  color: white;
+  cursor: pointer;
 }
 
 .modal-sheet {
@@ -1452,7 +1492,9 @@ a:focus-visible {
   border-radius: var(--radius-lg);
   max-width: 500px;
   width: 100%;
-  overflow: hidden;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
   box-shadow: var(--shadow-lg);
 }
 

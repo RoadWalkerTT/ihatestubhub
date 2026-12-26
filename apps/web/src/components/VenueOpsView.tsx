@@ -1,5 +1,7 @@
 "use client";
 
+import { useSaleDeadline } from "@/lib/useSaleDeadline";
+
 import { useSite } from "./Site";
 import { useEffect, useState } from "react";
 import { usePassCamera, type CameraError } from "@/lib/usePassCamera";
@@ -30,6 +32,11 @@ interface VenueOpsViewProps {
   onlineReceipt: string | null;
   offlineQueue: QueuedOfflineScan[];
   storageError: boolean;
+  gateId: string;
+  onGateChange: (value: string) => void;
+  queueLoading: boolean;
+  legacyQueue: boolean;
+  onRecoverQueue: () => void;
   busy: boolean;
   demo: boolean;
   assignedGate?: string;
@@ -72,6 +79,11 @@ export function VenueOpsView({
   onlineReceipt,
   offlineQueue,
   storageError,
+  gateId,
+  onGateChange,
+  queueLoading,
+  legacyQueue,
+  onRecoverQueue,
   busy,
   demo,
   assignedGate,
@@ -94,23 +106,17 @@ export function VenueOpsView({
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [camera, setCamera] = useState<"idle" | "active" | CameraError>("idle");
   const cameraActive = camera === "active";
-  const [gateId, setGateId] = useState(assignedGate ?? "GATE-1");
   const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
   const waiting = entryReview === "entryUncertain";
-  const canRecord = staff && !busy && !waiting && !cameraActive && gateId.trim().length > 0;
+  const queueBlocked = queueLoading || storageError || legacyQueue;
+  const canRecord = staff && !busy && !waiting && !cameraActive && !queueBlocked && gateId.trim().length > 0;
   useEffect(() => {
     // Load the fallback decoder before a connection loss, even if the camera is still closed.
     if (assignedGate && connected) void import("jsqr").catch(() => {});
   }, [assignedGate, connected]);
-  useEffect(() => {
-    if (assignedGate) return;
-    try {
-      setGateId(localStorage.getItem("fairfirst.gateId") || "GATE-1");
-    } catch {
-      // The gate label can still be used for this session.
-    }
-  }, [assignedGate]);
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? events[0] ?? null;
+  const drawDeadline = selectedEvent ? Date.parse(selectedEvent.startsAt) : NaN;
+  const beforeStart = useSaleDeadline(drawDeadline);
   const videoRef = usePassCamera({
     active: (staff || demo) && cameraActive && opsTab === "scanner",
     scope: selectedEventId,
@@ -138,7 +144,8 @@ export function VenueOpsView({
           <button
             type="button"
             className={`pill-btn sm ${sessionIdentity?.role === "GATE_STAFF" ? "green" : "white"}`}
-            disabled={busy}
+            disabled={busy || cameraActive}
+            aria-pressed={sessionIdentity?.role === "GATE_STAFF"}
             onClick={() => onSwitchRoleEmail("gate@grayson.example")}
           >
             {t.staff}
@@ -146,7 +153,8 @@ export function VenueOpsView({
           <button
             type="button"
             className={`pill-btn sm ${sessionIdentity?.role === "ORGANIZER_ADMIN" ? "gold" : "white"}`}
-            disabled={busy}
+            disabled={busy || cameraActive}
+            aria-pressed={sessionIdentity?.role === "ORGANIZER_ADMIN"}
             onClick={() => onSwitchRoleEmail("organizer@bananas.example")}
           >
             {t.admin}
@@ -159,6 +167,7 @@ export function VenueOpsView({
         <div className="segmented-control">
           <button
             type="button"
+            aria-pressed={opsTab === "analytics"}
             className={`seg-btn ${opsTab === "analytics" ? "active" : ""}`}
             onClick={() => { setCamera("idle"); setOpsTab("analytics"); }}
           >
@@ -166,6 +175,7 @@ export function VenueOpsView({
           </button>
           <button
             type="button"
+            aria-pressed={opsTab === "scanner"}
             className={`seg-btn ${opsTab === "scanner" ? "active" : ""}`}
             onClick={() => setOpsTab("scanner")}
           >
@@ -240,15 +250,10 @@ export function VenueOpsView({
                 <strong>{t.gateLabel}</strong>
                 <input
                   className="field-input" maxLength={64} style={{ flex: 1, minWidth: 100 }}
-                  value={gateId} readOnly={!!assignedGate} disabled={busy || cameraActive}
+                  value={gateId} readOnly={!!assignedGate} disabled={!staff || busy || cameraActive}
                   onChange={e => {
-                    setGateId(e.target.value);
+                    onGateChange(e.target.value);
                     onChangeScannerToken("");
-                    try {
-                      localStorage.setItem("fairfirst.gateId", e.target.value.trim());
-                    } catch {
-                      // Storage can be unavailable on a managed device.
-                    }
                   }}
                 />
               </label>
@@ -296,7 +301,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn navy sm"
-                  disabled={busy || waiting || cameraActive || !gateBundle || !scannerToken.trim()}
+                  disabled={busy || waiting || cameraActive || queueBlocked || !gateBundle || !scannerToken.trim()}
                   onClick={onOfflineVerify}
                 >
                   {t.offlineVerifyBtn}
@@ -304,7 +309,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn gold sm"
-                  disabled={!canRecord || !offlineResult?.valid || storageError}
+                  disabled={!canRecord || !offlineResult?.valid}
                   onClick={() => onQueueOfflineScan(gateId.trim())}
                 >
                   {t.queueOfflineBtn}
@@ -320,6 +325,11 @@ export function VenueOpsView({
               </div>
 
               {storageError && <p role="alert">{t.queueStorageError}</p>}
+              {legacyQueue && (assignedGate ? (
+                <button type="button" className="pill-btn navy sm" disabled={busy} onClick={onRecoverQueue}>
+                  {t.recoverLaneScans}
+                </button>
+              ) : <p role="alert">{t.legacyScanWarning}</p>)}
               {offlineQueue.filter((scan) => scan.reason).map((scan) => (
                 <p key={scan.ticketId} role="alert">{t.scanRetained} · {scan.ticketId} · {scan.reason}</p>
               ))}
@@ -327,7 +337,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn green full sm"
-                  disabled={!connected || !staff || busy || waiting || cameraActive || storageError}
+                  disabled={!connected || !staff || busy || waiting || cameraActive || queueBlocked}
                   onClick={onSyncOfflineQueue}
                 >
                   {t.syncQueuePrefix} {offlineQueue.length} {t.syncQueueSuffix}
@@ -471,16 +481,18 @@ export function VenueOpsView({
                     <input
                       className="field-input"
                       style={{ width: 260 }}
+                      aria-label={t.drawBeacon}
+                      disabled={!beforeStart || busy}
                       value={beacon}
                       onChange={(e) => setBeacon(e.target.value)}
                     />
                     <button
                       type="button"
                       className="pill-btn green sm"
-                      disabled={busy}
-                      onClick={() => onDrawLottery(selectedEvent.id, beacon)}
+                      disabled={busy || !beforeStart}
+                      onClick={() => { if (Date.now() < drawDeadline) onDrawLottery(selectedEvent.id, beacon); }}
                     >
-                      {t.opsDrawLotteryBtn}
+                      {beforeStart ? t.opsDrawLotteryBtn : t.salesClosed}
                     </button>
                   </div>
                 )}

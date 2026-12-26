@@ -1,7 +1,8 @@
 import { useOperations, displayError } from "./language";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { getCurrencySpec, POLICY_PRESETS, SUPPORTED_CURRENCIES } from "@ihatestubhub/core";
 import { request, type EventRecord } from "@/lib/api";
+import { formatVenueTime, isVenueZone, venueStartOptions } from "@/lib/venue-time";
 
 function suggestSlug(name: string, taken: Set<string>) {
   if (!name.trim()) return "";
@@ -42,6 +43,25 @@ export function CreateEvent({
   const [error, setError] = useState("");
   const [currency, setCurrency] = useState(initialCurrency);
   const [policy, setPolicy] = useState("");
+  const [start, setStart] = useState("");
+  const [deviceZone] = useState(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return isVenueZone(zone) ? zone : "UTC";
+  });
+  const [timeZone, setTimeZone] = useState(deviceZone);
+  // Keep option order fixed during keyboard navigation. Older browsers can
+  // resolve a named zone even when they cannot enumerate the full list.
+  const zones = useMemo(() => {
+    const supported = Intl.supportedValuesOf?.("timeZone");
+    if (!supported) return null;
+    const names = Array.from(new Set(["UTC", deviceZone, ...supported]));
+    return names.map(zone => <option key={zone} value={zone}>{zone}</option>);
+  }, [deviceZone]);
+  const validZone = useMemo(() => isVenueZone(timeZone), [timeZone]);
+  const choices = useMemo(() => validZone ? venueStartOptions(start, timeZone) : [], [start, timeZone, validZone]);
+  const gap = validZone && !!start && !choices.length;
+  const zoneHelp = useId();
+  const startHelp = useId();
   const [name, setName] = useState("");
   const [customSlug, setCustomSlug] = useState<string>();
   const taken = useMemo(() => new Set(existingEvents?.map((event) => event.slug)), [existingEvents]);
@@ -57,8 +77,12 @@ export function CreateEvent({
     try {
       const data = new FormData(form);
       const text = (name: string) => String(data.get(name) ?? "").trim();
-      const startsAt = new Date(text("start"));
-      if (!Number.isFinite(startsAt.getTime()) || startsAt.getTime() <= Date.now()) throw new Error(t.future);
+      if (!validZone) throw new Error(t.invalidZone);
+      const options = venueStartOptions(text("start"), timeZone);
+      if (!options.length) throw new Error(t.clockGap);
+      const startsAt = options.length === 1 ? options[0] : options.find(date => date.toISOString() === text("occurrence"));
+      if (!startsAt) throw new Error(t.chooseOccurrence);
+      if (startsAt.getTime() <= Date.now()) throw new Error(t.future);
       const price = free ? "0" : text("price");
       if (!(decimals === 0 ? /^\d+$/ : /^\d+(\.\d{1,2})?$/).test(price)) throw new Error(t.decimals);
       const amount = Math.round(Number(price) * 10 ** decimals);
@@ -70,7 +94,7 @@ export function CreateEvent({
         venueName: text("venue"),
         slug: text("slug"),
         startsAt: startsAt.toISOString(),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timeZone,
         allocation: text("allocation"),
         currency,
         policyConfig:
@@ -84,6 +108,7 @@ export function CreateEvent({
         tiers: EventRecord["tiers"];
       }>("/api/events", { method: "POST", body: JSON.stringify(body) });
       form.reset();
+      setStart("");
       setName("");
       setCustomSlug(undefined);
       setPolicy("");
@@ -178,9 +203,39 @@ export function CreateEvent({
             <input name="venue" minLength={2} required />
           </label>
           <label>
-            {t.start}
-            <input type="datetime-local" name="start" required />
+            {t.eventTimeZone}
+            {zones ? (
+              <select name="timeZone" value={timeZone} onChange={e => setTimeZone(e.target.value)}>{zones}</select>
+            ) : (
+              <input name="timeZone" required maxLength={80} value={timeZone} onChange={e => setTimeZone(e.target.value)}
+                aria-invalid={!validZone} aria-describedby={validZone ? undefined : zoneHelp} />
+            )}
+            {!validZone && <span id={zoneHelp} role="alert">{t.invalidZone}</span>}
           </label>
+          <div>
+            <label>
+              {t.start}
+              <input type="datetime-local" name="start" required onChange={e => setStart(e.target.value)}
+                aria-describedby={start && validZone ? startHelp : undefined} aria-invalid={gap} />
+            </label>
+            {gap && <p id={startHelp} role="alert">{t.clockGap}</p>}
+            {choices.length === 1 && (
+              <small id={startHelp}>{formatVenueTime(choices[0].getTime(), locale, timeZone)}</small>
+            )}
+            {choices.length > 1 && (
+              <label id={startHelp}>
+                {t.clockOverlap}
+                <select key={start + timeZone} name="occurrence" defaultValue="" required>
+                  <option value="" disabled>{t.chooseOccurrence}</option>
+                  {choices.map(date =>
+                    <option key={date.toISOString()} value={date.toISOString()}>
+                      {formatVenueTime(date.getTime(), locale, timeZone)}
+                    </option>
+                  )}
+                </select>
+              </label>
+            )}
+          </div>
           <label>
             {t.capacity}
             <input type="number" name="capacity" required min={1} max={1000000} />
@@ -228,7 +283,7 @@ export function CreateEvent({
         )}
         {error && <p role="alert">{error}</p>}
         {result && <p role="status">{result}</p>}
-        <button disabled={busy || duplicate} className="work-primary">
+        <button disabled={busy || duplicate || !validZone || gap} className="work-primary">
           {t.publishEvent}
         </button>
       </form>

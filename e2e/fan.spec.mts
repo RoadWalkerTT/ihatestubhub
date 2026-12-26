@@ -77,7 +77,7 @@ test("mobile selections survive a code retry, recheck changes and clear on logou
     await inbox.locator("#start").click();
     await page.goto(origin + "/?event=cup-final");
     await page.locator(".selection-white-card").getByRole("combobox").selectOption(tierId);
-    await page.getByRole("button", { name: "+", exact: true }).click();
+    await page.getByRole("button", { name: "Increase ticket quantity", exact: true }).click();
     await page.getByRole("button", { name: "Buy tickets" }).click();
     await store.db.update(ticketTiers).set({ faceValueCents: 2600 }).where(eq(ticketTiers.id, tierId));
     await login(page, inbox, true);
@@ -193,7 +193,7 @@ test("a paid ticket for another stand counts as an incorrect first attempt", asy
 test("paying for two East Stand tickets misses the one-ticket task", async ({ browser }) => {
   const result = await fanTrial(browser, 390, async (page, inbox) => {
     await page.getByLabel("Seat Level / Tier").selectOption({ index: 1 });
-    await page.getByRole("button", { name: "+", exact: true }).click();
+    await page.getByRole("button", { name: "Increase ticket quantity", exact: true }).click();
     await page.getByRole("button", { name: "Buy tickets" }).click();
     await login(page, inbox);
     await page.getByRole("button", { name: /Buy tickets.*50/ }).click();

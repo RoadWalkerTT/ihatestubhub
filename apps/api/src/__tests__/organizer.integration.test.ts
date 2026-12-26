@@ -104,7 +104,8 @@ describe("organizer and assigned gate access", () => {
     const invite = await call("organizer/staff", adminToken, create);
     expect(invite.status).toBe(201);
     const { id } = (await invite.json()) as { id: string };
-    const staff = await session((await provisionOperator(handle.db, email, "GATE_STAFF")).id);
+    const operator = await provisionOperator(handle.db, email, "GATE_STAFF");
+    const staff = await session(operator.id);
     const colleague = await session(
       (await provisionOperator(handle.db, "second@example.invalid", "GATE_STAFF")).id
     );
@@ -130,6 +131,14 @@ describe("organizer and assigned gate access", () => {
       (await call(gate + "sync-batch", staff, { scans: [scan, { ...scan, gateId: "WEST" }] })).status
     ).toBe(403);
     expect((await call(gate + "sync-batch", staff, { scans: [scan] })).status).toBe(200);
+    // An administrator signing into the same browser must not unknowingly
+    // submit a stale operator's queue, even with independent access to the gate.
+    const context = { expectedOperatorId: operator.id, assignmentId: id };
+    for (const [path, body] of [["checkin", scan], ["sync-batch", { scans: [scan] }]] as const) {
+      expect((await call(gate + path, adminToken, { ...body, expectedOperatorId: operator.id })).status).toBe(403);
+      expect((await call(gate + path, staff, { ...body, ...context, assignmentId: "old" })).status).toBe(403);
+    }
+    expect((await call(gate + "sync-batch", staff, { ...context, scans: [scan] })).status).toBe(200);
     const reportPath = "staff/assignments/" + id + "/report";
     const report = {
       deviceId: crypto.randomUUID(),

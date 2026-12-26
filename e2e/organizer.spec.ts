@@ -440,7 +440,7 @@ test("an invited employee blocks rotating QR duplicates across reconnect, mixed 
   }
 });
 
-test("an organizer creates an event for gate assignment with the selected currency", async ({ page }) => {
+test("an organizer checks venue clock changes and creates a gate event in the selected zone and currency", async ({ page }) => {
   await signIn(page, "organizer", admin);
   await page.getByRole("button", { name: "Gate team" }).click();
   await page.getByText("Create an event", { exact: true }).click();
@@ -449,7 +449,19 @@ test("an organizer creates an event for gate assignment with the selected curren
   await form.getByLabel("Website slug").fill("test-show");
   await form.getByLabel("City", { exact: true }).fill("London");
   await form.getByLabel("Venue").fill("South Bank");
-  await form.getByLabel(/Start in/).fill("2090-09-05T12:00");
+  await form.getByLabel("Event time zone").selectOption("Europe/London");
+  const start = form.getByLabel(/Start in/);
+  await start.fill("2090-03-26T01:30");
+  await expect(form.getByRole("alert")).toContainText("clock skips");
+  await expect(form.getByRole("button", { name: "Publish event" })).toBeDisabled();
+  await start.fill("2090-10-29T01:30");
+  const occurrence = form.getByLabel(/clock repeats/);
+  await expect(occurrence).toHaveValue("");
+  expect(await occurrence.evaluate((select: HTMLSelectElement) => select.validity.valueMissing)).toBe(true);
+  await occurrence.selectOption("2090-10-29T00:30:00.000Z");
+  await start.fill("2090-09-05T00:30");
+  await expect(occurrence).toHaveCount(0);
+  await expect(form.getByText(/Sep 5, 2090.*GMT\+1/)).toBeVisible();
   const emailVerification = form.getByLabel(/Allow entry with email verification/);
   await form.getByLabel("Policy preset").selectOption("EU_ITALY_NOMINATIVO");
   await expect(emailVerification).toHaveCount(0);
@@ -465,9 +477,13 @@ test("an organizer creates an event for gate assignment with the selected curren
   const { events } = await (await page.request.get(api + "/events")).json();
   expect(events.find((e: { slug: string }) => e.slug === "test-show")).toMatchObject({
     currency: "GBP",
+    timeZone: "Europe/London",
+    startsAt: "2090-09-04T23:30:00.000Z",
     policyConfig: { identityVerificationLevel: "EMAIL_ONLY" },
     tiers: [{ faceValueCents: 1995 }]
   });
+  await page.goto("/embed?event=test-show&locale=en");
+  await expect(page.locator("time strong")).toHaveText("5");
 });
 
 test.describe("workspace translations", () => {

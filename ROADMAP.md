@@ -16,8 +16,8 @@ Keep **v0.8 development paused** through maintenance and the final privacy revie
 | --- | --- | --- |
 | A · Passed locally | [Account privacy and data access](docs/IDENTITY.md#ticket-data-and-account-erasure) | [Local checks](docs/plans/BETA.md#v071-account-privacy-checks) covered private API and proxy access by role, wallet ownership, erasure, outstanding invitations and reuse of an email address. |
 | B · Passed locally | Ticket transfers and admission | [Local checks](docs/plans/BETA.md#v071-ticket-transfer-checks) covered deadlines, restart recovery, one-time admission and competing transfers, listings and withdrawals. PostgreSQL passed 45 trials on independent connections. |
-| C · Next | Event and venue behavior | Enforce sales cutoffs, display venue time consistently, isolate offline queues and check keyboard and assistive technology access. |
-| D | Payment recovery | Reconcile late refunds, duplicate callbacks and interrupted or backlogged recovery jobs. Confirm issued quantities and settled amounts. |
+| C · Passed locally | Event and venue behavior | [Local checks](docs/plans/BETA.md#v071-event-and-venue-checks) covered sales and resale deadlines, venue time changes, shared scanner queues, keyboard navigation and accessible names. Screen reader and physical scanner checks remain open. |
+| D · Next | Payment recovery | Reconcile late refunds, duplicate callbacks and interrupted or backlogged recovery jobs. Verify provider outcomes before releasing seats left in `SETTLING` by an interrupted payment. Confirm issued quantities and settled amounts. |
 | E | Deployment and release checks | Verify readiness failures, independent backup restoration and CI against the exact revision to be released. |
 | RC | Candidate verification | Repeat full regression, privacy and artifact checks. Verify remote history and outstanding external cleanup separately before publication. |
 | Beta | People and venue | Run [first-time user trials](docs/plans/BETA.md#first-time-users) and [deployment and venue checks](#remaining-before-a-public-v07-release). Enable paid sales only after the intended installation passes its payment checks. |

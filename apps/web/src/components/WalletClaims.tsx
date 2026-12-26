@@ -1,4 +1,4 @@
-import { calculateResaleBreakdown } from "@ihatestubhub/core";
+import { calculateResaleBreakdown, exchangeCloseTimeMs, isExchangeWindowOpen } from "@ihatestubhub/core";
 import { formatCents, type EventRecord, type Wallet } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 
@@ -25,20 +25,27 @@ export function WalletClaims({ wallet, events, t, now, busy, onClaim }: {
         const tier = event?.tiers.find((tier) => tier.id === item.tierId);
         if (!event || !tier) return null;
         const offer = "expiresAt" in item;
-        const seconds = offer ? Math.max(0, Math.ceil((Date.parse(item.expiresAt) - now) / 1000)) : 0;
+        const start = new Date(event.startsAt);
+        const deadline = offer
+          ? Math.min(Date.parse(item.expiresAt), exchangeCloseTimeMs(start, event.policyConfig))
+          : start.getTime();
+        const canClaim = (time: number) => time < deadline && (offer
+          ? isExchangeWindowOpen(start, event.policyConfig, new Date(time))
+          : item.status === "WON");
+        const seconds = Math.ceil((deadline - now) / 1000);
         const amount = offer
           ? calculateResaleBreakdown(item.price, event.policyConfig.feeAbsorptionPolicy,
               undefined, undefined, event.currency).buyerPaysCents
           : tier.faceValueCents * item.allocatedQuantity;
         const status = offer
-          ? seconds > 0 ? t.offer + " · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : t.expired
-          : item.status === "WON" ? t.won : item.status === "WAITLISTED" ? t.waitlist : t.pending;
+          ? canClaim(now) ? t.offer + " · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : t.expired
+          : item.status === "WON" ? canClaim(now) ? t.won : t.expired : item.status === "WAITLISTED" ? t.waitlist : t.pending;
         return (
           <div key={item.id} className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
             <div><strong>{event.name}</strong><div>{tier.name} · {status}</div></div>
-            {(offer ? seconds > 0 : item.status === "WON") && (
+            {canClaim(now) && (
               <button type="button" className="pill-btn green sm" disabled={busy}
-                onClick={() => onClaim(offer ? "offer" : "lottery", item.id)}>
+                onClick={() => { if (canClaim(Date.now())) onClaim(offer ? "offer" : "lottery", item.id); }}>
                 {offer ? t.claimOffer : t.claimWin} · {formatCents(amount, event.currency, t.intlLocale)}
               </button>
             )}

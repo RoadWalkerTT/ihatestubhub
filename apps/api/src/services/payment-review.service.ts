@@ -141,7 +141,7 @@ export class PaymentReviewService {
         await this.exchange.reconcileRefund(id, item.settlementRefId);
       } else if (kind === "PRIMARY") {
         const [item] = await this.db.select().from(hostedCheckouts).where(eq(hostedCheckouts.id, id));
-        if (item?.sessionId) await this.checkout.status(id, item.identityId);
+        if (item?.sessionId) await this.checkout.status(id, item.identityId, true);
         else {
           const [sale] = await this.db.select().from(directSales).where(eq(directSales.id, id));
           if (!sale) throw new Error("Checkout unavailable.");

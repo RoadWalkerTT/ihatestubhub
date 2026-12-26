@@ -70,7 +70,12 @@ const directPurchase = z.object({
   tierId: z.string().min(1), quantity: z.number().int().positive(), requestId: z.string().uuid(),
   amountCents: z.number().int().nonnegative(), currency: z.string().min(1)
 }).strict();
+const scannerContext = {
+  expectedOperatorId: z.string().min(1).max(128).optional(),
+  assignmentId: z.string().min(1).max(128).optional()
+};
 const gateAdmission = z.object({
+  ...scannerContext,
   token: z.string().min(10),
   gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
 });
@@ -105,7 +110,7 @@ export function createApp(deps: AppDependencies) {
       return await exchange.expireStaleOffers();
     } finally {
       // A failed exchange reconciliation must not strand direct-sale holds.
-      await direct.sweep();
+      await Promise.all([direct.sweep(), checkout?.sweep()]);
     }
   }
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
@@ -223,9 +228,17 @@ export function createApp(deps: AppDependencies) {
     return c.json(result);
   });
 
-  async function checkScope(staff: { id: string; role: string; email: string }, eventId: string, gates: string[]) {
-    if (staff.role === "ORGANIZER_ADMIN" || (demoSandboxMode && staff.email === "gate@grayson.example")) return false;
-    const allowed = await assignedGates(deps.db, staff.id, eventId);
+  async function checkScope(
+    staff: { id: string; role: string; email: string }, eventId: string, gates: string[],
+    expected?: { expectedOperatorId?: string; assignmentId?: string }
+  ) {
+    // A shared browser may have switched its session since the queue opened.
+    // This precondition can only narrow the authenticated actor's permissions.
+    if (expected?.expectedOperatorId && expected.expectedOperatorId !== staff.id)
+      throw new HttpError(403, "The scanner session changed. Sign in again.");
+    if (!expected?.assignmentId &&
+        (staff.role === "ORGANIZER_ADMIN" || (demoSandboxMode && staff.email === "gate@grayson.example"))) return false;
+    const allowed = await assignedGates(deps.db, staff.id, eventId, expected?.assignmentId);
     if (!allowed.size || gates.some(id => !allowed.has(id))) {
       throw new HttpError(403, "No active assignment for this event and gate.");
     }
@@ -498,6 +511,9 @@ export function createApp(deps: AppDependencies) {
         startsAt: z.string().datetime(),
         allocation: z.enum(["LOTTERY", "DIRECT"]).default("LOTTERY"),
         timeZone: z.string().max(80).refine(zone => {
+          // Numeric offsets are accepted by some runtimes but cannot represent
+          // a venue's daylight saving rules.
+          if (/^[+-]/.test(zone)) return false;
           try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; }
           catch { return false; }
         }).optional(),
@@ -761,7 +777,8 @@ export function createApp(deps: AppDependencies) {
     const body = gateAdmission.parse(await c.req.json());
 
     const result = await gate.checkInAtGate({
-      scoped: await checkScope(staff, c.req.param("eventId"), [body.gateId]),
+      scoped: await checkScope(staff, c.req.param("eventId"), [body.gateId], body),
+      assignmentId: body.assignmentId,
       staffId: staff.id,
       eventId: c.req.param("eventId"),
       token: body.token,
@@ -774,6 +791,7 @@ export function createApp(deps: AppDependencies) {
     const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const body = z
       .object({
+        ...scannerContext,
         scans: z
           .array(
             z.object({
@@ -788,7 +806,8 @@ export function createApp(deps: AppDependencies) {
       .parse(await c.req.json());
 
     const summary = await gate.syncOfflineCheckInBatch({
-      scoped: await checkScope(staff, c.req.param("eventId"), body.scans.map(scan => scan.gateId)),
+      scoped: await checkScope(staff, c.req.param("eventId"), body.scans.map(scan => scan.gateId), body),
+      assignmentId: body.assignmentId,
       staffId: staff.id,
       eventId: c.req.param("eventId"),
       scans: body.scans

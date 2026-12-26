@@ -162,6 +162,16 @@ For a local rehearsal, run `npm run build` and `npm run test:e2e -- e2e/venue.sp
 3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Sync before resuming online admissions. The scanner checks the signed ticket ID against its pending queue even if the QR has rotated. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
 4. Reconcile retained records and attendance with the supervisor before retiring the device. Queues contain pass data in browser storage. Protect the device, avoid sharing profiles and keep pass values out of chat, logs and support tickets. Do not clear storage while any records need review.
 
+### Recover a queue on a shared scanner
+
+New pending scans are stored in IndexedDB in the current browser profile. The site, signed-in operator, event, gate and scanner mode must all match. Switching operators or gates can show an empty queue while the earlier queue is still on the device. A late reply from the previous screen cannot clear the reopened queue. Return to the original lane and sync again.
+
+1. Keep the original browser data and profile. Reconnect, sign in as the original employee and select the original site, event and gate. An assigned scanner and the operator console have separate queues.
+2. If **Recover my earlier scans for this gate** appears, check the assignment before selecting it. The scanner copies matching older assigned scans into its current storage. Wait for the pending count, then sync and verify the result with the supervisor. A renewed assignment can recover that employee’s scans for the same event and gate.
+3. If a warning says earlier scans have no recorded operator, stop using that console. The scanner keeps the original data and blocks automatic import and submission. Have a supervisor compare the original entry records with signed receipts and attendance before deciding how to reconcile the lane. Use a different prepared scanner to continue admissions.
+
+Treat the browser profile as sensitive. A person with access to device storage may still read pending pass data. Do not export raw browser storage or clear it to dismiss a warning.
+
 ## Rehearse recovery before opening
 
 For a paid event, first [follow a test purchase through admission](DEPLOYMENT.md#purchase-through-admission) on the intended HTTPS site. Confirm one receipt and one attendance increase, including after the duplicate scan.

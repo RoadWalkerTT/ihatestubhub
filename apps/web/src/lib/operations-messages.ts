@@ -1053,12 +1053,36 @@ const translations = {
   ticketOptions: ["Ticket options", "票券設定", "Options du billet", "Ticketoptionen", "チケット設定"],
   city: ["City", "城市", "Ville", "Stadt", "市区町村"],
   venue: ["Venue", "場館", "Lieu", "Veranstaltungsort", "会場"],
+  eventTimeZone: ["Event time zone", "活動時區", "Fuseau horaire de l’événement", "Zeitzone der Veranstaltung", "イベントのタイムゾーン"],
+  invalidZone: [
+    "Enter a time zone such as Asia/Hong_Kong.", "請輸入時區，例如 Asia/Hong_Kong。",
+    "Indiquez un fuseau horaire comme Europe/Paris.", "Eine Zeitzone wie Europe/Berlin eingeben.",
+    "Asia/Tokyo などのタイムゾーンを入力してください。"
+  ],
   start: [
-    "Start in this device’s time zone",
-    "開始時間（依本裝置時區）",
-    "Début dans le fuseau de cet appareil",
-    "Beginn in der Zeitzone dieses Geräts",
-    "開始日時（この端末のタイムゾーン）"
+    "Start in the selected time zone",
+    "開始時間（依所選時區）",
+    "Début dans le fuseau sélectionné",
+    "Beginn in der gewählten Zeitzone",
+    "開始日時（選択したタイムゾーン）"
+  ],
+  clockGap: [
+    "The clock skips this time. Choose another start time.",
+    "時鐘調快後會略過此時間，請選擇其他開始時間。",
+    "Le changement d’heure saute cet horaire. Choisissez une autre heure de début.",
+    "Die Uhr überspringt diese Zeit. Bitte eine andere Startzeit wählen.",
+    "時計が進むため、この時刻は存在しません。別の開始時刻を選択してください。"
+  ],
+  clockOverlap: [
+    "The clock repeats this time. Which start do you mean?",
+    "時鐘撥慢後會出現兩次此時間。活動在哪一次開始？",
+    "Cet horaire se répète. Quel début souhaitez-vous ?",
+    "Diese Uhrzeit kommt zweimal vor. Welcher Beginn ist gemeint?",
+    "この時刻は2回あります。どちらの時刻に開始しますか？"
+  ],
+  chooseOccurrence: [
+    "Choose a time and offset", "請選擇時間及時差", "Choisissez l’heure et le décalage",
+    "Uhrzeit und Zeitversatz wählen", "時刻と時差を選択してください"
   ],
   policy: ["Policy preset", "規則範本", "Règles prédéfinies", "Regelvorlage", "規定のテンプレート"],
   choosePolicy: [

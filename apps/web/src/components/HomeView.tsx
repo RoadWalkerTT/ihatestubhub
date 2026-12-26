@@ -4,6 +4,7 @@ import { PosterArt, useSite } from "./Site";
 import type { SiteExtension } from "@ihatestubhub/core";
 import { formatCents, type EventRecord, type TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
+import { formatVenueTime } from "@/lib/venue-time";
 import {
   CheckCircleIcon,
   ChevronRightIcon,
@@ -327,11 +328,7 @@ export function HomeView({
                       <div className="poster-title">{ev.name}</div>
                       <div className="poster-venue">
                         {ev.venueName} ·{" "}
-                        {new Date(ev.startsAt).toLocaleDateString(t.intlLocale, {
-                          month: "short",
-                          day: "numeric",
-                          weekday: "short"
-                        })}
+                        <time dateTime={ev.startsAt}>{formatVenueTime(ev.startsAt, t.intlLocale, ev.timeZone, "day")}</time>
                       </div>
                     </div>
 

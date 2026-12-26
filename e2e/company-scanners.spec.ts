@@ -16,7 +16,7 @@ async function api(client: APIRequestContext, url: string, data?: object) {
 
 async function signIn(client: APIRequestContext, base: string, email: string, flow: "otp" | "fan" = "otp") {
   const challenge = await api(client, base + "/auth/" + flow + "/request", { email });
-  await api(client, base + "/auth/otp/verify", {
+  return api(client, base + "/auth/otp/verify", {
     challengeId: challenge.challengeId,
     code: challenge.devPreviewCode
   });
@@ -26,7 +26,8 @@ async function queueScan(
   company: typeof harbor,
   admin: APIRequestContext,
   fan: APIRequestContext,
-  page: Page
+  page: Page,
+  legacy = false
 ) {
   const { origin, title, currency } = company;
   const base = origin + "/api-proxy/api";
@@ -63,22 +64,40 @@ async function queueScan(
 
   const email = companyName + "-staff@example.invalid";
   const assignment = await api(admin, base + "/organizer/staff", { eventId, gateId, email });
-  await signIn(page.request, base, email);
+  const { identity } = await signIn(page.request, base, email);
   await page.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
   await page.goto(origin + "/staff");
   await page.getByRole("button", { name: "Accept invitation" }).click();
+  if (legacy) {
+    const key = "fairfirst.gate.v2." + JSON.stringify([identity.id, eventId, gateId]);
+    const { token } = await pass(0);
+    await page.evaluate(({ key, row }) => localStorage.setItem(key, JSON.stringify([row])), {
+      key, row: { gateId, eventId, ticketId: tickets[0].id, token, scanId: randomUUID(), scannedAtUnixSec: Math.floor(Date.now() / 1000) }
+    });
+  }
   await page.getByRole("button", { name: "Open scanner" }).click();
   await expect(page.getByLabel("Gate ID")).toHaveValue(gateId);
   await expect(page.getByText(/Gate data updated/)).toBeVisible();
-  await expect(retire(page)).toBeEnabled();
+  if (legacy) {
+    const recover = page.getByRole("button", { name: "Recover my earlier scans for this gate" });
+    await expect(recover).toBeVisible();
+    await expect(sync(page)).toHaveCount(0);
+    await expect(retire(page)).toBeDisabled();
+    await recover.click();
+    await expect(sync(page)).toBeEnabled();
+    await expect.poll(async () => (await api(admin, base + "/organizer/staff")).reports[0]?.pending).toBe(1);
+    await page.context().setOffline(true);
+  } else {
+    await expect(retire(page)).toBeEnabled();
+    const { token } = await pass(0);
+    await page.context().setOffline(true);
+    await expect(page.getByText(messagesFor("en").offline)).toBeVisible();
+    await page.locator("textarea").fill(token);
+    await page.getByRole("button", { name: /Offline Verify/ }).click();
+    await page.getByRole("button", { name: "Queue Offline" }).click();
+  }
   const deviceId = await page.evaluate(() => localStorage.getItem("fairfirst.gate.device"));
   expect(typeof deviceId).toBe("string");
-  const { token } = await pass(0);
-  await page.context().setOffline(true);
-  await expect(page.getByText(messagesFor("en").offline)).toBeVisible();
-  await page.locator("textarea").fill(token);
-  await page.getByRole("button", { name: /Offline Verify/ }).click();
-  await page.getByRole("button", { name: "Queue Offline" }).click();
   await expect(sync(page)).toBeDisabled();
   await expect(retire(page)).toBeDisabled();
 
@@ -94,10 +113,18 @@ type Scanner = Awaited<ReturnType<typeof queueScan>>;
 
 // Check persistence as well as the visible queue. Keep pass contents in the browser.
 async function savedScans(page: Page) {
-  return page.evaluate(() => Object.keys(localStorage)
-    .filter((key) => key.startsWith("fairfirst.gate.v2."))
-    .flatMap((key) => JSON.parse(localStorage.getItem(key)!))
-    .map(({ scanId, eventId, ticketId, gateId }) => ({ scanId, eventId, ticketId, gateId })));
+  expect(await page.evaluate(() => Object.values(localStorage).some(value => value.includes("FP1.")))).toBe(false);
+  return page.evaluate(() => new Promise<{ scanId: string; eventId: string; ticketId: string; gateId: string }[]>((resolve, reject) => {
+    const open = indexedDB.open("fairfirst.gate");
+    open.onerror = () => reject(new Error("Queue unavailable"));
+    open.onsuccess = () => {
+      const rows = open.result.transaction("queues").objectStore("queues").getAll();
+      rows.onerror = () => reject(new Error("Read failed"));
+      rows.onsuccess = () => resolve(rows.result.flat().map(({ scanId, eventId, ticketId, gateId }) =>
+        ({ scanId, eventId, ticketId, gateId })));
+      open.result.close();
+    };
+  }));
 }
 
 async function queuedScan(scanner: Scanner) {
@@ -185,6 +212,20 @@ async function retireAndCheckAccess(scanner: Scanner) {
   expect((await savedScans(page)).length).toBe(0);
   await verifyState(scanner, 1, true);
 }
+
+test("the original employee can explicitly recover and synchronize an assigned v2 queue", async ({
+  browser, request, context
+}) => {
+  const device = await browser.newPage();
+  try {
+    const scanner = await queueScan(harbor, request, context.request, device, true);
+    await queuedScan(scanner);
+    await reconcile(scanner);
+    await retireAndCheckAccess(scanner);
+  } finally {
+    await device.close();
+  }
+});
 
 for (const [first, second] of [[harbor, orchard], [orchard, harbor]] as const) {
   test(`retiring ${first.title}'s scanner preserves ${second.title}'s offline admissions`, async ({

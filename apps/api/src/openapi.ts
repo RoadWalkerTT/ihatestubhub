@@ -180,12 +180,14 @@ export const OPENAPI_SPEC = {
       get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
       post: {
         summary: "Create event (event manager or admin). Only admins may configure issuer integrations.",
+        description: "Provide a future startsAt instant in UTC and an optional named venue timeZone.",
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/events/{eventId}/purchase": {
       post: {
         summary: "Reserve a direct purchase at the quoted total. Reuse the request ID on retry.",
+        description: "New direct sales close at startsAt. Retrying an existing request can still return its result.",
         parameters: [{ in: "path", name: "eventId", required: true, schema: { type: "string" } }],
         security: [{ bearerAuth: [] }],
         requestBody: { required: true, content: { "application/json": { schema: {
@@ -212,19 +214,20 @@ export const OPENAPI_SPEC = {
     },
     "/api/events/{eventId}/lottery/entries": {
       post: {
-        summary: "Submit verified fan entry into Commit-Reveal lottery",
+        summary: "Submit a verified fan entry before event start while the lottery is open",
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/events/{eventId}/lottery/draw": {
       post: {
-        summary: "Execute deterministic verifiable lottery draw and reveal seed (ORGANIZER_ADMIN)",
+        summary: "Draw the lottery and reveal the seed before event start (ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/lottery/{entryId}/claim": {
       post: {
         summary: "Claim a winning allocation or start or resume its hosted checkout",
+        description: "New claims close at startsAt. Use the status endpoint to reconcile a previous payment.",
         parameters: [{ in: "path", name: "entryId", required: true, schema: { type: "string" } }],
         security: [{ bearerAuth: [] }],
         responses: {
@@ -251,6 +254,7 @@ export const OPENAPI_SPEC = {
     "/api/exchange/listings": {
       post: {
         summary: "Return ACTIVE ticket to Face-Value Exchange Pool (rejects markup > 100%)",
+        description: "The event policy sets the pool opening time and the exclusive closing time.",
         security: [{ bearerAuth: [] }]
       }
     },
@@ -263,6 +267,7 @@ export const OPENAPI_SPEC = {
     "/api/events/{eventId}/waitlist": {
       post: {
         summary: "Join the single-seat waitlist. Stripe Auto-Buy requires an explicit total in minor units.",
+        description: "Enrollment can precede the pool opening and ends at the event's exchange cutoff.",
         parameters: [{ in: "path", name: "eventId", required: true, schema: { type: "string" } }],
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -299,6 +304,7 @@ export const OPENAPI_SPEC = {
     "/api/waitlist/{entryId}/claim": {
       post: {
         summary: "Start or resume manual checkout for a reserved offer",
+        description: "New payments require both an unexpired reservation and an open exchange window.",
         security: [{ bearerAuth: [] }],
         parameters: [{ in: "path", name: "entryId", required: true, schema: { type: "string" } }],
         responses: {

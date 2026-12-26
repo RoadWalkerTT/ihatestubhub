@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionDialog } from "./ActionDialog";
+
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
 import { IdentityVerification } from "./IdentityVerification";
@@ -7,7 +9,7 @@ import { FanSignIn } from "./FanSignIn";
 import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { messagesFor } from "@/lib/operations-messages";
 import { verificationLabel, type LocaleKey, type UiStrings } from "@/lib/i18n";
-import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
+import { CheckCircleIcon, ShieldIcon, WalletIcon } from "./Icons";
 
 interface AccountViewProps {
   t: UiStrings;
@@ -267,69 +269,58 @@ export function AccountView({
 
       {/* REGISTER NEW FAN MODAL */}
       {health?.demoSandboxMode && showRegister && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.registerModalTitle}>
-          <div className="modal-sheet">
-            <div className="modal-header">
-              <strong className="display" style={{ fontSize: 17 }}>
-                {t.registerModalTitle}
-              </strong>
-              <button
-                type="button"
-                style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                onClick={() => setShowRegister(false)}
-              >
-                <CloseIcon size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <input
-                className="field-input"
-                placeholder={t.registerNamePlaceholder}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <input
-                className="field-input"
-                placeholder={t.registerEmailPlaceholder}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <input
-                className="field-input"
-                placeholder={t.registerPhonePlaceholder}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-              <input
-                className="field-input"
-                placeholder={t.registerGovPlaceholder}
-                value={govId}
-                onChange={(e) => setGovId(e.target.value)}
-              />
-              <button
-                type="button"
-                className="pill-btn green full"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await onRegisterFan({
-                    displayName: name,
-                    email,
-                    phoneNumber: phone,
-                    govIdToken: govId || undefined
-                  });
-                  if (ok) {
-                    setShowRegister(false);
-                    setName("");
-                    setEmail("");
-                    setGovId("");
-                  }
-                }}
-              >
-                {t.registerSubmitBtn}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ActionDialog title={t.registerModalTitle} closeLabel={t.closeBtn}
+          busy={busy} onDismiss={() => setShowRegister(false)}>
+          <input
+            className="field-input"
+            aria-label={t.registerNamePlaceholder}
+            placeholder={t.registerNamePlaceholder}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            className="field-input"
+            aria-label={t.registerEmailPlaceholder}
+            placeholder={t.registerEmailPlaceholder}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <input
+            className="field-input"
+            aria-label={t.registerPhonePlaceholder}
+            placeholder={t.registerPhonePlaceholder}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+          />
+          <input
+            className="field-input"
+            aria-label={t.registerGovPlaceholder}
+            placeholder={t.registerGovPlaceholder}
+            value={govId}
+            onChange={(e) => setGovId(e.target.value)}
+          />
+          <button
+            type="button"
+            className="pill-btn green full"
+            disabled={busy}
+            onClick={async () => {
+              const ok = await onRegisterFan({
+                displayName: name,
+                email,
+                phoneNumber: phone,
+                govIdToken: govId || undefined
+              });
+              if (ok) {
+                setShowRegister(false);
+                setName("");
+                setEmail("");
+                setGovId("");
+              }
+            }}
+          >
+            {t.registerSubmitBtn}
+          </button>
+        </ActionDialog>
       )}
     </div>
   );

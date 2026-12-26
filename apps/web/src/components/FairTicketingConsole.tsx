@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SiteContext, SiteFooter } from "./Site";
+import { ActionError } from "./ActionDialog";
 import { type SiteConfig, verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
   api,
@@ -17,7 +18,8 @@ import {
   type TelemetryResponse,
   getSessionToken
 } from "@/lib/api";
-import { marketEvents } from "@/lib/catalog";
+import { marketDeadline, marketEvents } from "@/lib/catalog";
+import { useSaleClock } from "@/lib/useSaleDeadline";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { AccountView } from "./AccountView";
 import { AppShellNav, type AppView } from "./AppShellNav";
@@ -25,7 +27,7 @@ import { HomeView } from "./HomeView";
 import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
-import { useOfflineQueue } from "@/lib/useOfflineQueue";
+import { useOfflineQueue, useOperatorGate } from "@/lib/useOfflineQueue";
 import { entryHold, submitGateEntry, validGateBundle } from "@/lib/gate-entry";
 import { messagesFor, type OperationsText } from "@/lib/operations-messages";
 import { VenueOpsView } from "./VenueOpsView";
@@ -82,6 +84,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   useEffect(() => { strings.current = t; }, [t]);
 
   const [activeView, setActiveView] = useState<AppView>(lane ? "ops" : initialEvent ? "marketplace" : "home");
+  const previousView = useRef(activeView);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (previousView.current === activeView) return;
+    previousView.current = activeView;
+    if (!main.current?.contains(document.activeElement)) main.current?.focus();
+  }, [activeView]);
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
   const [marketSlug, setMarketSlug] = useState(initialEvent);
   const [selection, setSelection] = useState(initialSelection);
@@ -117,12 +126,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
       setAccessDenied(error.status);
     }
   }, [staffLane]);
-  const { offlineQueue, enqueue, reconcile, storageError, retire, retired, retiring, canRetire } = useOfflineQueue(
-    opsSelectedEventId,
-    lane && JSON.stringify([lane.staff.id, lane.event.id, lane.gateId]),
-    accessDenied ? undefined : lane?.id,
-    checkLaneAccess
-  );
+  const scannerOperator = !accessDenied && activeView === "ops" &&
+    (sessionIdentity?.role === "ORGANIZER_ADMIN" || (sessionIdentity?.role === "GATE_STAFF" && (lane || health?.demoSandboxMode)))
+    ? operatorId : undefined;
+  const { gateId: selectedGate, setGateId } = useOperatorGate(scannerOperator, lane?.gateId);
+  const queue = useOfflineQueue(scannerOperator, opsSelectedEventId, selectedGate.trim(), lane?.id, checkLaneAccess);
+  const { offlineQueue, enqueue, reconcile, storageError, retire, retired, retiring, canRetire } = queue;
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,6 +153,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     setTelemetry(null);
     setGateBundleState(null);
     setScannerToken("");
+    setEntryReview(null);
+    setGateUnavailable(false);
     setOfflineResult(null);
     setOnlineReceipt(null);
     setNotice(null);
@@ -172,6 +183,14 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     const verified = await api.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
     setSessionToken(verified.sessionToken);
     walletRequest.current++;
+    opsRequest.current++;
+    setScannerToken("");
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+    setEntryReview(null);
+    setGateUnavailable(false);
+    setGateBundleState(null);
+    setTelemetry(null);
     setWallet(null);
     setSessionIdentity(verified.identity);
     return verified.identity;
@@ -414,16 +433,17 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     }
   }
 
-  async function runAction(fn: () => Promise<string | void>, refresh = true): Promise<boolean> {
+  async function runAction(fn: () => Promise<string | void>, refresh = true, stillActive?: () => boolean): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       const msg = await fn();
-      if (msg === undefined) return false;
+      if (msg === undefined || (stillActive && !stillActive())) return false;
       setNotice({ type: "ok", text: msg });
       await refreshAfterAction(refresh);
       return true;
     } catch (err) {
+      if (stillActive && !stillActive()) return false;
       checkLaneAccess(err);
       if (!lane && err instanceof ApiError && err.status === 401) changeCustomer(null);
       setNotice({
@@ -492,7 +512,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
     setOnlineReceipt(null);
   }, [health?.demoSandboxMode]);
 
-  const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
+  const deadlines = useMemo(() => events.map(marketDeadline), [events]);
+  const catalogTime = useSaleClock(deadlines);
+  const visibleEvents = useMemo(() => marketEvents(events, features, catalogTime, marketSlug),
+    [events, features, catalogTime, marketSlug]);
   const myTickets = wallet?.tickets ?? [];
   const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
   const ownedByEvent = new Map<string, number>();
@@ -525,6 +548,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
 
   return (
     <SiteContext.Provider value={config}>
+      {!lane && <a href="#fan-content" className="skip-link">{t.skipToContent}</a>}
       {!lane && <AppShellNav
         t={t}
         locale={locale}
@@ -543,6 +567,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
         onChangeLocale={setLocale}
       />}
 
+      <main id="fan-content" ref={main} tabIndex={-1}>
+      <ActionError.Provider value={notice?.type === "err" ? notice : null}>
       {notice && (
         <div className="toast-container">
           <div className={`toast-banner ${notice.type}`} role="status">
@@ -774,6 +800,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
       {!retiring && (lane || (features.venueOps && venueAccess)) && activeView === "ops" && (
         <VenueOpsView
           assignedGate={lane?.gateId}
+          gateId={selectedGate}
+          onGateChange={setGateId}
+          queueLoading={queue.loading}
+          legacyQueue={queue.legacy}
+          onRecoverQueue={() => void runAction(queue.recover, false, queue.current)}
           laneMessages={lane?.messages}
           connected={connected}
           entryReview={entryReview?.status}
@@ -808,8 +839,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             setOnlineReceipt(null);
             setOfflineResult(verifyScan(Math.floor(Date.now() / 1000)));
           }}
-          onQueueOfflineScan={(gateId) => {
-            if (!offlineResult?.valid || !offlineResult.payload) return;
+          onQueueOfflineScan={async (gateId) => {
+            if (!queue.current() || !offlineResult?.valid || !offlineResult.payload || busy) return;
             const now = Math.floor(Date.now() / 1000);
             if (!gateBundle || now >= offlineResult.payload.exp) {
               setOfflineResult(null);
@@ -822,10 +853,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
               setOfflineResult(current);
               return;
             }
-            const saved = enqueue({
+            setBusy(true);
+            const saved = await enqueue({
               eventId: gateBundle.eventId, token: scannerToken.trim(),
               gateId, scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
             });
+            setBusy(false);
+            if (!queue.current()) return;
             setOfflineResult(null);
             if (!saved) {
               setNotice({ type: "err", text: t.queueStorageError });
@@ -835,7 +869,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
           }}
           onCommitGateCheckIn={(gateId) => {
-            if (!opsSelectedEventId || !scannerToken.trim() || entryReview?.status === "entryUncertain") return;
+            if (!queue.current() || !scannerOperator || !opsSelectedEventId || !scannerToken.trim() || entryReview?.status === "entryUncertain") return;
             if (lane && (!gateBundle || gateUnavailable)) return;
             setOnlineReceipt(null);
             setOfflineResult(null);
@@ -857,8 +891,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             void runAction(async () => {
               const res = await submitGateEntry({
                 eventId: opsSelectedEventId, gateId, token,
+                scanner: { expectedOperatorId: scannerOperator, assignmentId: lane?.id },
                 assigned: lane && pass ? { operatorId: lane.staff.id, pass } : undefined
               });
+              if (!queue.current()) return;
               if (res.status === "storageError") {
                 setNotice({ type: "err", text: t.queueStorageError });
                 return;
@@ -875,10 +911,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
                 `${t.msgGateAdmitted} · ${res.receipt.gateId} · ${t.metaSeat} ${res.seatLabel} · ${res.receipt.signatureHex.slice(0, 16)}…`
               );
               return `${t.msgGateAdmitted} (${res.seatLabel ?? res.ticketId})`;
-            });
+            }, true, queue.current);
           }}
           onSyncOfflineQueue={() => {
-            if (!opsSelectedEventId || offlineQueue.length === 0) return;
+            if (!queue.current() || !scannerOperator || !opsSelectedEventId || !offlineQueue.length) return;
             void runAction(async () => {
               const res = await api.syncOfflineGateBatch(
                 opsSelectedEventId,
@@ -887,8 +923,16 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
                   token,
                   gateId,
                   scannedAtUnixSec
-                }))
+                })),
+                { expectedOperatorId: scannerOperator, assignmentId: lane?.id }
               );
+              if (!queue.current()) return;
+              const reconciled = await reconcile(offlineQueue, res.results);
+              if (!queue.current()) return;
+              if (!reconciled) {
+                setNotice({ type: "err", text: t.queueStorageError });
+                return;
+              }
               // A mixed batch keeps conflicts for review. Both a successful
               // row and a cross-gate duplicate confirm a recorded admission.
               rememberAdmissions(res.results.flatMap((result, index) =>
@@ -896,16 +940,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
                   result.ticketId && result.ticketId === offlineQueue[index]?.ticketId
                   ? [result.ticketId] : []
               ));
-              if (!reconcile(offlineQueue, res.results)) {
-                setNotice({ type: "err", text: t.queueStorageError });
-                return;
-              }
               if (res.syncedCount !== offlineQueue.length) {
                 setNotice({ type: "err", text: `${t.scanRetained} (${offlineQueue.length - res.syncedCount})` });
                 return;
               }
               return `${t.msgOfflineSynced} (${res.syncedCount})`;
-            });
+            }, true, queue.current);
           }}
           onRunExpireOffers={() =>
             void runAction(async () => {
@@ -941,6 +981,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
           </button>
         </div>
       )}
+      </ActionError.Provider>
+      </main>
       {!lane && <SiteFooter />}
     </SiteContext.Provider>
   );

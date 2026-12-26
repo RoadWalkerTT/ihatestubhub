@@ -22,7 +22,7 @@ Sign in as a company administrator at `/organizer` and choose **Get started**. O
 1. Select a template, enter the website name and choose **Open in site editor**. Review the banner, text and colors in both previews. **Undo** reverses the change before saving. To reuse your site, select **Keep current design**. Entering a new name with that option changes only the name.
 2. The guide shows one primary action at a time. Choose **Save draft** for a private preview. Review the changes, then choose **Publish** and **Confirm publish** to update the public site. Select **Continue to event**. Keeping the live design unchanged skips this step. Import, export and rollback remain available in **Site editor**.
 3. If the guide reports hidden events, return to **Site editor → Features & region**. Enable **Marketplace** and **Lottery**, save and publish the changes, then continue. Both features are needed for a new lottery to appear on the homepage. If Lottery is disabled and Marketplace and Wallet are enabled, the guide also offers **First come, first served**.
-4. Enter the event name, city, venue, start time in your device’s time zone and capacity. The guide suggests a website slug based on the name and known event addresses. Edit it if needed. A custom slug stays fixed when you rename the event. **Use suggested address** restores automatic suggestions.
+4. Enter the event name, city, venue and capacity. Select the venue’s **Event time zone** and enter the local start time there. The guide suggests a website slug based on the name and known event addresses. Edit it if needed. A custom slug stays fixed when you rename the event. **Use suggested address** restores automatic suggestions.
 5. Choose the policy and check any required [identity services](IDENTITY.md). Email-only entry requires an explicit choice where available. **Ticket options** lets you change the ticket tier and currency. Admission is free. **Publish event** immediately opens registration or direct sales according to **Ticket sales**. Rolling back the website leaves the event in place.
 6. Select **View live site** to see the homepage in a new tab. To check what visitors see, open the homepage in a signed-out browser.
 7. Invite staff now or later from **Gate team**. Check the selected event, enter the staff member’s dedicated work address and gate ID, then choose **Create invitation**. Share the **Staff sign-in link** privately. The system sends no invitation email. The staff member signs in at `/staff` and accepts within 48 hours. [Rehearse a scan](VENUE_SCANNING.md) before opening the gate.
@@ -31,11 +31,21 @@ To resume, open **Get started**. A saved design draft reopens in the editor. Aft
 
 ## Choose how to sell tickets
 
-When creating an event, use **Ticket sales** to choose the allocation method. Existing events retain **Lottery**. Choose **First come, first served** for direct sales with Marketplace and Wallet enabled. The choice applies to the whole event. Use the venue’s time zone on your device when entering the local start. The event page shows that time with its UTC offset. Older events without a stored zone show the visitor’s local time and offset.
+When creating an event, use **Ticket sales** to choose the allocation method. Existing events retain **Lottery**. Choose **First come, first served** for direct sales with Marketplace and Wallet enabled. The choice applies to the whole event.
+
+**Event time zone** starts with your device’s zone. Change it to the venue’s zone before publishing and check the preview with its UTC offset. For a Hong Kong event, select `Asia/Hong_Kong` even if you are publishing from another country. If the clocks move forward and skip the selected time, choose another start. If they move back and repeat it, select the intended offset. Event dates, tickets and deadlines follow the saved venue zone. Older events without a stored zone use UTC.
 
 Share `/events/<slug>` on the company's web origin. The event manager can open the link from **Company events**. Fans review the price, quantity, availability and identity requirement before confirming. Free direct tickets are issued immediately. Paid direct orders use hosted checkout. A reservation lasts up to ten minutes and always ends by showtime. A buyer can hold one pending purchase per event and buy again within the event’s ownership limit. The event form creates one tier. The event API accepts multiple tiers.
 
 Sold-out paid tiers offer the one-ticket resale waitlist once all seats have been issued. A temporary hold does not open that queue. Free direct tickets cannot be resold. See [payment recovery](DEPLOYMENT.md#recover-an-interrupted-checkout) for pending or late confirmations.
+
+### Sales deadlines
+
+Publish a future start time. New direct purchases, lottery registration, draws and new claims close at the exact start of the event. Allow time for winners to claim before then. A fan who leaves the review screen open will see the action disabled at the cutoff. The server checks the deadline independently.
+
+The exchange uses its own opening and closing times. Fans can join an eligible waitlist before resale opens. Listings and matches require an open exchange. A manual offer lasts at most 15 minutes and ends no later than the exchange cutoff. For example, a 19:00 start with a 30-minute resale window after kickoff allows an offer at 19:25 to last only until 19:30. At 19:30 the fan can no longer start payment.
+
+If a browser or payment provider was slow, check **Finance → Payment activity** before asking anyone to pay again. The worker requests expiry of outstanding lottery checkout sessions and checks the resulting payment status. A verified payment can still be reconciled after the cutoff. Direct sales retain their existing late-payment refund rules.
 
 For paid events, complete the [payment rehearsal](DEPLOYMENT.md#purchase-through-admission) first. Administrators can then use **Gate team → Create an event**. Event managers can use **Company events**.
 

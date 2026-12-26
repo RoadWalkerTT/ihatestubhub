@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, type EventRecord, type TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
+import { formatVenueTime } from "@/lib/venue-time";
 import { CheckCircleIcon, WalletIcon } from "./Icons";
 
 interface Pass {
@@ -32,7 +33,7 @@ function download(pass: Pass, event: EventRecord, ticket: TicketRecord, t: UiStr
   image.hidden = true;
   image.style.maxWidth = "100%";
   const date = doc.createElement("p");
-  date.textContent = t.expires + " " + new Date(pass.expires).toLocaleString(t.intlLocale);
+  date.textContent = t.expires + " " + formatVenueTime(pass.expires, t.intlLocale, event.timeZone, "deadline");
   const expired = doc.createElement("p");
   expired.textContent = t.passExpired;
   const script = doc.createElement("script");
@@ -135,7 +136,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
         </>
       ) : (
         <p role="status" style={{ padding: 28 }}>
-          {!unlocked ? t.qrUnlocksInPrefix + " " + new Date(unlockAt).toLocaleString(t.intlLocale)
+          {!unlocked ? t.qrUnlocksInPrefix + " " + formatVenueTime(unlockAt, t.intlLocale, event.timeZone, "deadline")
             : failed || pass ? t.passUnavailable : t.generating}
         </p>
       )}
@@ -154,7 +155,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
           <WalletIcon size={16} />
           <span>{t.addToWalletBtn}</span>
         </button>
-        {saved && <small>{t.walletAddedNote} {new Date(saved).toLocaleTimeString(t.intlLocale)}</small>}
+        {saved && <small>{t.walletAddedNote} {formatVenueTime(saved, t.intlLocale, event.timeZone, "deadline")}</small>}
         {onSell && <button type="button" className="pill-btn navy full sm" onClick={onSell}>{t.sellMarketplaceBtn}</button>}
       </div>
     </div>

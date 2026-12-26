@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EventFinance, SiteConfig } from "@ihatestubhub/core";
 import { api, request, formatCents } from "@/lib/api";
+import { formatVenueTime } from "@/lib/venue-time";
 import { PaymentActivity } from "./PaymentActivity";
 import { CreateEvent } from "./CreateEvent";
 import { displayError, useOperations } from "./language";
@@ -108,7 +109,7 @@ export function EventWorkspace({ config }: { config: SiteConfig }) {
           </div>
           <p>
             {event.venueName} · {event.city} ·{" "}
-            <time dateTime={event.startsAt}>{new Date(event.startsAt).toLocaleString(locale)}</time>
+            <time dateTime={event.startsAt}>{formatVenueTime(event.startsAt, locale, event.timeZone)}</time>
           </p>
           <div className="work-row">
             <span>{event.allocation === "DIRECT" ? t.directSale : t.lottery}</span>

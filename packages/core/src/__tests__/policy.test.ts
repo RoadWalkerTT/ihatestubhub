@@ -2,13 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   assertResalePriceAllowed,
   calculateResaleBreakdown,
+  exchangeCloseTimeMs,
   formatMinorUnits,
+  isExchangeWindowOpen,
   POLICY_PRESETS,
   selectSettlementRoute,
   validatePolicyForJurisdiction
 } from "../index.js";
 
 describe("Policy Engine, Multi-Currency, & Global Jurisdiction Compliance", () => {
+  it.each([0, 30])("opens exchange inclusively and closes exactly %i minutes after start", minutes => {
+    const policy = { exchangeOpenDaysBeforeStart: 1, exchangeCloseMinutesAfterStart: minutes };
+    const start = new Date("2090-04-07T16:00:00Z");
+    const open = start.getTime() - 86_400_000;
+    const close = start.getTime() + minutes * 60_000;
+    expect(exchangeCloseTimeMs(start, policy)).toBe(close);
+    const available = (at: number) => isExchangeWindowOpen(start, policy, new Date(at));
+    expect([open - 1, open, close - 1, close, close + 1].map(available))
+      .toEqual([false, true, true, false, false]);
+  });
+
   it("flags illegal non-transferability in US mandatory transfer states (NY, CO, IL, VA, CT, UT)", () => {
     const illegalNy = validatePolicyForJurisdiction({
       ...POLICY_PRESETS.STRICT_FACE_VALUE,

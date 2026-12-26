@@ -6,9 +6,12 @@ import {
   type UserRole,
   type RevocationListBundle
 } from "@ihatestubhub/core";
+import { formatVenueTime } from "./venue-time";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || "/api-proxy";
+
+export type ScannerContext = { expectedOperatorId: string; assignmentId?: string };
 
 let activeSessionToken: string | null = null;
 
@@ -404,7 +407,7 @@ export const api = {
     }),
   getGateBundle: (eventId: string) =>
     gateRequest<OfflineGateBundle>(`/api/events/${eventId}/gate/bundle`),
-  gateCheckIn: (eventId: string, token: string, gateId: string) =>
+  gateCheckIn: (eventId: string, token: string, gateId: string, scanner: ScannerContext) =>
     gateRequest<{
       admitted: boolean;
       ticketId?: string;
@@ -414,11 +417,12 @@ export const api = {
       receipt?: GateCheckInReceipt;
     }>(`/api/events/${eventId}/gate/checkin`, {
       method: "POST",
-      body: JSON.stringify({ token, gateId })
+      body: JSON.stringify({ token, gateId, ...scanner })
     }),
   syncOfflineGateBatch: (
     eventId: string,
-    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number; scanId?: string }>
+    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number; scanId?: string }>,
+    scanner: ScannerContext
   ) =>
     request<{
       syncedCount: number;
@@ -427,7 +431,7 @@ export const api = {
       results: Array<{ gateId: string; status: string; ticketId?: string; reasonCode?: string }>;
     }>(`/api/events/${eventId}/gate/sync-batch`, {
       method: "POST",
-      body: JSON.stringify({ scans })
+      body: JSON.stringify({ scans, ...scanner })
     }),
 
   // --- Privacy (EU/UK GDPR Art. 17) ---
@@ -456,11 +460,7 @@ export const api = {
 };
 
 export function formatTransferDeadline(expiresAt: string, locale: string, timeZone?: string | null): string {
-  return new Date(expiresAt).toLocaleString(locale, {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
-    timeZone: timeZone ?? undefined, timeZoneName: "shortOffset"
-  });
+  return formatVenueTime(expiresAt, locale, timeZone, "deadline");
 }
 
 export function formatCents(

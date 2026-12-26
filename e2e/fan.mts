@@ -194,6 +194,7 @@ async function observeWallet({ page, store, eventId, tierId }: FanSite, elapsed:
     };
   }, undefined, { timeout });
   const shown = await evidence.jsonValue();
+  if (!shown) return null;
   const [sales, payments, issued] = await Promise.all([
     store.db.select().from(directSales), store.db.select().from(orders), store.db.select().from(tickets)
   ]);

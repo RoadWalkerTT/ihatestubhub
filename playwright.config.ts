@@ -64,6 +64,10 @@ export default defineConfig({
     sandbox(4428, "", false),
     webServer(3428, {}, `http://${host}:4428`),
     sandbox(4417),
+    // Scanner account switches, keyboard flows and time fixtures share a
+    // disposable site independent of the purchase suite's OTP budget.
+    sandbox(4436),
+    webServer(3436, {}, `http://${host}:4436`),
     sandbox(4422),
     // Gate rehearsals open multiple staff sessions and reconnect after outages.
     sandbox(4434),

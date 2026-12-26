@@ -216,13 +216,13 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
       phoneNumber: "+14157770003"
     });
 
-    const t0 = new Date("2026-12-20T12:00:00Z");
+    const t0 = new Date();
     const ev = await services.ticketing.createEvent({
       slug: "expiry-worker-test",
       name: "Expiry Worker Show",
       venueName: "Arena",
       city: "Savannah, GA",
-      startsAt: new Date("2026-12-23T19:00:00Z"),
+      startsAt: new Date(t0.getTime() + 3 * 86400_000),
       policyConfig: POLICY_PRESETS.STRICT_FACE_VALUE,
       tiers: [{ name: "Floor", faceValueCents: 5000, totalCapacity: 5 }]
     });

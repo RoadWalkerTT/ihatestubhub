@@ -142,7 +142,8 @@ export class GateService {
     offline: boolean,
     staffId?: string,
     scoped = false,
-    scanId?: string
+    scanId?: string,
+    assignmentId?: string
   ) {
     return this.db.transaction(async tx => {
       const lockTicket = (eventId: string | SQLWrapper) => tx.select({
@@ -157,7 +158,7 @@ export class GateService {
         // The lateral lookup depends on the locked grant, preserving lock order.
         // A missing ticket leaves the grant row intact. A revoked grant returns no row.
         const grant = tx.select({ eventId: gateAssignments.eventId }).from(gateAssignments)
-          .where(activeAssignment(staffId!, event.id, gateId)).for("share").as("permission");
+          .where(activeAssignment(staffId!, event.id, gateId, assignmentId)).for("share").as("permission");
         const [row] = await tx.select().from(grant)
           .leftJoinLateral(lockTicket(grant.eventId).as("ticket"), sql`true`);
         if (!row) throw new Error("Gate assignment has been revoked.");
@@ -238,6 +239,7 @@ export class GateService {
   }
 
   async checkInAtGate(input: {
+    assignmentId?: string;
     eventId: string;
     token: string;
     gateId: string;
@@ -255,10 +257,11 @@ export class GateService {
     if (!verified.valid || !verified.payload) {
       return { admitted: false as const, reasonCode: verified.reasonCode, reasonMessage: verified.reasonMessage };
     }
-    return this.recordEntry(event, verified.payload, input.gateId, now, false, input.staffId, input.scoped);
+    return this.recordEntry(event, verified.payload, input.gateId, now, false, input.staffId, input.scoped, undefined, input.assignmentId);
   }
 
   async syncOfflineCheckInBatch(input: {
+    assignmentId?: string;
     eventId: string;
     staffId?: string;
     scoped?: boolean;
@@ -285,7 +288,7 @@ export class GateService {
       }
       const entry = await this.recordEntry(
         event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000),
-        true, input.staffId, input.scoped, scan.scanId
+        true, input.staffId, input.scoped, scan.scanId, input.assignmentId
       );
       if (entry.admitted || entry.reasonCode === "ALREADY_SYNCED") {
         results.push({ gateId, status: "SYNCED", ticketId: verified.payload.tid });

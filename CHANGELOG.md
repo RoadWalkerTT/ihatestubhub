@@ -8,6 +8,10 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 
 ## [Unreleased]
 
+- Closed primary sales and new lottery actions at event start. Exchange offers respect their own closing time. Payment recovery continues after sales close.
+- Organizers can select a venue time zone, resolve repeated local times and see when a clock change skips a time. Event posters, embeds and tickets follow the venue clock.
+- Separated offline queues by site, employee, event, gate and scanner mode. Added [recovery instructions](docs/VENUE_SCANNING.md#recover-a-queue-on-a-shared-scanner) for earlier queues.
+- Added keyboard navigation, focus return in purchase and ticket dialogs, and localized labels for ticket selection and quantity controls.
 - Limited bulk ticket, lottery and transfer reads to the disposable demo. [Private installations](docs/IDENTITY.md#ticket-data-and-account-erasure) use the authenticated wallet. Public exchange summaries now return counts. Incoming transfers show the event and seat. Creating a transfer returns its ID, status and expiry.
 - Added confirmation before account erasure. Erasure cancels pending incoming transfers, removes recipient contact details, revokes sessions and preserves order and admission history. Accepting a transfer now clears its recipient address immediately.
 - Transfer invitations disappear at the claim deadline. The next recovery pass returns eligible seats to their senders with new credentials. Previously issued codes remain invalid.

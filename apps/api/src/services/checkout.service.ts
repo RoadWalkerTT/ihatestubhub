@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import type { IdentityVerificationAdapter } from "../adapters/identity.js";
 import type { PaymentAdapter } from "../adapters/payment.js";
 import type { HostedCheckout } from "../adapters/stripe-checkout.js";
 import { applyPendingDisputes } from "./dispute.service.js";
 import type { AppDb } from "../db/client.js";
-import { hostedCheckouts, identities } from "../db/schema.js";
+import { events, hostedCheckouts, identities, lotteryEntries } from "../db/schema.js";
 import { Settlements } from "./settlements.js";
 import { TicketingService } from "./ticketing.service.js";
 
@@ -13,6 +13,7 @@ type Attempt = typeof hostedCheckouts.$inferSelect;
 
 export class CheckoutService {
   private readonly settlements = new Settlements<{ checkoutId: string; status: string }>();
+  private sweepCursor?: string;
 
   constructor(
     private readonly db: AppDb,
@@ -31,8 +32,9 @@ export class CheckoutService {
       const input = { lotteryEntryId: entryId, identityId };
       const { ev, subtotalCents } = await ticketing.lotteryQuote(input);
       const [current] = await tx.select().from(hostedCheckouts).where(eq(hostedCheckouts.entryId, entryId));
-      if (current?.status === "PENDING") return { attempt: current };
+      if (current?.status === "PENDING") return { attempt: current, startsAt: ev.startsAt };
       if (current?.status === "PAID") throw new Error("Already paid.");
+      if (ev.startsAt.getTime() <= Date.now()) throw new Error("Lottery claims are closed.");
       if (!subtotalCents) return { free: await ticketing.issueLotteryWin(input) };
       if (current) await tx.delete(hostedCheckouts).where(eq(hostedCheckouts.id, current.id));
       const [attempt] = await tx
@@ -45,11 +47,13 @@ export class CheckoutService {
           currency: ev.currency
         })
         .returning();
-      return { attempt: attempt! };
+      return { attempt: attempt!, startsAt: ev.startsAt };
     });
     if (reservation.free) return reservation.free;
     const attempt = reservation.attempt;
     if (!attempt.sessionId) {
+      // Retrying a lost response must not start a fresh checkout after cutoff.
+      if (reservation.startsAt.getTime() <= Date.now()) throw new Error("Lottery claims are closed.");
       const sessionId = await this.provider.create(attempt);
       await this.bind(attempt.id, sessionId);
     }
@@ -60,35 +64,74 @@ export class CheckoutService {
     await this.db
       .update(hostedCheckouts)
       .set({ sessionId })
-      .where(and(eq(hostedCheckouts.id, id), isNull(hostedCheckouts.sessionId)));
+      .where(and(eq(hostedCheckouts.id, id), eq(hostedCheckouts.status, "PENDING"), isNull(hostedCheckouts.sessionId)));
   }
 
-  async status(id: string, identityId: string) {
-    const [attempt] = await this.db
-      .select()
+  private checkouts() {
+    return this.db
+      .select({ attempt: hostedCheckouts, startsAt: events.startsAt })
       .from(hostedCheckouts)
+      .innerJoin(lotteryEntries, eq(lotteryEntries.id, hostedCheckouts.entryId))
+      .innerJoin(events, eq(events.id, lotteryEntries.eventId));
+  }
+
+  async sweep() {
+    // A slow or unreachable provider must not keep the same first page of
+    // sessions in front of other expired checkouts indefinitely.
+    const rows = await this.checkouts()
+      .where(and(eq(hostedCheckouts.status, "PENDING"), eq(hostedCheckouts.fulfillmentFailed, false),
+        lte(events.startsAt, new Date()), this.sweepCursor ? gt(hostedCheckouts.id, this.sweepCursor) : undefined))
+      .orderBy(hostedCheckouts.id)
+      .limit(50);
+    this.sweepCursor = rows.length === 50 ? rows.at(-1)!.attempt.id : undefined;
+    for (const { attempt, startsAt } of rows) {
+      try {
+        if (!attempt.sessionId) {
+          // No URL was returned. A lost response can still be reconciled by
+          // a signed callback, without reopening a new payment session.
+          await this.db.update(hostedCheckouts).set({ status: "EXPIRED" }).where(and(
+            eq(hostedCheckouts.id, attempt.id), eq(hostedCheckouts.status, "PENDING"),
+            isNull(hostedCheckouts.sessionId), eq(hostedCheckouts.fulfillmentFailed, false)
+          ));
+        } else await this.reconcile(attempt, false, startsAt);
+      }
+      catch { console.warn("Lottery checkout reconciliation deferred."); }
+    }
+  }
+
+  async status(id: string, identityId: string, inspect = false) {
+    const [row] = await this.checkouts()
       .where(and(eq(hostedCheckouts.id, id), eq(hostedCheckouts.identityId, identityId)));
-    if (!attempt) throw new Error("Checkout not found.");
-    return this.reconcile(attempt, false);
+    if (!row) throw new Error("Checkout not found.");
+    return this.reconcile(row.attempt, false, row.startsAt, { inspect });
   }
 
   async webhook(sessionId: string, reference: string | undefined, failed: boolean) {
-    const [attempt] = await this.db
-      .select()
-      .from(hostedCheckouts)
+    const [row] = await this.checkouts()
       .where(reference ? eq(hostedCheckouts.id, reference) : eq(hostedCheckouts.sessionId, sessionId));
-    if (!attempt || (attempt.sessionId && attempt.sessionId !== sessionId)) return;
+    if (!row || (row.attempt.sessionId && row.attempt.sessionId !== sessionId)) return;
     // A signed event can arrive after a lost create response. The retrieved
     // session still has to match the persisted price and reference.
-    await this.reconcile({ ...attempt, sessionId }, failed);
+    await this.reconcile(row.attempt, failed, row.startsAt, { webhookSession: sessionId });
   }
 
-  private async reconcile(attempt: Attempt, failed: boolean) {
+  private async reconcile(
+    attempt: Attempt, failed: boolean, startsAt: Date,
+    { inspect, webhookSession }: { inspect?: boolean; webhookSession?: string } = {}
+  ) {
     const checkoutId = attempt.id;
-    const sessionId = attempt.sessionId;
-    if (!sessionId || attempt.status !== "PENDING") return { checkoutId, status: attempt.status };
+    const sessionId = attempt.sessionId ?? webhookSession;
+    const unboundCallback = !attempt.sessionId && !!webhookSession;
+    if (!sessionId || (attempt.status !== "PENDING" && !(unboundCallback && attempt.status === "EXPIRED")))
+      return { checkoutId, status: attempt.status };
+    // Expiry may race a successful payment. Always read the authoritative
+    // result before releasing a checkout and never return a stale payment link.
+    if (!inspect && attempt.sessionId && startsAt.getTime() <= Date.now()) await this.provider.expire(sessionId);
     const result = await this.provider.read(attempt, sessionId, failed);
-    if (result.status === "PENDING") return { checkoutId, ...result };
+    if (result.status === "PENDING") {
+      if (unboundCallback) await this.bind(checkoutId, sessionId);
+      return startsAt.getTime() <= Date.now() ? { checkoutId, status: result.status } : { checkoutId, ...result };
+    }
     const settle = () => this.db.transaction(async (tx) => {
       // Serialize concurrent browser returns, webhook deliveries and erasure
       // on the same identity as start(). Re-check status after the network call.
@@ -104,7 +147,9 @@ export class CheckoutService {
         .for("update");
       if (!current || (current.sessionId && current.sessionId !== sessionId))
         throw new Error("Checkout changed.");
-      if (current.status !== "PENDING") return { checkoutId, status: current.status };
+      const recovered = unboundCallback && result.status === "PAID" &&
+        current.status === "EXPIRED" && !current.sessionId;
+      if (current.status !== "PENDING" && !recovered) return { checkoutId, status: current.status };
       if (current.fulfillmentFailed && result.status !== "PAID")
         throw new Error("Previously verified payment requires review.");
       if (result.status === "PAID") {
@@ -132,10 +177,11 @@ export class CheckoutService {
       // A racing successful callback must always take precedence.
       if (result.status === "PAID") {
         await this.db.update(hostedCheckouts)
-          .set({ fulfillmentFailed: true, sessionId })
+          .set({ status: "PENDING", fulfillmentFailed: true, sessionId })
           .where(and(
             eq(hostedCheckouts.id, checkoutId),
-            eq(hostedCheckouts.status, "PENDING"),
+            or(eq(hostedCheckouts.status, "PENDING"), unboundCallback
+              ? and(eq(hostedCheckouts.status, "EXPIRED"), isNull(hostedCheckouts.sessionId)) : undefined),
             or(isNull(hostedCheckouts.sessionId), eq(hostedCheckouts.sessionId, sessionId))
           ));
       }

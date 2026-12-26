@@ -28,7 +28,7 @@ test.afterEach(async ({ page }) => {
 async function home(page: Page) {
   await page.goto("/");
   await expect(page).toHaveTitle(/FairFirst Tickets/);
-  await expect(page).toHaveURL("http://127.0.0.1:3417/");
+  await expect(page).toHaveURL("/");
   await expect(page.locator(".nav-avatar-btn")).toContainText("Alice");
   await expect(page.locator(".nav-links")).toContainText(/Tickets \(\d+\)/);
 }
@@ -66,7 +66,7 @@ test("wallet loads without event fan-out, shows zero inventory and limits resale
   await page.getByRole("button", { name: /Savannah Banana Ball/ }).click();
   await page.locator(".field-select").selectOption({ label: "Lower Bowl Club — $45.00" });
   await expect(page.getByText(/Unallocated seats/)).toContainText(/Unallocated seats\s*0/);
-  await expect(page.getByRole("button", { name: "+", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Increase ticket quantity", exact: true })).toBeDisabled();
   expect(calls.some((url) => url.endsWith("/wallet"))).toBeTruthy();
   expect(calls.filter((url) => /\/(exchange|transfers|tickets|telemetry|bundle)$/.test(url))).toEqual([]);
 });
@@ -75,7 +75,7 @@ test("primary lottery has no resale fees and a winner can claim three tickets", 
   await home(page);
   await navigate(page, "Marketplace");
   await page.getByRole("button", { name: /Tokyo Budokan/ }).click();
-  await page.getByRole("button", { name: "+", exact: true }).click({ clickCount: 2 });
+  await page.getByRole("button", { name: "Increase ticket quantity", exact: true }).click({ clickCount: 2 });
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.locator(".price-box-row").filter({ hasText: "Total You Pay" })).toContainText("26,400");
   await expect(page.getByText("Original Holder Refund")).toHaveCount(0);
@@ -340,70 +340,128 @@ test("camera attaches to a mounted video, reads a pass and stops its stream", as
   expect(await page.evaluate(() => (window as Window & { cameraStream?: MediaStream }).cameraStream?.active)).toBe(false);
 });
 
-test("scanner invalidates edits, restores queues per event and retains rejected records", async ({ page }) => {
-  await home(page);
-  const wallet: Wallet = await (await page.request.get(api + "/wallet")).json();
-  const { events }: { events: EventRecord[] } = await (await page.request.get(api + "/events")).json();
-  const byName = (name: string) => events.find((event) => event.name.includes(name))!.id;
-  const first = byName("Brooklyn");
-  const second = byName("Tokyo");
-  const tokens: { event: string; token: string; id: string }[] = [];
-  for (const seat of wallet.tickets.filter((ticket) => [first, second].includes(ticket.eventId))) {
-    const res = await page.request.post(api + "/tickets/" + seat.id + "/fairpass", { data: { bypassDelayForDemo: true } });
-    tokens.push({ event: seat.eventId, token: (await res.json()).token, id: seat.id });
-  }
-  const scanner = async () => {
-    await navigate(page, "Venue Ops");
-    await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
-  };
-  await scanner();
-  await page.getByRole("button", { name: "Gate staff", exact: true }).click();
-  await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
-  await page.getByLabel("Gate ID").fill("EAST-02");
-  const select = page.locator(".field-select");
-  const input = page.locator("textarea");
-  const queue = page.getByRole("button", { name: "Queue Offline" });
-  const verify = page.getByRole("button", { name: /1. Offline Verify/ });
-  for (const pass of tokens) {
-    await select.selectOption(pass.event);
+test.describe("shared scanner", () => {
+  test.use({ baseURL: "http://127.0.0.1:3436" });
+
+  test("scanner isolates operators, events and gates while retaining rejected records", async ({ page }) => {
+    await home(page);
+    const wallet: Wallet = await (await page.request.get(api + "/wallet")).json();
+    const { events }: { events: EventRecord[] } = await (await page.request.get(api + "/events")).json();
+    const byName = (name: string) => events.find((event) => event.name.includes(name))!.id;
+    const first = byName("Brooklyn");
+    const second = byName("Tokyo");
+    const tokens: { event: string; token: string; id: string }[] = [];
+    for (const seat of wallet.tickets.filter((ticket) => [first, second].includes(ticket.eventId))) {
+      const res = await page.request.post(api + "/tickets/" + seat.id + "/fairpass", { data: { bypassDelayForDemo: true } });
+      tokens.push({ event: seat.eventId, token: (await res.json()).token, id: seat.id });
+    }
+    const scanner = async () => {
+      await navigate(page, "Venue Ops");
+      await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
+    };
+    await scanner();
+    await page.getByRole("button", { name: "Gate staff", exact: true }).click();
+    await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
+    await page.getByLabel("Gate ID").fill("EAST-02");
+    const select = page.locator(".field-select");
+    const input = page.locator("textarea");
+    const queue = page.getByRole("button", { name: "Queue Offline" });
+    const verify = page.getByRole("button", { name: /1. Offline Verify/ });
+    for (const pass of tokens) {
+      await select.selectOption(pass.event);
+      await expect(page.getByText("Ed25519 public key")).toBeVisible();
+      await input.fill(pass.token);
+      await verify.click();
+      await expect(queue).toBeEnabled();
+      await input.fill("different");
+      await expect(queue).toBeDisabled();
+      await input.fill(pass.token);
+      await verify.click();
+      await queue.click();
+      await expect(queue).toBeDisabled();
+      await expect(input).toHaveValue("");
+    }
+    await page.reload();
+    await scanner();
+    await expect(page.getByLabel("Gate ID")).toHaveValue("EAST-02");
+    await select.selectOption(second);
+    await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
+    await select.selectOption(first);
+    const batch = tokens.filter((x) => x.event === first);
+    await page.route("**/gate/sync-batch", (route) => route.fulfill({
+      json: { syncedCount: 1, rejectedCount: 1, conflictCount: 0, results: [
+        { status: "SYNCED", ticketId: batch[0].id }, { status: "REJECTED", reasonCode: "TOKEN_EXPIRED" }
+      ] }
+    }));
+    const submitted = page.waitForRequest("**/gate/sync-batch");
+    await page.getByText("Sync 2 Offline Scans").click();
+    expect((await submitted).postDataJSON().scans.every((scan: { gateId: string }) => scan.gateId === "EAST-02")).toBe(true);
+    expect((await submitted).postDataJSON().scans.map((s: { token: string }) => s.token)).toEqual(batch.map((s) => s.token));
+    await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
+    await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
+    await select.selectOption(second);
+    await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
+    await expect(page.locator(".ops-grid-2").getByRole("alert")).toHaveCount(0);
+    await page.unroute("**/gate/sync-batch");
+    await page.getByText("Sync 1 Offline Scans").click();
+    await expect(page.getByText("Sync 1 Offline Scans")).toHaveCount(0);
+    await expect(page.getByText("Checked in: 1")).toBeVisible();
+    await select.selectOption(first);
+    await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
+    const gate = page.getByLabel("Gate ID");
+    const sync = page.getByText("Sync 1 Offline Scans");
+    const conflict = page.locator(".ops-grid-2").getByRole("alert");
+    await gate.fill("WEST-03");
+    await expect(sync).toHaveCount(0);
+    await expect(conflict).toHaveCount(0);
+    await gate.fill("EAST-02");
+    await expect(conflict).toContainText("TOKEN_EXPIRED");
+    await input.fill("previous operator");
+    await page.getByRole("button", { name: "Organizer", exact: true }).click();
+    await expect(gate).toHaveValue("GATE-1");
+    await expect(input).toHaveValue("");
+    await gate.fill("EAST-02");
     await expect(page.getByText("Ed25519 public key")).toBeVisible();
-    await input.fill(pass.token);
-    await verify.click();
-    await expect(queue).toBeEnabled();
-    await input.fill("different");
-    await expect(queue).toBeDisabled();
-    await input.fill(pass.token);
-    await verify.click();
-    await queue.click();
-    await expect(queue).toBeDisabled();
-  }
-  await page.reload();
-  await scanner();
-  await expect(page.getByLabel("Gate ID")).toHaveValue("EAST-02");
-  await select.selectOption(second);
-  await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
-  await select.selectOption(first);
-  const batch = tokens.filter((x) => x.event === first);
-  await page.route("**/gate/sync-batch", (route) => route.fulfill({
-    json: { syncedCount: 1, rejectedCount: 1, conflictCount: 0, results: [
-      { status: "SYNCED", ticketId: batch[0].id }, { status: "REJECTED", reasonCode: "TOKEN_EXPIRED" }
-    ] }
-  }));
-  const submitted = page.waitForRequest("**/gate/sync-batch");
-  await page.getByText("Sync 2 Offline Scans").click();
-  expect((await submitted).postDataJSON().scans.every((scan: { gateId: string }) => scan.gateId === "EAST-02")).toBe(true);
-  expect((await submitted).postDataJSON().scans.map((s: { token: string }) => s.token)).toEqual(batch.map((s) => s.token));
-  await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
-  await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
-  await select.selectOption(second);
-  await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
-  await expect(page.locator(".ops-grid-2").getByRole("alert")).toHaveCount(0);
-  await page.unroute("**/gate/sync-batch");
-  await page.getByText("Sync 1 Offline Scans").click();
-  await expect(page.getByText("Sync 1 Offline Scans")).toHaveCount(0);
-  await expect(page.getByText("Checked in: 1")).toBeVisible();
-  await select.selectOption(first);
-  await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
+    await expect(sync).toHaveCount(0);
+    await expect(conflict).toHaveCount(0);
+    await page.getByRole("button", { name: "Gate staff", exact: true }).click();
+    await expect(conflict).toContainText("TOKEN_EXPIRED");
+    await expect(sync).toBeVisible();
+    expect(await page.evaluate(() => Object.values(localStorage).some(value => value.includes("FP1.")))).toBe(false);
+
+    // The response belongs to a previous scanner session even when the same
+    // employee reopens the same gate before the request finishes.
+    let release!: () => void;
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/gate/sync-batch", async route => {
+      await pause;
+      await route.fulfill({ json: {
+        syncedCount: 1, rejectedCount: 0, conflictCount: 0,
+        results: [{ status: "SYNCED", ticketId: batch[1].id, gateId: "EAST-02" }]
+      } });
+    }, { times: 1 });
+    const delayed = page.waitForRequest("**/gate/sync-batch");
+    try {
+      await sync.click();
+      await delayed;
+      await navigate(page, "Tickets");
+      await expect(input).toHaveCount(0);
+      await scanner();
+      await expect(conflict).toContainText("TOKEN_EXPIRED");
+    } finally {
+      release();
+    }
+    await expect(sync).toBeEnabled();
+    await expect(conflict).toContainText("TOKEN_EXPIRED");
+
+    // No operator can silently adopt a v1 queue with no ownership information.
+    await page.evaluate(() => localStorage.setItem("fairfirst.gate.v1", JSON.stringify([{ ticketId: "unscoped" }])));
+    await page.reload();
+    await scanner();
+    await expect(page.getByText(/Older scans have no recorded operator/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Commit Entry/ })).toBeDisabled();
+    expect(await page.evaluate(() => localStorage.getItem("fairfirst.gate.v1"))).toBe('[{"ticketId":"unscoped"}]');
+  });
 });
 
 test("mobile checkout localizes region, quantity, status and controls in all five languages", async ({ page }, info) => {

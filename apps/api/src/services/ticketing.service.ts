@@ -119,6 +119,7 @@ export class TicketingService {
       const createdAt = this.hosting
         ? await checkEventAllowance(tx, this.hosting, databaseCompany(this.db))
         : undefined;
+      if (!(input.startsAt.getTime() > Date.now())) throw new Error("Event start must be in the future.");
       const [createdEvent] = await tx
         .insert(events)
         .values({
@@ -233,10 +234,11 @@ export class TicketingService {
       && input.requestedQuantity > 0 ? input.requestedQuantity : 0;
     const [row] = (await this.db.execute(sql`
       WITH locked AS (
-        SELECT id, allocation, lottery_status, policy_config FROM events
+        SELECT id, starts_at, allocation, lottery_status, policy_config FROM events
         WHERE id = ${input.eventId} FOR SHARE
       ), candidate AS MATERIALIZED (
         SELECT e.id AS event_id, e.allocation, e.lottery_status, t.id AS tier_id,
+          e.starts_at > clock_timestamp() AS before_start,
           i.id AS fan_id, i.role, i.is_banned,
           (e.policy_config->>'maxTicketsPerIdentity')::int AS quota,
           e.policy_config->>'identityVerificationLevel' AS required,
@@ -252,7 +254,7 @@ export class TicketingService {
         INSERT INTO lottery_entries (id, event_id, tier_id, identity_id, requested_quantity)
         SELECT ${id}, event_id, tier_id, fan_id, ${quantity}
         FROM checked
-        WHERE allocation = 'LOTTERY' AND lottery_status = 'OPEN' AND NOT is_banned AND verified
+        WHERE allocation = 'LOTTERY' AND lottery_status = 'OPEN' AND before_start AND NOT is_banned AND verified
           AND tier_id IS NOT NULL AND ${quantity} BETWEEN 1 AND quota
         ON CONFLICT (event_id, identity_id) DO NOTHING
         RETURNING created_at
@@ -264,7 +266,7 @@ export class TicketingService {
       throw new Error("Identity not found.");
     }
     if (row.event_id == null) throw new Error(`Event not found: ${input.eventId}`);
-    if (row.allocation !== "LOTTERY" || row.lottery_status !== "OPEN")
+    if (row.allocation !== "LOTTERY" || row.lottery_status !== "OPEN" || !row.before_start)
       throw new Error("Lottery registration window is already closed for this event.");
     if (row.is_banned) throw new Error("Identity is suspended by anti-scalping risk controls.");
     if (!row.verified) throw new Error(`Event requires ${row.required}, identity has ${row.actual}.`);
@@ -295,6 +297,7 @@ export class TicketingService {
         .orderBy(ticketTiers.id)
         .for("update");
 
+      if (ev.startsAt.getTime() <= Date.now()) throw new Error("Lottery draw closed at event start.");
       const proofs = [];
 
       for (const tier of tiers) {
@@ -427,6 +430,9 @@ export class TicketingService {
   ) {
     const quote = await this.lotteryQuote(input);
     const { entry, ev, subtotalCents } = quote;
+    // A verified checkout can arrive after the deadline. Only a new claim
+    // (including a free claim) needs to start before the event.
+    if (!confirmed && ev.startsAt.getTime() <= Date.now()) throw new Error("Lottery claims are closed.");
     if (confirmed && (confirmed.amountCents !== subtotalCents || confirmed.currency !== ev.currency)) {
       throw new Error("Reservation price has changed.");
     }
@@ -506,6 +512,8 @@ export class TicketingService {
     const quote = await this.primaryQuote(selection, mode);
     let used = false;
     const issue = async (charge?: ChargeResult) => {
+      if (mode !== "settle" && quote.ev.startsAt.getTime() <= Date.now())
+        throw new Error("Direct sales are closed.");
       if (used || !quote.withinLimit) throw new Error("Invalid ticket reservation.");
       if (quote.tier.allocatedCount + selection.quantity > quote.tier.totalCapacity)
         throw new Error("Not enough tickets available.");

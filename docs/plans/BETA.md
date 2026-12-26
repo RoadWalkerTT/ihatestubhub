@@ -42,6 +42,27 @@ The PostgreSQL exercise uses observed row locks to order competing claims, expir
 
 In a separate restart check, the built API opened a disposable PGlite database containing an overdue invitation. Its scheduled worker restored the seat without an administrator request. Reopening storage confirmed the closed invitation, one new credential version, one recovery audit entry and the original order. These results cover the maintenance branch only.
 
+## v0.7.1 event and venue checks
+
+For step C, use synthetic accounts and simulated payments. Start with the same local prerequisites as step B. Run the browser tests against the newly built API and website.
+
+```sh
+npm run build
+npm run typecheck
+npm run test:transfer-races
+npm test
+npm run test:e2e
+```
+
+1. Check the [sales deadlines](../ORGANIZER.md#sales-deadlines) in the API and an open browser tab. Cross the event start during review and the exchange close during a failed charge. No new sale or replacement charge may start after its deadline. A previously paid checkout must still reconcile once.
+2. Choose a venue in another time zone. Check that a skipped time is rejected and both occurrences of a repeated time display their offsets. Compare the published time on the event card, embed, purchase screen and ticket in a browser set to a different time zone.
+3. On a [shared scanner](../VENUE_SCANNING.md#recover-a-queue-on-a-shared-scanner), switch sites, employees, events and gates with a scan pending. Delay a sync response across a switch. Only the original operator in the matching context may see or retry that scan. Verify that recovering an older assigned queue requires an explicit action.
+4. Use only the keyboard to skip navigation, select a ticket, review a purchase, switch wallet tabs and open a transfer or resale dialog. Check the focus position, accessible names, alerts and Escape behavior. If the selected event disappears at closing, focus should return to the search field.
+
+**Step C local result.** The build, type checks, 386 workspace tests, 15 PostgreSQL race orderings and 91 Chromium tests passed. The tests used simulated providers and browser scanners. They included a slow payment lookup, a failed charge crossing the exchange deadline, a delayed sync response after reopening a scanner and a half-hour daylight saving transition.
+
+**Manual follow-up.** Repeat the keyboard path with VoiceOver or NVDA and listen for the selected seat, quantity, closing notice and any dialog error. On a physical scanner, repeat the account switch and reconnect before retiring the device. Record outcomes and counts only.
+
 ## Fan purchase flow
 
 The [P2.4 implementation](../../ROADMAP.md#p24-fan-experience) has passed local scripted checks. Repeat these suites from a built checkout with Chromium and OpenSSL installed. Run the [participant trial](../FAN_TRIAL.md) separately.

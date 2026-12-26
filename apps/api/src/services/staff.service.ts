@@ -188,8 +188,9 @@ export async function revokeAssignment(db: AppDb, id: string) {
   return row && { id: row.id };
 }
 
-export function activeAssignment(staffId: string, eventId: string, gateId?: string) {
+export function activeAssignment(staffId: string, eventId: string, gateId?: string, assignmentId?: string) {
   return and(
+    assignmentId ? eq(grants.id, assignmentId) : undefined,
     eq(grants.staffId, staffId),
     eq(grants.eventId, eventId),
     gateId === undefined ? undefined : eq(grants.gateId, gateId),
@@ -198,10 +199,10 @@ export function activeAssignment(staffId: string, eventId: string, gateId?: stri
   );
 }
 
-export async function assignedGates(db: AppDb, staffId: string, eventId: string) {
+export async function assignedGates(db: AppDb, staffId: string, eventId: string, assignmentId?: string) {
   const rows = await db
     .select({ gateId: grants.gateId })
     .from(grants)
-    .where(activeAssignment(staffId, eventId));
+    .where(activeAssignment(staffId, eventId, undefined, assignmentId));
   return new Set(rows.map((row) => row.gateId));
 }

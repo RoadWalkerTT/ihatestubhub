@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POLICY_PRESETS } from "@ihatestubhub/core";
+import { exchangeCloseTimeMs, POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { StripePaymentAdapter } from "../adapters/payment.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
@@ -11,6 +11,7 @@ import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import {
   exchangeListings,
   exchangePayments,
+  events,
   identities,
   ticketAuditEvents,
   orders,
@@ -75,6 +76,7 @@ function provider() {
   });
   const retrieveRefund = vi.fn(async (id: string) => [...refunds.values()].find((r) => r.id === id));
   const retrieveSession = vi.fn(async (id: string) => sessions.get(id));
+  const retrieveIntent = vi.fn(async () => intent);
   const client = {
     customers: { create: async () => ({ id: "customer" }) },
     checkout: { sessions: { create, retrieve: retrieveSession, expire } },
@@ -84,7 +86,7 @@ function provider() {
     },
     paymentIntents: {
       create: charge,
-      retrieve: async () => intent,
+      retrieve: retrieveIntent,
       confirm,
       cancel: async () => {
         intent.status = "canceled";
@@ -130,6 +132,7 @@ function provider() {
     refunds,
     retrieveRefund,
     retrieveSession,
+    retrieveIntent,
     update: (status: string) => {
       intent.status = status;
     }
@@ -252,6 +255,92 @@ async function setup(deferred = false) {
 }
 
 describe("P0 payment recovery", () => {
+  it("rechecks the live exchange window when a completed setup waits to match", async () => {
+    const { db, stripe, exchange, auto, list, buyer } = await setup();
+    const id = await auto();
+    expect((await list()).status).toBe(201);
+    stripe.complete(id);
+    const [event] = await db.select().from(events);
+    const close = exchangeCloseTimeMs(event!.startsAt, event!.policyConfig);
+    const match = exchange.tryMatchPool.bind(exchange);
+    vi.useFakeTimers({ toFake: ["Date"], now: close - 1 });
+    try {
+      vi.spyOn(exchange, "tryMatchPool").mockImplementationOnce((...args) => {
+        vi.setSystemTime(close);
+        return match(...args);
+      });
+      expect(await exchange.checkout!.status(id, buyer.id)).toMatchObject({ status: "READY" });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "OPEN" }]);
+    expect(await db.select().from(exchangePayments)).toMatchObject([{ kind: "SETUP" }]);
+    expect(stripe.charge).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm Auto-Buy if the Stripe intent lookup crosses the reservation deadline", async () => {
+    const { db, stripe, auto, webhook, list } = await setup();
+    const id = await auto();
+    stripe.complete(id);
+    await webhook(id);
+    const read = stripe.retrieveIntent.getMockImplementation()!;
+    const clock = vi.spyOn(Date, "now");
+    try {
+      stripe.retrieveIntent.mockImplementationOnce(async () => {
+        const intent = await read();
+        const [listing] = await db.select().from(exchangeListings);
+        clock.mockReturnValue(listing!.lockExpiresAt!.getTime());
+        return intent;
+      });
+      expect((await list()).status).toBe(201);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(stripe.retrieveIntent).toHaveBeenCalledTimes(2);
+    expect(stripe.confirm).not.toHaveBeenCalled();
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "LOCKED" }]);
+  });
+
+  it("closes an older manual offer and enrollment at the event cutoff despite a later hold deadline", async () => {
+    const { db, stripe, manual, join, other, buyer } = await setup();
+    const { id } = await manual();
+    await db.update(events).set({ startsAt: new Date(Date.now() - 31 * 60_000) });
+    expect((await join(other)).status).toBe(400);
+    stripe.behavior.expire = false;
+    expect(await (await buyer.status(id)).json()).toEqual({ checkoutId: id, kind: "MANUAL", status: "PENDING" });
+    stripe.behavior.expire = true;
+    expect(await (await buyer.status(id)).json()).toMatchObject({ status: "EXPIRED" });
+    expect(await db.select().from(orders)).toHaveLength(1);
+  });
+
+  it("does not activate a pending hosted setup after the exchange closes", async () => {
+    const { db, stripe, auto, webhook } = await setup();
+    const id = await auto();
+    stripe.complete(id);
+    await db.update(events).set({ startsAt: new Date(Date.now() - 31 * 60_000) });
+    await webhook(id);
+    expect(await db.select().from(exchangePayments)).toMatchObject([{ kind: "SETUP", status: "EXPIRED" }]);
+    expect(await db.select().from(waitlistEntries)).toMatchObject([{ status: "EXPIRED", autoBuySetupIntentId: null }]);
+    expect(stripe.charge).not.toHaveBeenCalled();
+  });
+
+  it("does not reconfirm an automatic payment after the event cutoff even if its hold remains open", async () => {
+    const { db, stripe, auto, webhook, list, exchange, later } = await setup();
+    const id = await auto();
+    stripe.complete(id);
+    await webhook(id);
+    stripe.behavior.confirm = "requires_confirmation";
+    await list();
+    expect(stripe.confirm).toHaveBeenCalledTimes(1);
+    await db.update(events).set({ startsAt: new Date(Date.now() - 31 * 60_000) });
+    stripe.behavior.confirm = "succeeded";
+    await exchange.expireStaleOffers(later(1));
+    expect(stripe.confirm).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(orders)).toHaveLength(1);
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "OPEN" }]);
+  });
+
   it("refuses a stale manual reservation before creating a hosted checkout", async () => {
     const { db, stripe, list, join, buyer, ticket } = await setup();
     const { waitlistEntry } = waitlistBody.parse(await (await join()).json());

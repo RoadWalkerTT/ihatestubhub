@@ -16,6 +16,8 @@ import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import {
   directSales,
   authChallenges,
+  events,
+  hostedCheckouts,
   identities,
   lotteryEntries,
   orders,
@@ -151,12 +153,65 @@ async function venue(company = "venue", pgliteDataDir?: string) {
     changes,
     paid,
     create,
+    expire,
     retrieve,
     webhook,
     services,
     paymentAdapter
   };
 }
+
+describe("Hosted lottery cutoff", () => {
+  it("blocks new checkouts after start and closes a previously opened session without issuing tickets", async () => {
+    const v = await venue();
+    const first = await v.draw();
+    const second = await v.draw(8800, "second");
+    const { checkoutId } = await (await first.claim()).json() as { checkoutId: string };
+    await v.db.update(events).set({ startsAt: new Date(Date.now() - 1) });
+    expect((await second.claim()).status).toBe(400);
+    await v.services.expireOffers();
+    expect(v.expire).toHaveBeenCalledTimes(1);
+    expect(await (await first.status(checkoutId)).json()).toEqual({ checkoutId, status: "EXPIRED" });
+    expect((await first.claim()).status).toBe(400);
+    expect(v.create).toHaveBeenCalledTimes(1);
+    expect(await v.db.select().from(hostedCheckouts)).toMatchObject([{ status: "EXPIRED" }]);
+    expect(await v.db.select().from(tickets)).toEqual([]);
+  });
+
+  it("settles a payment confirmed before kickoff once when its callback arrives late", async () => {
+    const v = await venue();
+    const fan = await v.draw();
+    const { checkoutId } = await (await fan.claim()).json() as { checkoutId: string };
+    v.paid(checkoutId);
+    await v.db.update(events).set({ startsAt: new Date(Date.now() - 1) });
+    expect((await v.webhook(checkoutId)).ok).toBe(true);
+    expect((await v.webhook(checkoutId)).ok).toBe(true);
+    await v.services.expireOffers();
+    expect(await (await fan.status(checkoutId)).json()).toEqual({ checkoutId, status: "PAID" });
+    expect(v.create).toHaveBeenCalledTimes(1);
+    expect(await v.db.select().from(orders)).toHaveLength(1);
+    expect(await v.db.select().from(tickets)).toHaveLength(2);
+  });
+
+  it("expires an unbound attempt without opening another session, then accepts a verified late callback", async () => {
+    const v = await venue();
+    const fan = await v.draw();
+    v.create.mockRejectedValueOnce(new Error("Lost response"));
+    expect((await fan.claim()).ok).toBe(false);
+    const id = v.create.mock.calls[0]![0].client_reference_id!;
+    await v.db.update(events).set({ startsAt: new Date(Date.now() - 1) });
+    expect((await fan.claim()).status).toBe(400);
+    await v.services.expireOffers();
+    expect(await (await fan.status(id)).json()).toMatchObject({ status: "EXPIRED" });
+    expect(v.create).toHaveBeenCalledTimes(1);
+    expect(v.expire).not.toHaveBeenCalled();
+    v.paid(id);
+    expect((await v.webhook(id)).ok).toBe(true);
+    expect((await v.webhook(id)).ok).toBe(true);
+    expect(await (await fan.status(id)).json()).toMatchObject({ status: "PAID" });
+    expect(await v.db.select().from(orders)).toHaveLength(1);
+  });
+});
 
 describe("Company payment dashboard", () => {
   it("limits reads to finance and admin, checks revocation and isolates company references", async () => {

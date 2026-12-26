@@ -1,5 +1,5 @@
 import type { FairPassVerificationResult } from "@ihatestubhub/core";
-import { api, ApiError, type OfflineGateBundle } from "./api";
+import { api, ApiError, type OfflineGateBundle, type ScannerContext } from "./api";
 
 // A partial refresh must never replace the last usable offline data.
 export function validGateBundle(bundle: OfflineGateBundle, eventId: string) {
@@ -45,6 +45,7 @@ export function entryHold(operatorId: string, eventId: string, ticketId: string)
 }
 
 export async function submitGateEntry(input: {
+  scanner: ScannerContext;
   eventId: string;
   gateId: string;
   token: string;
@@ -61,7 +62,7 @@ export async function submitGateEntry(input: {
   }
 
   try {
-    const result = await api.gateCheckIn(eventId, token, gateId);
+    const result = await api.gateCheckIn(eventId, token, gateId, input.scanner);
     const { receipt } = result;
     if (result.admitted !== true || !result.ticketId || (assigned && result.ticketId !== ticketId) ||
       receipt?.eventId !== eventId || receipt.gateId !== gateId || receipt.ticketId !== result.ticketId ||

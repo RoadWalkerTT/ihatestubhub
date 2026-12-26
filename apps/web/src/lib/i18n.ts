@@ -47,6 +47,8 @@ export interface UiStrings {
   remaining: string;
   scanRetained: string;
   queueStorageError: string;
+  legacyScanWarning: string;
+  recoverLaneScans: string;
   cameraUnavailable: string;
   cameraFallback: string;
   staff: string;
@@ -123,6 +125,13 @@ export interface UiStrings {
   stepDoneTitle: string;
   stepDoneSub: string;
   selectTierLabel: string;
+  moreTickets: string;
+  fewerTickets: string;
+  drawBeacon: string;
+  salesClosed: string;
+  exchangeClosed: string;
+  skipToContent: string;
+  ticketSelection: string;
   qtyLabel: string;
   maxLimitNotePrefix: string;
   availableSeatsPrefix: string;
@@ -297,6 +306,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     cameraUnavailable: "Camera access is blocked. Allow camera access in this site's settings, then select Start Camera.",
     cameraFallback: "Camera scanning unavailable. Try again or paste the pass.",
     queueStorageError: "Local storage unavailable. Check the scan queue before continuing.",
+    legacyScanWarning: "Older scans have no recorded operator. Keep this browser’s data and ask a supervisor to reconcile the original admissions before scanning again.",
+    recoverLaneScans: "Recover my earlier scans for this gate",
     scanRetained: "Unconfirmed scans kept for review",
     remaining: "Seats left to review",
     invalidPrice: "Enter a valid price",
@@ -386,6 +397,13 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     stepDoneTitle: "4. Confirmed",
     stepDoneSub: "Your fair-value request is locked in with zero scalper fees",
     selectTierLabel: "Seat Level / Tier",
+    moreTickets: "Increase ticket quantity",
+    fewerTickets: "Decrease ticket quantity",
+    drawBeacon: "Public lottery beacon",
+    salesClosed: "Sales have closed for this event.",
+    exchangeClosed: "The resale window is closed.",
+    skipToContent: "Skip to main content",
+    ticketSelection: "Select ticket",
     qtyLabel: "# of tickets",
     maxLimitNotePrefix: "*Max tickets you can purchase:",
     availableSeatsPrefix: "Unallocated seats",
@@ -553,6 +571,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     cameraUnavailable: "相機權限已被拒絕。請在瀏覽器的網站設定中允許使用相機，再按「啟動相機」。",
     cameraFallback: "無法使用相機，請重試或貼上入場證。",
     queueStorageError: "無法儲存，請先確認掃描紀錄。",
+    legacyScanWarning: "舊驗票紀錄未標明驗票員。請保留此瀏覽器的資料，請主管核對原有入場紀錄後才繼續驗票。",
+    recoverLaneScans: "恢復我在此閘口的舊驗票紀錄",
     scanRetained: "未確認的掃描已保留",
     remaining: "尚待確認的座位",
     invalidPrice: "請輸入有效價格",
@@ -642,6 +662,13 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     stepDoneTitle: "4. 已完成登記",
     stepDoneSub: "您的官方原價排隊或抽籤登記已鎖定生效",
     selectTierLabel: "選擇票區",
+    moreTickets: "增加票數",
+    fewerTickets: "減少票數",
+    drawBeacon: "公開抽籤隨機值",
+    salesClosed: "此活動已截止售票。",
+    exchangeClosed: "目前不在轉售時段內。",
+    skipToContent: "跳至主要內容",
+    ticketSelection: "選擇門票",
     qtyLabel: "購買張數",
     maxLimitNotePrefix: "*每人限購上限：",
     availableSeatsPrefix: "未分配座位",
@@ -809,6 +836,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     cameraUnavailable: "Accès à la caméra bloqué. Autorisez la caméra dans les paramètres du site, puis sélectionnez « Caméra ».",
     cameraFallback: "Caméra indisponible. Réessayez ou collez le billet.",
     queueStorageError: "Stockage indisponible. Vérifiez les scans.",
+    legacyScanWarning: "Anciens scans sans opérateur identifié. Conservez les données du navigateur et demandez au responsable de vérifier les entrées avant de reprendre.",
+    recoverLaneScans: "Récupérer mes scans précédents à cette porte",
     scanRetained: "Scans non confirmés conservés",
     remaining: "Places à confirmer",
     invalidPrice: "Indiquez un prix valide",
@@ -898,6 +927,13 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     stepDoneTitle: "4. Confirmé",
     stepDoneSub: "Votre demande au prix facial est enregistrée",
     selectTierLabel: "Catégorie",
+    moreTickets: "Augmenter le nombre de billets",
+    fewerTickets: "Réduire le nombre de billets",
+    drawBeacon: "Valeur publique du tirage",
+    salesClosed: "La vente pour cet événement est terminée.",
+    exchangeClosed: "La revente est fermée.",
+    skipToContent: "Aller au contenu principal",
+    ticketSelection: "Sélectionner ce billet",
     qtyLabel: "Nb de billets",
     maxLimitNotePrefix: "*Maximum par personne :",
     availableSeatsPrefix: "Places non attribuées",
@@ -1065,6 +1101,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     cameraUnavailable: "Kamerazugriff blockiert. Erlauben Sie den Kamerazugriff in den Website-Einstellungen und wählen Sie dann „Kamera“.",
     cameraFallback: "Kamerascan nicht verfügbar. Erneut versuchen oder Pass einfügen.",
     queueStorageError: "Speicher nicht verfügbar. Scans prüfen.",
+    legacyScanWarning: "Bei älteren Scans fehlt die Zuordnung zum Personal. Browserdaten behalten und vor weiteren Scans die Eintritte mit der Aufsicht prüfen.",
+    recoverLaneScans: "Meine früheren Scans an diesem Eingang wiederherstellen",
     scanRetained: "Unbestätigte Scans gespeichert",
     remaining: "Noch zu prüfen",
     invalidPrice: "Gültigen Preis eingeben",
@@ -1154,6 +1192,13 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     stepDoneTitle: "4. Bestätigt",
     stepDoneSub: "Deine Originalpreis-Anfrage wurde verbindlich gespeichert",
     selectTierLabel: "Kategorie",
+    moreTickets: "Ticketanzahl erhöhen",
+    fewerTickets: "Ticketanzahl verringern",
+    drawBeacon: "Öffentlicher Zufallswert der Verlosung",
+    salesClosed: "Der Verkauf für diese Veranstaltung ist beendet.",
+    exchangeClosed: "Der Weiterverkauf ist geschlossen.",
+    skipToContent: "Zum Hauptinhalt springen",
+    ticketSelection: "Ticket auswählen",
     qtyLabel: "Anzahl Tickets",
     maxLimitNotePrefix: "*Max. Tickets pro Person:",
     availableSeatsPrefix: "Unvergebene Plätze",
@@ -1321,6 +1366,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     cameraUnavailable: "カメラへのアクセスが拒否されました。ブラウザのサイト設定でカメラを許可し、「カメラ起動」を押してください。",
     cameraFallback: "カメラを利用できません。再試行するか、入場証を貼り付けてください。",
     queueStorageError: "保存できません。記録を確認してください。",
+    legacyScanWarning: "以前のスキャンに担当者の記録がありません。ブラウザのデータを保持し、責任者に入場記録の確認を依頼してから再開してください。",
+    recoverLaneScans: "このゲートでの自分の以前のスキャンを復元",
     scanRetained: "未確認の記録を保持しました",
     remaining: "残りの確認枚数",
     invalidPrice: "正しい金額を入力してください",
@@ -1410,6 +1457,13 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     stepDoneTitle: "4. 受付完了",
     stepDoneSub: "公式定価での申込・キャンセル待ち登録が完了しました",
     selectTierLabel: "席種・エリア",
+    moreTickets: "チケット枚数を増やす",
+    fewerTickets: "チケット枚数を減らす",
+    drawBeacon: "公開抽選用の乱数",
+    salesClosed: "このイベントの販売は終了しました。",
+    exchangeClosed: "現在はリセール期間外です。",
+    skipToContent: "メインコンテンツへ移動",
+    ticketSelection: "チケットを選択",
     qtyLabel: "チケット枚数",
     maxLimitNotePrefix: "*お一人様の上限枚数：",
     availableSeatsPrefix: "未割当の座席",

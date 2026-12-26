@@ -1,15 +1,18 @@
 "use client";
 
+import { useSaleDeadline } from "@/lib/useSaleDeadline";
+import { resaleTier } from "@/lib/catalog";
 import { PosterArt, useSite } from "./Site";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IdentityVerification } from "./IdentityVerification";
-import { calculateResaleBreakdown, createLotteryCommitment, meetsVerificationLevel } from "@ihatestubhub/core";
+import { calculateResaleBreakdown, createLotteryCommitment, exchangeCloseTimeMs, meetsVerificationLevel } from "@ihatestubhub/core";
 import {
   formatCents,
   type EventRecord,
   type IdentityRecord
 } from "@/lib/api";
 import type { OperationsText } from "@/lib/operations-messages";
+import { formatVenueTime } from "@/lib/venue-time";
 import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import {
   CheckCircleIcon,
@@ -99,9 +102,36 @@ export function MarketplaceView({
     [events, selectedSlug]
   );
 
+  const chosenTier = selectedEvent?.tiers.find(tier => tier.id === chosenTierId);
+  const activeTier = chosenTier ?? selectedEvent?.tiers[0];
+  const directEvent = selectedEvent?.allocation === "DIRECT";
+  // Only issued inventory opens the resale queue. Holds can expire.
+  const resale = directEvent && !!activeTier && resaleTier(activeTier);
+  const waitlist = resale || (!directEvent && selectedEvent?.lotteryStatus === "DRAWN");
+  const deadline = !selectedEvent ? NaN : waitlist
+    ? exchangeCloseTimeMs(new Date(selectedEvent.startsAt), selectedEvent.policyConfig)
+    : Date.parse(selectedEvent.startsAt);
+  const closed = !useSaleDeadline(deadline);
+  const search = useRef<HTMLInputElement>(null);
+  // A focused card can expire while the fan is browsing by keyboard.
+  const posterRef = useCallback((card: HTMLButtonElement | null) => {
+    if (!card) return;
+    return () => {
+      if (document.activeElement === card) search.current?.focus();
+    };
+  }, []);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const lastPoster = useRef<string | null>(null);
   useEffect(() => {
-    if (selectedSlug) window.scrollTo({ top: 0, behavior: "instant" });
-  }, [selectedSlug, step]);
+    if (loading) return;
+    if (selectedSlug && stepHeading.current) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      stepHeading.current.focus({ preventScroll: true });
+    } else if (!selectedSlug && lastPoster.current) {
+      (document.getElementById(lastPoster.current) ?? search.current)?.focus();
+      lastPoster.current = null;
+    }
+  }, [loading, selectedSlug, step]);
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -118,8 +148,10 @@ export function MarketplaceView({
   }, [events, searchQuery, regionFilter]);
 
   function openEventSelection(ev: EventRecord) {
+    lastPoster.current = "poster-" + ev.id;
     setConsent("");
-    setChosenTierId(ev.tiers[0]?.id ?? "");
+    const resaleOnly = ev.allocation === "DIRECT" && Date.now() >= Date.parse(ev.startsAt);
+    setChosenTierId((resaleOnly ? ev.tiers.find(resaleTier) : ev.tiers[0])?.id ?? "");
     setQuantity(1);
     setStep(2);
     setAuditVerifiedEventId(null);
@@ -130,14 +162,8 @@ export function MarketplaceView({
   // 4-STEP TICKET SELECTION FLOW (Matches Screenshot #4!)
   // ========================================================
   if (loading) return <div className="page-container" role="status">{t.loadingEvents}</div>;
-  if (selectedEvent) {
-    const directEvent = selectedEvent.allocation === "DIRECT";
-    const chosenTier = selectedEvent.tiers.find(tier => tier.id === chosenTierId);
-    const activeTier = chosenTier ?? selectedEvent.tiers[0]!;
-    // Pending holds can expire. Only issued inventory opens the resale queue.
-    const resale = directEvent && activeTier.faceValueCents > 0 && activeTier.allocatedCount >= activeTier.totalCapacity;
+  if (selectedEvent && activeTier) {
     const direct = directEvent && !resale;
-    const waitlist = resale || selectedEvent.lotteryStatus === "DRAWN";
     const required = selectedEvent.policyConfig.identityVerificationLevel;
     const needsVerification = sessionIdentity?.role === "FAN" &&
       !meetsVerificationLevel(sessionIdentity.verificationLevel, required);
@@ -156,13 +182,13 @@ export function MarketplaceView({
     ) : null;
     const buyerTotal = breakdown?.buyerPaysCents ?? primaryTotal;
     const offerKey = JSON.stringify([
-      selectedEvent.id, activeTier.id, count, buyerTotal, selectedEvent.currency, waitlist, direct, required
+      selectedEvent.id, activeTier.id, count, buyerTotal, selectedEvent.currency, waitlist, direct, required, deadline
     ]);
     const changed = review?.key !== offerKey || unavailable;
     const autoBuy = consent === offerKey;
 
     async function handleConfirmOrder() {
-      if (changed || !review || !sessionIdentity) return;
+      if (changed || !review || !sessionIdentity || !activeTier || !(Date.now() < deadline)) return;
       if (direct) {
         await onPurchase(selectedEvent!, activeTier.id, count, buyerTotal, review.requestId);
         return;
@@ -188,9 +214,10 @@ export function MarketplaceView({
             >
               <ChevronLeftIcon size={18} />
             </button>
-            <strong className="display" style={{ fontSize: 17, color: "var(--navy-900)" }}>
+            <h1 key={step} ref={stepHeading} tabIndex={-1} className="display" style={{ fontSize: 17, color: "var(--navy-900)", margin: 0 }}>
               {t.ticketSelectionTitle}
-            </strong>
+              <span className="visually-hidden"> · {step === 2 ? t.stepAddTicketsTitle : step === 3 ? t.stepReviewTitle : t.stepDoneTitle}</span>
+            </h1>
             <button
               type="button"
               className="circle-icon-btn"
@@ -202,7 +229,7 @@ export function MarketplaceView({
           </div>
 
           {!directEvent && <div className="stepper-progress-band">
-            <div className="stepper-dots" aria-label={t.ticketSelectionTitle}>
+            <div className="stepper-dots" aria-hidden="true">
               <span className="step-node done">1</span>
               <span className="step-line done" />
               <span className={`step-node ${step >= 2 ? "active" : ""}`}>2</span>
@@ -221,6 +248,7 @@ export function MarketplaceView({
 
           <div className="selection-navy-stage">
             <div className="selection-white-card">
+              {closed && step !== 4 && <p role="alert" className="work-error">{waitlist ? t.exchangeClosed : t.salesClosed}</p>}
               <div className="floating-count-badge">
                 <span style={{ fontSize: 16 }}>{count}</span>
                 <span>{count === 1 ? t.ticket : t.ticketPlural}</span>
@@ -242,15 +270,9 @@ export function MarketplaceView({
                     </h2>
                     <div style={{ fontSize: 14, color: "var(--text-secondary)", marginTop: 4 }}>
                       {selectedEvent.venueName} · {selectedEvent.city} ·{" "}
-                      {new Date(selectedEvent.startsAt).toLocaleString(t.intlLocale, {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        timeZone: selectedEvent.timeZone ?? undefined,
-                        timeZoneName: "shortOffset"
-                      })}
+                      <time dateTime={selectedEvent.startsAt}>
+                        {formatVenueTime(selectedEvent.startsAt, t.intlLocale, selectedEvent.timeZone)}
+                      </time>
                     </div>
                   </div>
 
@@ -324,22 +346,24 @@ export function MarketplaceView({
                       </div>
                     </div>
 
-                    <div className="qty-stepper">
+                    <div className="qty-stepper" role="group" aria-label={t.qtyLabel}>
                       <button
                         type="button"
                         className="qty-btn"
-                        disabled={count <= 1}
+                        aria-label={t.fewerTickets}
+                        disabled={closed || count <= 1}
                         onClick={() => { setChosenTierId(activeTier.id); setQuantity(count - 1); }}
                       >
                         -
                       </button>
-                      <strong style={{ minWidth: 22, textAlign: "center", fontSize: 16 }}>
+                      <strong aria-live="polite" aria-atomic="true" style={{ minWidth: 22, textAlign: "center", fontSize: 16 }}>
                         {count}
                       </strong>
                       <button
                         type="button"
                         className="qty-btn"
-                        disabled={count >= maxLimit || (direct && count >= Math.min(allowance, remainingSeats))}
+                        aria-label={t.moreTickets}
+                        disabled={closed || count >= maxLimit || (direct && count >= Math.min(allowance, remainingSeats))}
                         onClick={() => { setChosenTierId(activeTier.id); setQuantity(count + 1); }}
                       >
                         +
@@ -397,8 +421,9 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn navy"
-                      disabled={unavailable}
+                      disabled={closed || unavailable}
                       onClick={() => {
+                        if (!(Date.now() < deadline)) return;
                         setChosenTierId(activeTier.id);
                         setQuantity(count);
                         setReview({ key: offerKey, requestId: crypto.randomUUID() });
@@ -493,7 +518,7 @@ export function MarketplaceView({
                   {changed && <p role="alert">{direct && count > allowance ? work.limit + " " + allowance : work.selectionChanged}</p>}
                   {direct && buyerTotal > 0 && <p className="purchase-rules">{work.holdInfo}</p>}
                   {needsVerification && !onVerificationChange && <p role="alert">{t.verificationUnavailable}</p>}
-                  {needsVerification && onVerificationChange && (
+                  {!closed && needsVerification && onVerificationChange && (
                     <IdentityVerification
                       key={sessionIdentity.id}
                       identity={sessionIdentity}
@@ -513,9 +538,13 @@ export function MarketplaceView({
                     <button
                       type="button"
                       className="pill-btn green"
-                      disabled={busy || changed || needsVerification || (waitlist && !breakdown) ||
+                      disabled={closed || busy || changed || needsVerification || (waitlist && !breakdown) ||
                         (!!sessionIdentity && sessionIdentity.role !== "FAN")}
-                      onClick={() => sessionIdentity ? void handleConfirmOrder() : onSignIn()}
+                      onClick={() => {
+                        if (!(Date.now() < deadline)) return;
+                        if (sessionIdentity) void handleConfirmOrder();
+                        else onSignIn();
+                      }}
                     >
                       {!sessionIdentity ? work.signInContinue : direct
                         ? buyerTotal ? work.buyTickets + " · " + formatCents(buyerTotal, selectedEvent.currency, t.intlLocale)
@@ -601,13 +630,16 @@ export function MarketplaceView({
             <div className="market-search-input-wrap">
               <SearchIcon size={18} />
               <input
+                ref={search}
                 className="market-search-input"
+                aria-label={t.searchPlaceholder}
                 placeholder={t.searchPlaceholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            <span className="pill-btn navy sm" style={{ pointerEvents: "none" }}>
+            <span className="pill-btn navy sm" aria-live="polite" aria-atomic="true" style={{ pointerEvents: "none" }}>
+              <span className="visually-hidden">{t.featuredEventsTitle} </span>
               {filteredEvents.length}
             </span>
           </div>
@@ -618,6 +650,7 @@ export function MarketplaceView({
                 key={r.key}
                 type="button"
                 className={`region-chip ${regionFilter === r.key ? "active" : ""}`}
+                aria-pressed={regionFilter === r.key}
                 onClick={() => setRegionFilter(r.key)}
               >
                 {r.label}
@@ -643,6 +676,8 @@ export function MarketplaceView({
             return (
               <button
                 key={ev.id}
+                ref={posterRef}
+                id={"poster-" + ev.id}
                 type="button"
                 className={`event-poster-card ${posterThemeClass(ev.policyConfig.jurisdictionCode)}`}
                 onClick={() => openEventSelection(ev)}
@@ -665,11 +700,7 @@ export function MarketplaceView({
                     <div className="poster-title">{ev.name}</div>
                     <div className="poster-venue">
                       {ev.venueName} ·{" "}
-                      {new Date(ev.startsAt).toLocaleDateString(t.intlLocale, {
-                        month: "short",
-                        day: "numeric",
-                        weekday: "short"
-                      })}
+                      <time dateTime={ev.startsAt}>{formatVenueTime(ev.startsAt, t.intlLocale, ev.timeZone, "day")}</time>
                     </div>
                   </div>
 

@@ -4,6 +4,7 @@ import {
   assertResalePriceAllowed,
   assertValidTicketTransition,
   calculateResaleBreakdown,
+  exchangeCloseTimeMs,
   isExchangeWindowOpen,
   selectSettlementRoute,
   type TicketStatus
@@ -153,6 +154,8 @@ export class ExchangeService {
         )
         .returning();
       if (!listed) throw new Error("Ticket already reserved.");
+      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, input.now ?? new Date()))
+        throw new Error("Official face-value exchange window is currently closed for this event.");
 
       await tx.insert(exchangeListings).values({
         id: listingId,
@@ -179,7 +182,7 @@ export class ExchangeService {
       });
     });
 
-    const matchOutcome = await this.tryMatchPool(tkt.eventId, tkt.tierId, now);
+    const matchOutcome = await this.tryMatchPool(tkt.eventId, tkt.tierId, input.now);
     const [listing] = await this.db
       .select()
       .from(exchangeListings)
@@ -255,9 +258,11 @@ export class ExchangeService {
     if (this.paymentAdapter.hostedCheckout) {
       throw new Error("Use the hosted exchange workflow for Stripe.");
     }
-    const now = input.now ?? new Date();
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId));
     if (!ev) throw new Error("Event not found.");
+    // The queue can form before the pool opens, including after a lottery draw.
+    const closesAt = exchangeCloseTimeMs(ev.startsAt, ev.policyConfig);
+    if ((input.now?.getTime() ?? Date.now()) >= closesAt) throw new Error("Waitlist unavailable.");
     if (ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
 
     if (ev.allocation === "DIRECT") {
@@ -315,6 +320,7 @@ export class ExchangeService {
       });
       setupIntentId = setup.setupIntentId;
     }
+    if ((input.now?.getTime() ?? Date.now()) >= closesAt) throw new Error("Waitlist unavailable.");
 
     if (current) {
       // Legacy group requests are skipped by matching until the fan explicitly
@@ -324,7 +330,7 @@ export class ExchangeService {
         .where(and(eq(waitlistEntries.id, current.id), eq(waitlistEntries.status, "WAITING")))
         .returning();
       if (!updated) throw new Error("Waitlist position changed. Refresh your wallet.");
-      const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
+      const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, input.now);
       const [refreshed] = await this.db.select().from(waitlistEntries)
         .where(eq(waitlistEntries.id, current.id));
       return { waitlistEntry: refreshed!, matchOutcome };
@@ -350,7 +356,7 @@ export class ExchangeService {
       })
       .returning();
 
-    const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, now);
+    const matchOutcome = await this.tryMatchPool(input.eventId, input.tierId, input.now);
 
     const [refreshed] = await this.db
       .select()
@@ -370,23 +376,24 @@ export class ExchangeService {
   async tryMatchPool(
     eventId: string,
     tierId: string,
-    now = new Date()
+    at?: Date
   ): Promise<ExchangeMatchOutcome> {
     if (this.distributedLock) {
       return this.distributedLock.withLock(`match:${eventId}:${tierId}`, 10_000, () =>
-        this.executeMatchPool(eventId, tierId, now)
+        this.executeMatchPool(eventId, tierId, at)
       );
     }
-    return this.executeMatchPool(eventId, tierId, now);
+    return this.executeMatchPool(eventId, tierId, at);
   }
 
   private async executeMatchPool(
     eventId: string,
     tierId: string,
-    now = new Date()
+    at?: Date
   ): Promise<ExchangeMatchOutcome> {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!ev || (this.checkout && !isExchangeWindowOpen(ev.startsAt,ev.policyConfig,now))) return { matched: false };
+    const now = at ?? new Date();
+    if (!ev || !isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) return { matched: false };
     if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
 
     // Phase A: Acquire atomic match reservation
@@ -447,7 +454,9 @@ export class ExchangeService {
       )?.entry;
       if (!buyerEntry) return null;
 
-      const lockExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+      const lockExpiresAt = new Date(Math.min(
+        now.getTime() + 15 * 60_000, exchangeCloseTimeMs(ev.startsAt, ev.policyConfig)
+      ));
       const attempt =
         this.checkout && buyerEntry.autoBuySetupIntentId
           ? await this.checkout.reserveAuto(tx, ev, listing, buyerEntry, now)
@@ -467,6 +476,8 @@ export class ExchangeService {
         .set({ status: "MATCHING_LOCKED", updatedAt: now })
         .where(poolSource(tx, listing, "LISTED_IN_POOL")).returning();
       if (!locked) throw new Error("Seller ticket changed before reservation.");
+      if (lockExpiresAt.getTime() <= (at?.getTime() ?? Date.now()))
+        throw new Error("Exchange reservation expired while waiting for the seat.");
 
       await tx
         .update(waitlistEntries)
@@ -482,7 +493,7 @@ export class ExchangeService {
 
     if (this.checkout && reservation.attempt) {
       // A transport failure leaves the seat reserved for the recovery worker.
-      const result = await this.checkout.reconcile(reservation.attempt, now).catch(() => null);
+      const result = await this.checkout.reconcile(reservation.attempt, at).catch(() => null);
       return {
         matched: true,
         mode: result?.status === "PAID" ? "AUTO_BUY_SETTLED" : "PAYMENT_PENDING",
@@ -506,7 +517,7 @@ export class ExchangeService {
       listing,
       buyerEntry,
       useOffSessionSetupIntent: true,
-      now
+      at
     });
   }
 
@@ -583,10 +594,12 @@ export class ExchangeService {
           eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
       if (!row) throw new Error("Offer already claimed or released.");
       await this.verifyManualHold(tx, row, buyerEntry.identityId, input.now);
+      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, input.now ?? new Date()))
+        throw new Error("Waitlist offer reservation has expired.");
       return row;
     });
     const outcome = await this.settleLockedExchange({
-      ev, listing: reserved, buyerEntry, useOffSessionSetupIntent: false, now
+      ev, listing: reserved, buyerEntry, useOffSessionSetupIntent: false, at: input.now
     });
     if (outcome.waitlistEntryId !== buyerEntry.id || !outcome.newTicketId) {
       throw new Error("Payment failed and the reservation was released.");
@@ -599,9 +612,9 @@ export class ExchangeService {
     listing: typeof exchangeListings.$inferSelect;
     buyerEntry: typeof waitlistEntries.$inferSelect;
     useOffSessionSetupIntent: boolean;
-    now: Date;
+    at?: Date;
   }): Promise<ExchangeMatchOutcome> {
-    const { ev, listing, buyerEntry, now } = input;
+    const { ev, listing, buyerEntry, at } = input;
     const breakdown = calculateResaleBreakdown(
       listing.listedPriceCents,
       ev.policyConfig.feeAbsorptionPolicy,
@@ -612,7 +625,9 @@ export class ExchangeService {
 
     // Phase B: Charge buyer outside DB transaction
     let buyerCharge;
+    const now = at ?? new Date();
     try {
+      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) throw new Error("Exchange closed.");
       buyerCharge =
         input.useOffSessionSetupIntent && buyerEntry.autoBuySetupIntentId
           ? await this.paymentAdapter.chargeOffSession({
@@ -639,10 +654,11 @@ export class ExchangeService {
           .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "SETTLING"),
             eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
         if (!released) throw new Error("Exchange reservation changed.");
-        await returnReservation(tx, released, buyerEntry.id, now);
+        await returnReservation(tx, released, buyerEntry.id, at ?? new Date());
       });
-      // Immediately attempt next eligible fan in FIFO queue
-      return this.tryMatchPool(ev.id, listing.tierId, now);
+      // Only forward an explicit clock override. The failed charge may
+      // have taken the next buyer past the end of the exchange window.
+      return this.tryMatchPool(ev.id, listing.tierId, at);
     }
 
     return this.recordSale(this.db,{ev,listing,buyerEntry,now,buyerCharge});
@@ -1085,9 +1101,10 @@ export class ExchangeService {
    * Background worker method: releases stale manual waitlist holds past their 15-min TTL
    * and immediately re-runs FIFO matching so the next fan in line gets the ticket.
    */
-  async expireStaleOffers(now = new Date()) {
-    const transfers = await this.expireStaleTransfers(now);
-    await this.checkout?.recover(now);
+  async expireStaleOffers(at?: Date) {
+    const transfers = await this.expireStaleTransfers(at);
+    await this.checkout?.recover(at);
+    const now = at ?? new Date();
     const expiredListings = await this.db
       .select()
       .from(exchangeListings)
@@ -1131,7 +1148,7 @@ export class ExchangeService {
       if (!released) continue;
 
       expiredCount++;
-      const rematch = await this.tryMatchPool(listing.eventId, listing.tierId, now);
+      const rematch = await this.tryMatchPool(listing.eventId, listing.tierId, at);
       if (rematch.matched) rematchedCount++;
     }
 

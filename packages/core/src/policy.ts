@@ -437,6 +437,13 @@ export function selectSettlementRoute(
   return "FALLBACK_PAYOUT_OR_CREDIT";
 }
 
+export function exchangeCloseTimeMs(
+  eventStartsAt: Date,
+  policy: Pick<PolicyConfig, "exchangeCloseMinutesAfterStart">
+): number {
+  return eventStartsAt.getTime() + policy.exchangeCloseMinutesAfterStart * 60_000;
+}
+
 export function isExchangeWindowOpen(
   eventStartsAt: Date,
   policy: Pick<PolicyConfig, "exchangeOpenDaysBeforeStart" | "exchangeCloseMinutesAfterStart">,
@@ -444,8 +451,6 @@ export function isExchangeWindowOpen(
 ): boolean {
   const openAtMs =
     eventStartsAt.getTime() - policy.exchangeOpenDaysBeforeStart * 24 * 60 * 60 * 1000;
-  const closeAtMs =
-    eventStartsAt.getTime() + policy.exchangeCloseMinutesAfterStart * 60 * 60 * 1000 / 60;
   const nowMs = now.getTime();
-  return nowMs >= openAtMs && nowMs <= closeAtMs;
+  return nowMs >= openAtMs && nowMs < exchangeCloseTimeMs(eventStartsAt, policy);
 }

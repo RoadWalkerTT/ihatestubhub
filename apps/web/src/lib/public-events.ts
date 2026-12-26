@@ -25,7 +25,7 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
   if (!response.ok) throw new Error("Catalog unavailable");
   const { events }: { events: EventRecord[] } = await response.json();
   const now = Date.now();
-  return marketEvents(events, features)
+  return marketEvents(events, features, now)
     .filter(event =>
       Date.parse(event.startsAt) > now && eventSlug(event.slug) &&
       SUPPORTED_CURRENCIES.some(code => code === event.currency.toUpperCase()) &&

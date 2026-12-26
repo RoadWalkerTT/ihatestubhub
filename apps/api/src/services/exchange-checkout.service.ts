@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
-import { calculateResaleBreakdown, isExchangeWindowOpen } from "@ihatestubhub/core";
+import { calculateResaleBreakdown, exchangeCloseTimeMs, isExchangeWindowOpen } from "@ihatestubhub/core";
 import { isVerifiedFan } from "../adapters/identity.js";
 import type { AutoPrice, CheckoutResult, HostedCheckout, SetupResult } from "../adapters/stripe-checkout.js";
 import { applyPendingDisputes } from "./dispute.service.js";
@@ -62,14 +62,13 @@ export class ExchangeCheckout {
     private readonly exchange: ExchangeService
   ) {}
 
-  async join(eventId: string, tierId: string, identityId: string, limit?: number, now = new Date()) {
+  async join(eventId: string, tierId: string, identityId: string, limit?: number, at?: Date) {
     const enrollment = await this.db.transaction(async (tx) => {
       const [ev] = await tx.select().from(events).where(eq(events.id, eventId));
       if (
         !ev ||
         (ev.allocation !== "DIRECT" && ev.lotteryStatus !== "DRAWN") ||
-        ev.externalIssuerWebhookUrl ||
-        now.getTime() > ev.startsAt.getTime() + ev.policyConfig.exchangeCloseMinutesAfterStart * 60000
+        ev.externalIssuerWebhookUrl
       )
         throw new Error("Waitlist unavailable.");
       await eligible(tx, ev, identityId);
@@ -94,6 +93,9 @@ export class ExchangeCheckout {
           )
         )
         .for("update");
+      const now = at ?? new Date();
+      if (now.getTime() >= exchangeCloseTimeMs(ev.startsAt, ev.policyConfig))
+        throw new Error("Waitlist unavailable.");
       if (
         current &&
         (current.tierId !== tierId || current.status === "OFFERED" || current.autoBuySetupIntentId)
@@ -159,8 +161,8 @@ export class ExchangeCheckout {
         .returning();
       return { entry, attempt };
     });
-    if (enrollment.attempt) return this.reconcile(enrollment.attempt, now);
-    const matchOutcome = await this.exchange.tryMatchPool(eventId, tierId, now);
+    if (enrollment.attempt) return this.reconcile(enrollment.attempt, at);
+    const matchOutcome = await this.exchange.tryMatchPool(eventId, tierId, at);
     return {
       waitlistEntry: enrollment.entry,
       matchOutcome: matchOutcome.waitlistEntryId === enrollment.entry.id ? matchOutcome : { matched: false }
@@ -271,9 +273,9 @@ export class ExchangeCheckout {
         if (!active) throw new Error("Reservation changed.");
         return active;
       }
-      if (listing.lockExpiresAt <= now || !isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now))
-        throw new Error("Waitlist offer expired.");
       await this.exchange.verifyManualHold(tx, listing, identityId, at);
+      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, at ?? new Date()))
+        throw new Error("Waitlist offer expired.");
       await tx.update(listings).set({ status: "CHECKOUT" }).where(eq(listings.id, listing.id));
       const [created] = await tx
         .insert(payments)
@@ -290,7 +292,7 @@ export class ExchangeCheckout {
         .returning();
       return created!;
     });
-    return this.reconcile(attempt, now);
+    return this.reconcile(attempt, at);
   }
 
   async status(id: string, identityId: string) {
@@ -298,7 +300,7 @@ export class ExchangeCheckout {
       .select()
       .from(payments)
       .where(and(eq(payments.id, id), eq(payments.identityId, identityId)));
-    if (attempt) return this.reconcile(attempt, new Date());
+    if (attempt) return this.reconcile(attempt);
   }
 
   async webhook(sessionId: string, reference: string | undefined, failed: boolean) {
@@ -311,7 +313,7 @@ export class ExchangeCheckout {
     // No buyer can reach a session until its binding commits. A callback
     // racing session creation will be retried after the provider ID is saved.
     if (!attempt.sessionId && attempt.status === "PENDING") throw new Error("Checkout binding pending.");
-    await this.reconcile(attempt, new Date(), failed);
+    await this.reconcile(attempt, undefined, failed);
     return true;
   }
 
@@ -357,6 +359,7 @@ export class ExchangeCheckout {
     const [reservation] = await this.db
       .select({
         lockExpiresAt: listings.lockExpiresAt,
+        startsAt: events.startsAt,
         policy: events.policyConfig,
         role: identities.role,
         isBanned: identities.isBanned,
@@ -370,21 +373,37 @@ export class ExchangeCheckout {
     if (!reservation?.lockExpiresAt) throw new Error("Missing Auto-Buy deadline.");
     // Recovery can run much later than the match. Cancel unconfirmed intents
     // after expiry or loss of verification, but still reconcile a charge in flight.
+    const decisionAt = new Date(Math.max(now.getTime(), Date.now()));
     const canConfirm =
-      reservation.lockExpiresAt > now && isVerifiedFan(reservation, reservation.policy.identityVerificationLevel);
-    return this.provider.readAuto(price, intentId, inspect ? "inspect" : canConfirm ? "confirm" : "expire");
+      reservation.lockExpiresAt > decisionAt &&
+      isExchangeWindowOpen(reservation.startsAt, reservation.policy, decisionAt) &&
+      isVerifiedFan(reservation, reservation.policy.identityVerificationLevel);
+    const confirmBeforeMs = Math.min(
+      reservation.lockExpiresAt.getTime(), exchangeCloseTimeMs(reservation.startsAt, reservation.policy)
+    );
+    return this.provider.readAuto(price, intentId, inspect ? "inspect" : canConfirm ? "confirm" : "expire", confirmBeforeMs);
   }
 
   private async observe(attempt: Attempt, now: Date, failed: boolean): Promise<CheckoutResult | SetupResult> {
+    const [reservation] = await this.db
+      .select({ startsAt: events.startsAt, policy: events.policyConfig, hold: listings.lockExpiresAt })
+      .from(queue)
+      .innerJoin(events, eq(events.id, queue.eventId))
+      .leftJoin(listings, and(eq(listings.lockedByWaitlistId, queue.id), eq(listings.id, attempt.listingId ?? "")))
+      .where(eq(queue.id, attempt.waitlistId));
+    if (!reservation || (attempt.kind !== "SETUP" && !reservation.hold))
+      throw new Error("Exchange reservation missing.");
+    // Apply the event cutoff to older offers too, even if their recorded
+    // reservation deadline falls after the exchange window.
+    const deadline = Math.min(exchangeCloseTimeMs(reservation.startsAt, reservation.policy),
+      reservation.hold?.getTime() ?? Infinity);
+    const expired = () => Math.max(now.getTime(), Date.now()) >= deadline;
     // An unbound session has never been returned to the buyer. An unbound
     // automatic intent cannot have been confirmed. Stop retrying creation
     // at the reservation deadline, even during a provider outage.
     if (!attempt.sessionId && !attempt.paymentIntentId) {
-      const [listing] = attempt.listingId
-        ? await this.db.select().from(listings).where(eq(listings.id, attempt.listingId))
-        : [];
-      const deadline = listing?.lockExpiresAt?.getTime() ?? attempt.createdAt.getTime() + 900000;
-      if (now.getTime() >= deadline) return { status: "EXPIRED" };
+      if (expired() || (attempt.kind === "SETUP" && now.getTime() >= attempt.createdAt.getTime() + 900000))
+        return { status: "EXPIRED" };
     }
     if (attempt.kind === "AUTO") return this.auto(attempt, now, false);
     let session = attempt.sessionId;
@@ -401,12 +420,14 @@ export class ExchangeCheckout {
       if (!bound) return { status: "PENDING" };
       session = created;
     }
-    if (attempt.kind === "SETUP") return this.provider.readSetup(attempt, session);
-    const [listing] = await this.db.select().from(listings).where(eq(listings.id, attempt.listingId!));
-    if (listing?.lockExpiresAt && listing.lockExpiresAt <= now) await this.provider.expire(session);
+    if (expired()) await this.provider.expire(session);
+    if (attempt.kind === "SETUP") {
+      if (expired()) return { status: "EXPIRED" };
+      const setup = await this.provider.readSetup(attempt, session);
+      return expired() ? { status: "EXPIRED" } : setup;
+    }
     const observed = await this.provider.read(attempt, session, failed);
-    if (observed.status === "PENDING" && listing?.lockExpiresAt && listing.lockExpiresAt <= now)
-      return { status: "PENDING" };
+    if (observed.status === "PENDING" && expired()) return { status: "PENDING" };
     return observed;
   }
 
@@ -416,21 +437,22 @@ export class ExchangeCheckout {
     if (attempt.status !== "PENDING" || attempt.kind === "SETUP")
       throw new Error("Payment is not open for review.");
     const now = new Date();
-    if (attempt.kind === "AUTO") return this.apply(attempt, now, await this.auto(attempt, now, true));
+    if (attempt.kind === "AUTO") return this.apply(attempt, undefined, await this.auto(attempt, now, true));
     if (!attempt.sessionId) throw new Error("Missing checkout reference.");
-    return this.apply(attempt, now, await this.provider.read(attempt, attempt.sessionId, false));
+    return this.apply(attempt, undefined, await this.provider.read(attempt, attempt.sessionId, false));
   }
 
-  async reconcile(attempt: Attempt, now: Date, failed = false): Promise<Outcome> {
+  async reconcile(attempt: Attempt, at?: Date, failed = false): Promise<Outcome> {
     const info = { checkoutId: attempt.id, kind: attempt.kind };
     if (attempt.status !== "PENDING") return { ...info, status: attempt.status };
-    const result = await this.observe(attempt, now, failed).catch(() => {
+    const result = await this.observe(attempt, at ?? new Date(), failed).catch(() => {
       throw new Error("Payment verification unavailable. Retry from Tickets.");
     });
-    return this.apply(attempt, now, result);
+    return this.apply(attempt, at, result);
   }
 
-  private async apply(attempt: Attempt, now: Date, result: CheckoutResult | SetupResult): Promise<Outcome> {
+  private async apply(attempt: Attempt, at: Date | undefined, result: CheckoutResult | SetupResult): Promise<Outcome> {
+    const now = at ?? new Date();
     const info = { checkoutId: attempt.id, kind: attempt.kind };
     if (result.status === "PENDING") return { ...info, ...result };
     const updated = await this.db.transaction(async (tx) => {
@@ -521,12 +543,13 @@ export class ExchangeCheckout {
       throw error;
     });
     if (updated.entry && result.status === "READY") {
-      await this.exchange.tryMatchPool(updated.entry.eventId, updated.entry.tierId, now);
+      await this.exchange.tryMatchPool(updated.entry.eventId, updated.entry.tierId, at);
     }
     return { ...info, status: updated.status };
   }
 
-  async recover(now: Date) {
+  async recover(at?: Date) {
+    const now = at ?? new Date();
     // Poll incomplete charges and close open hosted sessions at the hold
     // deadline. One unreachable provider operation must not stall other seats.
     const due = await this.db
@@ -545,7 +568,7 @@ export class ExchangeCheckout {
         .returning();
       if (!attempt) continue;
       try {
-        await this.reconcile(attempt, now);
+        await this.reconcile(attempt, at);
       } catch {
         console.warn("Exchange payment still unresolved", attempt.id);
       }

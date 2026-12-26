@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export function WidgetFrame({ children, locale, className }: {
   children: ReactNode;
@@ -25,20 +25,4 @@ export function WidgetFrame({ children, locale, className }: {
 
 export function Retry({ label }: { label: string }) {
   return <button type="button" onClick={() => window.location.reload()}>{label}</button>;
-}
-
-export function EventDate({ startsAt, locale }: { startsAt: string; locale: string }) {
-  // The static fallback is unambiguous. After hydration match the visitor's
-  // local time in the full marketplace, including dates crossing midnight.
-  const [local, setLocal] = useState(false);
-  useEffect(() => setLocal(true), []);
-  const date = new Date(startsAt);
-  const timeZone = local ? undefined : "UTC";
-  return (
-    <time dateTime={startsAt}>
-      <span>{date.toLocaleString(locale, { month: "short", timeZone })}</span>
-      <strong>{date.toLocaleString(locale, { day: "numeric", timeZone })}</strong>
-      <span>{date.toLocaleString(locale, { year: "numeric", timeZone })}</span>
-    </time>
-  );
 }

@@ -63,7 +63,8 @@ export async function readWallet(db: AppDb, actor: { id: string; email: string }
           eq(waitlistEntries.status, "OFFERED"),
           eq(waitlistEntries.requestedQuantity, 1),
           isNull(waitlistEntries.autoBuySetupIntentId),
-          eq(exchangeListings.status, "LOCKED")
+          eq(exchangeListings.status, "LOCKED"),
+          gt(exchangeListings.lockExpiresAt, now)
         )
       ),
     db

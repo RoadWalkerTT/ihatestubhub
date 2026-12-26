@@ -1,10 +1,12 @@
 "use client";
 
+import { ActionDialog } from "./ActionDialog";
+
 import { useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
 import { LivePass } from "./LivePass";
 import { WalletClaims, type Claim } from "./WalletClaims";
-import { calculateResaleBreakdown } from "@ihatestubhub/core";
+import { calculateResaleBreakdown, isExchangeWindowOpen } from "@ihatestubhub/core";
 import {
   formatCents,
   formatTransferDeadline,
@@ -17,12 +19,12 @@ import {
   type Wallet
 } from "@/lib/api";
 import type { OperationsText } from "@/lib/operations-messages";
+import { formatVenueTime } from "@/lib/venue-time";
 import type { UiStrings } from "@/lib/i18n";
 import {
   CheckCircleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CloseIcon,
   SearchIcon,
   ShieldIcon,
   TicketIcon
@@ -147,8 +149,10 @@ export function TicketsView({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  function canList(ticket: TicketRecord) {
-    return features.marketplace && (ticket.faceValueCents > 0 || eventMap.get(ticket.eventId)?.allocation !== "DIRECT");
+  function canList(ticket: TicketRecord, now = nowMs) {
+    const event = eventMap.get(ticket.eventId);
+    return features.marketplace && !!event && (ticket.faceValueCents > 0 || event.allocation !== "DIRECT") &&
+      isExchangeWindowOpen(new Date(event.startsAt), event.policyConfig, new Date(now));
   }
 
   function openSellModal(ticket: TicketRecord) {
@@ -199,10 +203,23 @@ export function TicketsView({
     <div className="page-container">
       {/* Top Mode Switcher */}
       <div className="tickets-mode-bar">
-        <div className="segmented-control" role="tablist" aria-label={t.navTickets}>
+        <div className="segmented-control" role="tablist" aria-label={t.navTickets}
+          onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            const mode = event.key === "Home" ? "pass" : event.key === "End" ? "manage"
+              : event.key === "ArrowLeft" || event.key === "ArrowRight" ? subMode === "pass" ? "manage" : "pass"
+              : null;
+            if (!mode) return;
+            event.preventDefault();
+            onChangeSubMode(mode);
+            document.getElementById("wallet-tab-" + mode)?.focus();
+          }}>
           <button
             type="button"
             role="tab"
+            id="wallet-tab-pass"
+            aria-controls="wallet-pass"
+            tabIndex={subMode === "pass" ? 0 : -1}
             aria-selected={subMode === "pass"}
             className={`seg-btn ${subMode === "pass" ? "active" : ""}`}
             onClick={() => onChangeSubMode("pass")}
@@ -212,6 +229,9 @@ export function TicketsView({
           <button
             type="button"
             role="tab"
+            id="wallet-tab-manage"
+            aria-controls="wallet-manage"
+            tabIndex={subMode === "manage" ? 0 : -1}
             aria-selected={subMode === "manage"}
             className={`seg-btn ${subMode === "manage" ? "active" : ""}`}
             onClick={() => onChangeSubMode("manage")}
@@ -246,7 +266,9 @@ export function TicketsView({
             <strong>{event.name} · {tier.name} × {item.quantity} · {formatCents(item.amountCents, item.currency, t.intlLocale)}</strong>
             <p>
               {item.status === "PAID" ? t.claimSuccess : exchangeText[item.status]}
-              {pending && expires > nowMs && <> · {exchangeText.heldUntil} {new Date(expires).toLocaleTimeString(t.intlLocale)}</>}
+              {pending && expires > nowMs && <> · {exchangeText.heldUntil}{" "}
+                <time dateTime={item.expiresAt}>{formatVenueTime(expires, t.intlLocale, event.timeZone, "deadline")}</time>
+              </>}
               {!pending && item.status !== "PAID" && <> · {exchangeText.noTicket}</>}
             </p>
             <div className="row-wrap">
@@ -381,6 +403,7 @@ export function TicketsView({
       {/* ======================================================
           SUB-VIEW A: GAMEDAY DYNAMIC QR PASS (Screenshot #3!)
           ====================================================== */}
+      <div id="wallet-pass" role="tabpanel" aria-labelledby="wallet-tab-pass" hidden={subMode !== "pass"}>
       {subMode === "pass" && (
         <>
           {!currentPassTicket || !currentPassEvent ? (
@@ -467,12 +490,9 @@ export function TicketsView({
                       marginBottom: 10
                     }}
                   >
-                    {new Date(currentPassEvent.startsAt).toLocaleDateString(t.intlLocale, {
-                      weekday: "short",
-                      month: "long",
-                      day: "numeric",
-                      year: "numeric"
-                    })}
+                    <time dateTime={currentPassEvent.startsAt}>
+                      {formatVenueTime(currentPassEvent.startsAt, t.intlLocale, currentPassEvent.timeZone, "date")}
+                    </time>
                   </div>
 
                   <div className="pass-meta-row">
@@ -486,10 +506,7 @@ export function TicketsView({
                   <div className="pass-meta-row">
                     <span className="pass-meta-label">{t.metaShowtime}</span>
                     <strong>
-                      {new Date(currentPassEvent.startsAt).toLocaleTimeString(t.intlLocale, {
-                        hour: "2-digit",
-                        minute: "2-digit"
-                      })}
+                      {formatVenueTime(currentPassEvent.startsAt, t.intlLocale, currentPassEvent.timeZone, "time")}
                     </strong>
                   </div>
                   <div className="pass-meta-row">
@@ -515,11 +532,13 @@ export function TicketsView({
         </>
       )}
 
+      </div>
       {/* ======================================================
           SUB-VIEW B: MANAGE YOUR TICKETS (Screenshot #5!)
           ====================================================== */}
+      <div id="wallet-manage" role="tabpanel" aria-labelledby="wallet-tab-manage" hidden={subMode !== "manage"}>
       {subMode === "manage" && (
-        <div>
+        <>
           <div
             style={{
               background: "var(--navy-900)",
@@ -548,6 +567,7 @@ export function TicketsView({
             <SearchIcon size={18} />
             <input
               className="market-search-input"
+              aria-label={t.searchTicketsPlaceholder}
               placeholder={t.searchTicketsPlaceholder}
               value={ticketSearch}
               onChange={(e) => setTicketSearch(e.target.value)}
@@ -566,18 +586,15 @@ export function TicketsView({
                   <button
                     type="button"
                     className="venue-group-header"
+                    aria-expanded={!isCollapsed}
+                    aria-label={[event.name, event.venueName, event.city, formatVenueTime(event.startsAt, t.intlLocale, event.timeZone)].join(" · ")}
                     onClick={() =>
                       setCollapsedVenues((prev) => ({ ...prev, [event.id]: !prev[event.id] }))
                     }
                   >
                     <div>
                       <div style={{ fontSize: 12, opacity: 0.8 }}>
-                        {new Date(event.startsAt).toLocaleDateString(t.intlLocale, {
-                          weekday: "short",
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })}{" "}
+                        <time dateTime={event.startsAt}>{formatVenueTime(event.startsAt, t.intlLocale, event.timeZone)}</time>{" "}
                         · {event.policyConfig.jurisdictionCode}
                       </div>
                       <div className="display" style={{ fontSize: 16, fontWeight: 800 }}>
@@ -618,6 +635,7 @@ export function TicketsView({
                             <input
                               type="checkbox"
                               className="ticket-checkbox"
+                              aria-label={[t.ticketSelection, event.name, tierName, t.metaSeat, tkt.seatLabel].join(" · ")}
                               disabled={!isActive}
                               checked={isSelected}
                               onChange={() => toggleSelectTicket(tkt.id)}
@@ -729,8 +747,9 @@ export function TicketsView({
               </button>
             </div>
           </div>
-        </div>
+        </>
       )}
+      </div>
 
       {/* ======================================================
           MODAL 1: SELL ON OFFICIAL MARKETPLACE (100% FACE VALUE)
@@ -751,7 +770,7 @@ export function TicketsView({
         async function submitListing(overrideMinor?: number) {
           setSellBlockError(null);
           const minor = overrideMinor ?? price;
-          if (!minor) return;
+          if (!minor || !canList(sellModalTicket!, Date.now())) return;
           const res = await onListTicket(sellModalTicket!.id, minor);
           if (res.ok) {
             advance(sellModalTicket!.id, "sell");
@@ -761,116 +780,102 @@ export function TicketsView({
         }
 
         return (
-          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.sellModalTitle}>
-            <div className="modal-sheet">
-              <div className="modal-header">
-                <strong className="display" style={{ fontSize: 17 }}>
-                  {t.sellModalTitle}
-                </strong>
-                <button
-                  type="button"
-                  style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                  disabled={busy}
-                  onClick={() => { setReviewIds([]); setSellModalTicket(null); }}
-                >
-                  <CloseIcon size={20} />
-                </button>
+          <ActionDialog key={sellModalTicket.id} hasInlineError title={t.sellModalTitle} closeLabel={t.closeBtn}
+            busy={busy} onDismiss={() => { setReviewIds([]); setSellModalTicket(null); }}>
+            {!canList(sellModalTicket) && <p role="alert">{t.exchangeClosed}</p>}
+            {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16, color: "var(--navy-900)" }}>
+                {ev.name}
               </div>
-
-              <div className="modal-body">
-                {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 16, color: "var(--navy-900)" }}>
-                    {ev.name}
-                  </div>
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
-                    {t.metaSeat} <strong>{sellModalTicket.seatLabel}</strong> · {t.sellModalSubtitle}
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    style={{
-                      display: "block",
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      color: "var(--text-secondary)",
-                      marginBottom: 6
-                    }}
-                  >
-                    {t.askingPriceLabel} ({ev.currency})
-                  </label>
-                  <input
-                    className="field-input"
-                    aria-label={t.askingPriceLabel}
-                    inputMode="decimal"
-                    value={sellPriceInput}
-                    onChange={(e) => {
-                      setSellPriceInput(e.target.value);
-                      setSellBlockError(null);
-                    }}
-                  />
-                </div>
-
-                {sellBlockError && (
-                  <div className="anti-scalp-alert" role="alert">
-                    <div className="row-wrap" style={{ gap: 8 }}>
-                      <ShieldIcon size={18} />
-                      <span>{sellBlockError}</span>
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    background: "var(--surface-canvas)",
-                    borderRadius: 12,
-                    padding: 14,
-                    border: "1px solid var(--border-light)"
-                  }}
-                >
-                  <div className="price-box-row">
-                    <span>{t.faceValueLabel}</span>
-                    <strong>{formatCents(sellModalTicket.faceValueCents, ev.currency, t.intlLocale)}</strong>
-                  </div>
-                  <div className="price-box-row">
-                    <span>{t.sellerRefundLabel}</span>
-                    <strong>{breakdown ? formatCents(breakdown.sellerReceivesCents, ev.currency, t.intlLocale) : "—"}</strong>
-                  </div>
-                  <div className="price-box-row" style={{ color: "var(--green-600)", fontWeight: 800 }}>
-                    <span>{t.platformProfitLabel}</span>
-                    <span>{formatCents(0, ev.currency, t.intlLocale)}</span>
-                  </div>
-                </div>
-
-                <div className="stack-sm">
-                  <button
-                    type="button"
-                    className="pill-btn green full"
-                    disabled={busy || !price}
-                    onClick={() => void submitListing()}
-                  >
-                    {price ? t.listPrice + " · " + formatCents(price, ev.currency, t.intlLocale) : t.invalidPrice}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="pill-btn danger-soft full sm"
-                    disabled={busy}
-                    onClick={() => {
-                      setSellPriceInput(minorUnitsToMajorString(scalperMinor, ev.currency));
-                      void submitListing(scalperMinor);
-                    }}
-                  >
-                    <ShieldIcon size={15} />
-                    <span>
-                      {t.testScalperMarkupBtn} ({formatCents(scalperMinor, ev.currency, t.intlLocale)})
-                    </span>
-                  </button>
-                </div>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
+                {t.metaSeat} <strong>{sellModalTicket.seatLabel}</strong> · {t.sellModalSubtitle}
               </div>
             </div>
-          </div>
+
+            <div>
+              <label
+                htmlFor="ticket-price"
+                style={{
+                  display: "block",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: "var(--text-secondary)",
+                  marginBottom: 6
+                }}
+              >
+                {t.askingPriceLabel} ({ev.currency})
+              </label>
+              <input
+                id="ticket-price"
+                className="field-input"
+                aria-label={t.askingPriceLabel}
+                inputMode="decimal"
+                value={sellPriceInput}
+                onChange={(e) => {
+                  setSellPriceInput(e.target.value);
+                  setSellBlockError(null);
+                }}
+              />
+            </div>
+
+            {sellBlockError && (
+              <div className="anti-scalp-alert" role="alert">
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  <ShieldIcon size={18} />
+                  <span>{sellBlockError}</span>
+                </div>
+              </div>
+            )}
+
+            <div
+              style={{
+                background: "var(--surface-canvas)",
+                borderRadius: 12,
+                padding: 14,
+                border: "1px solid var(--border-light)"
+              }}
+            >
+              <div className="price-box-row">
+                <span>{t.faceValueLabel}</span>
+                <strong>{formatCents(sellModalTicket.faceValueCents, ev.currency, t.intlLocale)}</strong>
+              </div>
+              <div className="price-box-row">
+                <span>{t.sellerRefundLabel}</span>
+                <strong>{breakdown ? formatCents(breakdown.sellerReceivesCents, ev.currency, t.intlLocale) : "—"}</strong>
+              </div>
+              <div className="price-box-row" style={{ color: "var(--green-600)", fontWeight: 800 }}>
+                <span>{t.platformProfitLabel}</span>
+                <span>{formatCents(0, ev.currency, t.intlLocale)}</span>
+              </div>
+            </div>
+
+            <div className="stack-sm">
+              <button
+                type="button"
+                className="pill-btn green full"
+                disabled={busy || !price || !canList(sellModalTicket)}
+                onClick={() => void submitListing()}
+              >
+                {price ? t.listPrice + " · " + formatCents(price, ev.currency, t.intlLocale) : t.invalidPrice}
+              </button>
+
+              <button
+                type="button"
+                className="pill-btn danger-soft full sm"
+                disabled={busy || !canList(sellModalTicket)}
+                onClick={() => {
+                  setSellPriceInput(minorUnitsToMajorString(scalperMinor, ev.currency));
+                  void submitListing(scalperMinor);
+                }}
+              >
+                <ShieldIcon size={15} />
+                <span>
+                  {t.testScalperMarkupBtn} ({formatCents(scalperMinor, ev.currency, t.intlLocale)})
+                </span>
+              </button>
+            </div>
+          </ActionDialog>
         );
       })()}
 
@@ -883,85 +888,70 @@ export function TicketsView({
         const allowed = ev.policyConfig.transferMode === "DIRECT_TRANSFER_ALLOWED";
 
         return (
-          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.transferModalTitle}>
-            <div className="modal-sheet">
-              <div className="modal-header">
-                <strong className="display" style={{ fontSize: 17 }}>
-                  {t.transferModalTitle}
-                </strong>
+          <ActionDialog key={transferModalTicket.id} title={t.transferModalTitle} closeLabel={t.closeBtn}
+            busy={busy} onDismiss={() => { setReviewIds([]); setTransferModalTicket(null); }}>
+            {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
+            <div style={{ fontWeight: 700, color: "var(--navy-900)" }}>
+              {ev.name} · {t.metaSeat} {transferModalTicket.seatLabel}
+            </div>
+
+            {allowed ? (
+              <>
+                <div>
+                  <label
+                    htmlFor="transfer-recipient"
+                    style={{
+                      display: "block",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "var(--text-secondary)",
+                      marginBottom: 6
+                    }}
+                  >
+                    {t.transferRecipientLabel}
+                  </label>
+                  <input
+                    id="transfer-recipient"
+                    className="field-input"
+                    aria-label={t.transferRecipientLabel}
+                    value={transferEmail}
+                    onChange={(e) => setTransferEmail(e.target.value)}
+                  />
+                </div>
                 <button
                   type="button"
-                  style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                  disabled={busy}
-                  onClick={() => { setReviewIds([]); setTransferModalTicket(null); }}
+                  className="pill-btn navy full"
+                  disabled={busy || !transferEmail.trim()}
+                  onClick={async () => {
+                    const ok = await onInitiateTransfer(transferModalTicket.id, transferEmail.trim());
+                    if (ok) advance(transferModalTicket.id, "transfer");
+                  }}
                 >
-                  <CloseIcon size={20} />
+                  {t.sendTransferBtn}
                 </button>
-              </div>
-
-              <div className="modal-body">
-                {reviewIds.length > 0 && <strong>{t.remaining} {reviewIds.length}</strong>}
-                <div style={{ fontWeight: 700, color: "var(--navy-900)" }}>
-                  {ev.name} · {t.metaSeat} {transferModalTicket.seatLabel}
+              </>
+            ) : (
+              <>
+                <div className="anti-scalp-alert">
+                  {t.transferBlockedExplain}
                 </div>
-
-                {allowed ? (
-                  <>
-                    <div>
-                      <label
-                        style={{
-                          display: "block",
-                          fontSize: 12.5,
-                          fontWeight: 700,
-                          color: "var(--text-secondary)",
-                          marginBottom: 6
-                        }}
-                      >
-                        {t.transferRecipientLabel}
-                      </label>
-                      <input
-                        className="field-input"
-                        aria-label={t.transferRecipientLabel}
-                        value={transferEmail}
-                        onChange={(e) => setTransferEmail(e.target.value)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="pill-btn navy full"
-                      disabled={busy || !transferEmail.trim()}
-                      onClick={async () => {
-                        const ok = await onInitiateTransfer(transferModalTicket.id, transferEmail.trim());
-                        if (ok) advance(transferModalTicket.id, "transfer");
-                      }}
-                    >
-                      {t.sendTransferBtn}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <div className="anti-scalp-alert">
-                      {t.transferBlockedExplain}
-                    </div>
-                    {features.marketplace && (
-                      <button
-                        type="button"
-                        className="pill-btn gold full"
-                        onClick={() => {
-                          const target = transferModalTicket;
-                          setTransferModalTicket(null);
-                          setReviewIds([]);
-                          openSellModal(target);
-                        }}
-                      >
-                        {t.sellMarketplaceBtn}
-                      </button>
-                    )}
-                  </>
+                {canList(transferModalTicket) && (
+                  <button
+                    type="button"
+                    className="pill-btn gold full"
+                    onClick={() => {
+                      const target = transferModalTicket;
+                      setTransferModalTicket(null);
+                      setReviewIds([]);
+                      openSellModal(target);
+                    }}
+                  >
+                    {t.sellMarketplaceBtn}
+                  </button>
                 )}
-              </div>
-            </div>
-          </div>
+              </>
+            )}
+          </ActionDialog>
         );
       })()}
     </div>

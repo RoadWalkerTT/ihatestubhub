@@ -6,10 +6,23 @@ import { messagesFor } from "@/lib/operations-messages";
 import { LOCALES } from "@/lib/i18n";
 import { catalogQuery, publicEvents } from "@/lib/public-events";
 import { getSiteConfig } from "@/lib/site";
-import { EventDate, Retry, WidgetFrame } from "./WidgetFrame";
+import { Retry, WidgetFrame } from "./WidgetFrame";
+import { venueFormatter } from "@/lib/venue-time";
 import styles from "./widget.module.css";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+function EventDate({ startsAt, locale, zone }: { startsAt: string; locale: string; zone?: string | null }) {
+  const formatter = venueFormatter(locale, zone, { month: "short", day: "numeric", year: "numeric" });
+  const parts = formatter.formatToParts(new Date(startsAt));
+  return (
+    <time dateTime={startsAt}>
+      <span>{parts.find(part => part.type === "month")?.value}</span>
+      <strong>{parts.find(part => part.type === "day")?.value}</strong>
+      <span>{parts.find(part => part.type === "year")?.value}</span>
+    </time>
+  );
+}
 
 export default async function EmbedPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -19,7 +32,7 @@ export default async function EmbedPage({ searchParams }: { searchParams: Promis
   const query = catalogQuery(params);
   const button = params.layout === "button";
   const valid = query && (params.layout === undefined || (button && query.slug));
-  const events = valid ? await publicEvents(query).catch(() => null) : [];
+  const events = valid ? await publicEvents(query, true).catch(() => null) : [];
   const brand = site.title ?? "FairFirst Tickets";
   const link = (slug: string) => "/?" + new URLSearchParams({ event: slug, locale });
   const unavailable = !valid || query?.slug ? t.eventUnavailable : t.noEvents;
@@ -52,7 +65,7 @@ export default async function EmbedPage({ searchParams }: { searchParams: Promis
             {events.map(event => (
               <li key={event.slug}>
                 <a className={styles.row} href={link(event.slug)} target="_blank" rel="noopener noreferrer">
-                  <EventDate startsAt={event.startsAt} locale={t.intlLocale} />
+                  <EventDate startsAt={event.startsAt} zone={event.timeZone} locale={t.intlLocale} />
                   {event.artwork && <img className={styles.art} alt="" src={event.artwork} referrerPolicy="no-referrer" />}
                   <div className={styles.details}>
                     <span className={styles.entry}>{event.entry === "direct" ? messagesFor(locale).directSale : t[event.entry]}</span>
