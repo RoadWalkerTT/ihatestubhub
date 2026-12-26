@@ -94,7 +94,14 @@ test("wallet-only sites retain transfers and hide new sales and event browsing",
   await expect(page.getByRole("tab", { name: /Manage Your Tickets/ })).toBeVisible();
   await expect(page.getByText("Sell on Marketplace")).toHaveCount(0);
   await page.getByRole("tab", { name: /Manage Your Tickets/ }).click();
-  await page.locator(".ticket-select-row").first().getByRole("checkbox").check();
-  await expect(page.locator(".manage-sticky-bar").getByText("Transfer to Friend")).toBeVisible();
+  // The first row may be a transferred ticket. Select the active pass shown on the home page.
+  const previewedPass = page.locator(".ticket-select-row")
+    .filter({ hasText: event.name })
+    .filter({ has: page.getByText(ticket.seatLabel, { exact: true }) });
+  const transfer = page.locator(".manage-sticky-bar").getByRole("button", { name: "Transfer to Friend" });
+  await expect(transfer).toBeVisible();
+  await expect(transfer).toBeDisabled();
+  await previewedPass.getByRole("checkbox").check();
+  await expect(transfer).toBeEnabled();
   await expect(page.getByText("Sell on Marketplace")).toHaveCount(0);
 });
