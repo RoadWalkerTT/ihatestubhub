@@ -80,6 +80,22 @@ const gateAdmission = z.object({
   gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
 });
 
+// Share a running job between an administrator and the timer on this instance.
+// Other jobs can keep progressing, even if one provider read spans several ticks.
+// Cross-instance correctness still relies on the database and provider records.
+function maintenanceJob<T>(work: () => Promise<T>) {
+  let active: Promise<T> | undefined;
+  const run = () => active ??= Promise.resolve().then(work).finally(() => { active = undefined; });
+  return {
+    run,
+    schedule(done?: (result: T) => void) {
+      if (!active) void run().then(done).catch(() => {
+        console.warn("[ihatestubhub-worker] maintenance job deferred.");
+      });
+    }
+  };
+}
+
 export function createApp(deps: AppDependencies) {
   const company = databaseCompany(deps.db);
   const sessionCookie = sessionCookieName(company);
@@ -105,17 +121,38 @@ export function createApp(deps: AppDependencies) {
     deliverCode: deps.deliverCode
   });
   const direct = new DirectSalesService(deps.db, deps.paymentAdapter, deps.identityAdapter);
-  async function expireOffers() {
-    try {
-      return await exchange.expireStaleOffers();
-    } finally {
-      // A failed exchange reconciliation must not strand direct-sale holds.
-      await Promise.all([direct.sweep(), checkout?.sweep()]);
-    }
-  }
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
     deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
   );
+  const offers = maintenanceJob(() => exchange.expireStaleOffers());
+  const directChecks = maintenanceJob(() => direct.sweep());
+  const lotteryChecks = maintenanceJob(async () => checkout?.sweep());
+  const chargeChecks = maintenanceJob(() => exchange.recoverInterruptedCharges());
+  const settlements = maintenanceJob(() => exchange.processDueSettlements());
+  async function expireOffers() {
+    const [result, ...other] = await Promise.allSettled([
+      offers.run(), directChecks.run(), lotteryChecks.run(), chargeChecks.run()
+    ]);
+    if (result.status === "rejected") throw result.reason;
+    for (const job of other) if (job.status === "rejected") throw job.reason;
+    return result.value;
+  }
+  function scheduleMaintenance() {
+    offers.schedule(result => {
+      if (result.expiredTransferCount || result.expiredCount) {
+        console.log(
+          `[ihatestubhub-worker] expiredTransfers=${result.expiredTransferCount} restoredTickets=${result.restoredTicketCount} ` +
+          `expiredOffers=${result.expiredCount} rematched=${result.rematchedCount}`
+        );
+      }
+    });
+    directChecks.schedule();
+    lotteryChecks.schedule();
+    chargeChecks.schedule();
+    settlements.schedule(({ releasedCount }) => {
+      if (releasedCount) console.log(`[ihatestubhub-worker] releasedSettlements=${releasedCount}`);
+    });
+  }
   const webhooks = new WebhookService(
     deps.db,
     deps.webhookSecret,
@@ -126,7 +163,10 @@ export function createApp(deps: AppDependencies) {
           await checkout.webhook(sessionId, reference, failed);
         }
       }),
-    checkout && exchange.reconcileRefund.bind(exchange),
+    checkout && (async (reference, refundId, kind) => {
+      if (kind === "direct") await direct.reconcileRefund(reference, refundId);
+      else await exchange.reconcileRefund(reference, refundId);
+    }),
     deps.pilot ? false : deps.paymentAdapter.stripeLiveMode,
     deps.pilot
   );
@@ -823,7 +863,7 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/admin/jobs/release-settlements", async (c) => {
     await requireRole(c, ["ORGANIZER_ADMIN"]);
-    const result = await exchange.processDueSettlements();
+    const result = await settlements.run();
     return c.json(result);
   });
 
@@ -851,7 +891,7 @@ export function createApp(deps: AppDependencies) {
 
   // Scope every business route (including webhooks) to the database identity.
   // A mismatched gateway route never reaches the other company's handlers.
-  const services = { ticketing, direct, exchange, expireOffers, gate, privacy, analytics, auth, webhooks };
+  const services = { ticketing, direct, exchange, expireOffers, scheduleMaintenance, gate, privacy, analytics, auth, webhooks };
   if (!company) return { app, services };
   const scoped = new Hono();
   scoped.get("/health", () => app.request("/health"));

@@ -193,6 +193,20 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS exchange_charge_attempts (
+  waitlist_id TEXT PRIMARY KEY REFERENCES waitlist_entries(id),
+  listing_id TEXT NOT NULL UNIQUE REFERENCES exchange_listings(id),
+  identity_id TEXT NOT NULL REFERENCES identities(id),
+  provider TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  currency TEXT NOT NULL,
+  payment_intent_id TEXT,
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK ((payment_intent_id IS NULL) = (paid_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS exchange_charge_intent ON exchange_charge_attempts(provider, payment_intent_id);
+
 CREATE TABLE IF NOT EXISTS exchange_payments (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('SETUP','MANUAL','AUTO')),

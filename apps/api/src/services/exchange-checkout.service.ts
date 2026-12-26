@@ -556,7 +556,7 @@ export class ExchangeCheckout {
       .select({ id: payments.id, kind: payments.kind })
       .from(payments)
       .where(and(eq(payments.status, "PENDING"), lte(payments.checkAfter, now)))
-      .orderBy(asc(payments.checkAfter))
+      .orderBy(asc(payments.checkAfter), asc(payments.id))
       .limit(50);
     for (const candidate of due) {
       const [attempt] = await this.db
@@ -570,7 +570,7 @@ export class ExchangeCheckout {
       try {
         await this.reconcile(attempt, at);
       } catch {
-        console.warn("Exchange payment still unresolved", attempt.id);
+        console.warn("Exchange payment still unresolved.");
       }
     }
   }

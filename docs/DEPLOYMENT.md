@@ -231,6 +231,28 @@ The API worker runs every 30 seconds. Administrators can trigger reconciliation 
 
 On upgrade, the API adds `fulfillment_failed` flags to both checkout tables and creates a private `payment_rechecks` log and a `pending_stripe_disputes` table. Back up the company database first. Previously unresolved attempts appear as pending until another verification identifies a failure.
 
+### Recover an interrupted payment
+
+Start with [Finance → Payment activity](ORGANIZER.md#review-payment-activity) on the affected company. Match the local reference, amount, currency and payment state against the provider before asking a buyer to retry. Avoid sharing customer details, session links, identifiers or raw webhook payloads in incident reports.
+
+- **Direct and lottery purchases.** The worker checks bound, pending sessions after 30 seconds and handles expired holds. It visits up to 50 records per flow on each pass. If the browser return and notification are missing, allow time for the worker to reach the record. It never creates a new purchase. For a paid direct sale that can no longer issue, check the refund. For a paid lottery win, check the order and ticket quantity. Investigate any verified payment flagged for fulfillment review.
+- **Refunds.** A late failure can change a confirmed refund to **Needs review**. For a lost response, resend the signed event for the exact refund. Rechecking an existing refund reads its provider status by ID. Automatic creation stops after 23 hours from the original reservation for direct refunds, or from the first attempt for seller refunds. A missing ID beyond that limit needs investigation. Never send an additional refund just because a request timed out.
+- **Interrupted exchanges outside hosted checkout.** The API stores a private payment attempt with the reservation. Once the hold expires, the worker can finish an approved payment or release a verified decline. It checks the provider, buyer, event, amount and currency. A missing or contradictory result leaves the seat in `SETTLING`. Keep that seat off sale. The regional test adapters cannot retrieve a missing outcome automatically.
+- **Ticket limit reached during payment.** If the buyer received another seat before recovery, an approved exchange can appear in Finance with a fulfillment issue. Check the buyer's current ticket count for the whole event. The worker can finish when the buyer has room again. Leave the reservation in place and avoid requesting another payment. After recovery, verify one replacement ticket, one buyer order and one seller settlement.
+- **Backlogs.** Each scheduled job can progress while another is waiting. A failed seller settlement can be retried after a delay. Check the next passes for progress and investigate persistent failures. The direct and lottery page positions reset on restart. Repeated restarts can delay later pages.
+
+Use this read-only count on the affected installation to detect older holds that have no saved payment attempt. These holds cannot supply a verified buyer amount to the dashboard. Reconcile them against independent provider and order records before any manual intervention. Guided migration blocks unresolved non-hosted charges.
+
+```sql
+SELECT count(*) AS unrecorded_holds
+FROM exchange_listings l
+WHERE l.status = 'SETTLING'
+  AND NOT EXISTS (
+    SELECT 1 FROM exchange_charge_attempts a
+    WHERE a.listing_id = l.id AND a.waitlist_id = l.locked_by_waitlist_id
+  );
+```
+
 ### Recover expired transfers
 
 The API checks up to 100 due invitations per worker pass, oldest first. It skips rows another transaction is handling and picks up outstanding work after a restart. An organizer administrator can also run `POST /api/admin/jobs/expire-offers`. This job covers direct sales and exchange offers too. Run it only on the intended installation.

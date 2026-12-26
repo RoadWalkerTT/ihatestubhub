@@ -8,6 +8,9 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 
 ## [Unreleased]
 
+- Direct and lottery checkout recovery now checks existing sessions before the event. Repeated refund notifications use the provider record to reconcile late failures and lost responses.
+- Interrupted exchanges keep the seat reserved until the payment outcome is verified. The ticket swap and seller obligation commit together. See [payment recovery](docs/DEPLOYMENT.md#recover-an-interrupted-payment) for unresolved payments and older holds.
+- Exchange recovery checks the buyer's ticket limit again after a transfer. A mismatched Adyen payment reference leaves the seat on hold for review.
 - Closed primary sales and new lottery actions at event start. Exchange offers respect their own closing time. Payment recovery continues after sales close.
 - Organizers can select a venue time zone, resolve repeated local times and see when a clock change skips a time. Event posters, embeds and tickets follow the venue clock.
 - Separated offline queues by site, employee, event, gate and scanner mode. Added [recovery instructions](docs/VENUE_SCANNING.md#recover-a-queue-on-a-shared-scanner) for earlier queues.

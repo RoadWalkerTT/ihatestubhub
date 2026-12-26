@@ -363,4 +363,50 @@ describe("Controlled transfers, recovery and admission", () => {
     await expect(f.expireOffers()).rejects.toThrow(/Reconciliation unavailable/);
     expect(direct).toHaveBeenCalledTimes(1);
   });
+
+  it("shares one pending sweep across overlapping passes while other jobs keep running", async () => {
+    const f = await fixture();
+    let finish!: () => void;
+    const slow = new Promise<void>(resolve => { finish = resolve; });
+    const direct = vi.spyOn(f.direct, "sweep").mockImplementationOnce(async () => { await slow; });
+    const exchange = vi.spyOn(f.exchange, "expireStaleOffers");
+    const first = f.expireOffers();
+    await vi.waitFor(() => expect(direct).toHaveBeenCalledTimes(1));
+    await exchange.mock.results[0]!.value;
+    const second = f.expireOffers();
+    try {
+      await vi.waitFor(() => expect(exchange).toHaveBeenCalledTimes(2));
+    } finally {
+      finish();
+      await Promise.all([first, second]);
+    }
+    expect(direct).toHaveBeenCalledTimes(1);
+    await f.expireOffers();
+    expect(direct).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the scheduled settlement job running through a stalled or failed checkout pass", async () => {
+    const f = await fixture();
+    let fail!: (error: Error) => void;
+    const delayed = new Promise<void>((_, reject) => { fail = reject; });
+    const direct = vi.spyOn(f.direct, "sweep").mockReturnValueOnce(delayed);
+    const release = vi.spyOn(f.exchange, "processDueSettlements");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      f.scheduleMaintenance();
+      f.scheduleMaintenance();
+      await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+      await release.mock.results[0]!.value;
+      f.scheduleMaintenance();
+      await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(2));
+      expect(direct).toHaveBeenCalledTimes(1);
+      fail(new Error("Simulated provider diagnostic"));
+      await vi.waitFor(() => expect(warning).toHaveBeenCalledWith("[ihatestubhub-worker] maintenance job deferred."));
+      expect(JSON.stringify(warning.mock.calls)).not.toContain("provider diagnostic");
+      await f.expireOffers();
+      expect(direct).toHaveBeenCalledTimes(2);
+    } finally {
+      warning.mockRestore();
+    }
+  });
 });

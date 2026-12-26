@@ -3,7 +3,7 @@ import { POLICY_PRESETS, exchangeCloseTimeMs } from "@ihatestubhub/core";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
-import { MockPaymentAdapter } from "../adapters/payment.js";
+import { ChargeDeclined, MockPaymentAdapter } from "../adapters/payment.js";
 import { createApp } from "../app.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 import { events, lotteryEntries, orders, tickets } from "../db/schema.js";
@@ -123,7 +123,7 @@ describe("Sale cutoffs", () => {
     if (failedCharge) {
       charge.mockImplementationOnce(async () => {
         vi.setSystemTime(close);
-        throw new Error("Declined");
+        throw new ChargeDeclined("Declined");
       });
     }
     await f.exchange.listTicketInPool({ ticketId: ticket!.id, sellerIdentityId: seller.id });

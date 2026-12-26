@@ -17,6 +17,26 @@ test("the target includes exactly 180 seconds and requires confirmed payment and
   expect(outcome(200, true, false)).toBe("incorrect");
 });
 
+test("a browser shutdown error still releases the trial API and restores the test environment", async ({ browser }) => {
+  const previous = process.env.NODE_ENV;
+  await expect(withFanSite(browser, 390, async ({ page }) => {
+    const context = page.context();
+    const close = context.close.bind(context);
+    context.close = async () => {
+      await close();
+      throw new Error("Simulated browser shutdown failure");
+    };
+  })).rejects.toThrow("Simulated browser shutdown failure");
+  expect(process.env.NODE_ENV).toBe(previous);
+  const probe = createServer();
+  try {
+    probe.listen(4431, "127.0.0.1");
+    await once(probe, "listening");
+  } finally {
+    if (probe.listening) await new Promise<void>(resolve => probe.close(() => resolve()));
+  }
+});
+
 async function login(page: Page, inbox: Page, retry = false, locale: "en" | "zh-TW" = "en") {
   const t = messagesFor(locale);
   await page.getByRole("button", { name: t.signInContinue }).click();

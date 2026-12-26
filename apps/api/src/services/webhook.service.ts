@@ -87,7 +87,7 @@ export class WebhookService {
       reference: string | undefined,
       failed: boolean
     ) => Promise<void>,
-    private readonly onRefund?: (settlementId: string, refundId: string) => Promise<void>,
+    private readonly onRefund?: (reference: string, refundId: string, kind: "exchange" | "direct") => Promise<void>,
     private readonly liveMode?: boolean,
     private readonly pilot?: ProviderPilot
   ) {
@@ -116,7 +116,9 @@ export class WebhookService {
       const refund = event.data.object;
       const ref = refund.metadata?.settlement;
       if (refund.id && ref?.startsWith("exchange-refund:")) {
-        await this.onRefund(ref.slice("exchange-refund:".length), refund.id);
+        await this.onRefund(ref.slice("exchange-refund:".length), refund.id, "exchange");
+      } else if (refund.id && ref?.startsWith("direct-refund:")) {
+        await this.onRefund(ref.slice("direct-refund:".length), refund.id, "direct");
       }
       return { processed: true, action: "REFUND_CHECKED" };
     }

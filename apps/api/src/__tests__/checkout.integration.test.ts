@@ -5,14 +5,14 @@ import { changeMember } from "../services/members.service.js";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, StripePaymentAdapter } from "../adapters/payment.js";
 import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { TapPayPaymentAdapter } from "../adapters/tappay.js";
-import { createDatabase, type DatabaseHandle } from "../db/client.js";
+import { createDatabase, createMemoryDatabaseFactory, databaseCompany, isSandboxDatabase, type DatabaseHandle } from "../db/client.js";
 import {
   directSales,
   authChallenges,
@@ -29,13 +29,30 @@ import { provisionOperator } from "../services/staff.service.js";
 import { signStripeWebhookPayload } from "../services/webhook.service.js";
 
 const handles: DatabaseHandle[] = [];
+let freshDatabase: Awaited<ReturnType<typeof createMemoryDatabaseFactory>>;
+beforeAll(async () => { freshDatabase = await createMemoryDatabaseFactory(); });
 afterEach(async () => {
   vi.unstubAllEnvs();
   while (handles.length) await handles.pop()!.close();
 });
 
+it("keeps company bindings and operator records out of the shared empty database template", async () => {
+  const first = await freshDatabase("alpha");
+  handles.push(first);
+  await provisionOperator(first.db, "admin@example.invalid", "ORGANIZER_ADMIN");
+  const second = await freshDatabase("beta");
+  handles.push(second);
+  expect(databaseCompany(first.db)).toBe("alpha");
+  expect(databaseCompany(second.db)).toBe("beta");
+  expect(isSandboxDatabase(second.db)).toBe(false);
+  expect(await second.db.select().from(identities)).toHaveLength(0);
+  expect(await first.db.select().from(identities)).toHaveLength(1);
+});
+
 async function venue(company = "venue", pgliteDataDir?: string) {
-  const handle = await createDatabase({ companyId: company, pgliteDataDir });
+  const handle = pgliteDataDir
+    ? await createDatabase({ companyId: company, pgliteDataDir })
+    : await freshDatabase(company);
   handles.push(handle);
   vi.stubEnv("NODE_ENV", "production");
   const { db } = handle;
@@ -95,18 +112,18 @@ async function venue(company = "venue", pgliteDataDir?: string) {
     expect(res.status).toBe(200);
     return res.json();
   };
-  const webhook = (checkoutId: string, kind = "completed", key = webhookSecret) => {
-    const body = JSON.stringify({
-      id: randomUUID(),
-      type: "checkout.session." + kind,
-      data: { object: { id: "cs_" + checkoutId, client_reference_id: checkoutId, payment_status: "paid" } }
-    });
+  const sendEvent = (type: string, object: Record<string, unknown>, key = webhookSecret) => {
+    const body = JSON.stringify({ id: randomUUID(), type, data: { object } });
     return app.request("/companies/" + company + "/webhooks/stripe", {
       method: "POST",
       body,
       headers: { "stripe-signature": signStripeWebhookPayload(body, key) }
     });
   };
+  const webhook = (checkoutId: string, kind = "completed", key = webhookSecret) =>
+    sendEvent("checkout.session." + kind, { id: "cs_" + checkoutId, client_reference_id: checkoutId, payment_status: "paid" }, key);
+  const directRefund = (checkoutId: string, refundId: string, kind = "updated") =>
+    sendEvent("refund." + kind, { id: refundId, metadata: { settlement: "direct-refund:" + checkoutId } });
   async function draw(price = 8800, slug = "event") {
     const { identity, sessionToken } = await login(randomUUID() + "@example.invalid");
     const { event, tiers } = await services.ticketing.createEvent({
@@ -156,12 +173,40 @@ async function venue(company = "venue", pgliteDataDir?: string) {
     expire,
     retrieve,
     webhook,
+    directRefund,
     services,
     paymentAdapter
   };
 }
 
 describe("Hosted lottery cutoff", () => {
+  it("recovers a missed paid session before kickoff after restart without reopening checkout", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lottery-recovery-"));
+    try {
+      const a = await venue("venue", dir);
+      const fan = await a.draw();
+      const { checkoutId } = await (await fan.claim()).json();
+      await a.services.expireOffers();
+      expect(a.retrieve).toHaveBeenCalledTimes(1);
+      await a.db.update(hostedCheckouts).set({ createdAt: new Date(Date.now() - 60_000) });
+      await handles.pop()!.close();
+
+      const b = await venue("venue", dir);
+      b.paid(checkoutId);
+      await b.services.expireOffers();
+      expect(await b.db.select().from(orders)).toMatchObject([{ totalChargedCents: 17600 }]);
+      await Promise.all([b.webhook(checkoutId), b.webhook(checkoutId), b.services.expireOffers()]);
+      expect(b.create).not.toHaveBeenCalled();
+      expect(b.expire).not.toHaveBeenCalled();
+      expect(await b.db.select().from(orders)).toHaveLength(1);
+      expect(await b.db.select().from(tickets)).toHaveLength(2);
+      expect(await b.db.select().from(hostedCheckouts)).toMatchObject([{ status: "PAID" }]);
+    } finally {
+      while (handles.length) await handles.pop()!.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   it("blocks new checkouts after start and closes a previously opened session without issuing tickets", async () => {
     const v = await venue();
     const first = await v.draw();
@@ -733,6 +778,138 @@ async function directVenue(price = 17600, maxTicketsPerIdentity = 1, fieldPrice 
 }
 
 describe("Direct admission", () => {
+  it("recovers a paid session before hold expiry after an interrupted callback, with exactly the purchased seats", async () => {
+    const v = await directVenue(17600, 2, 8800);
+    const { checkoutId } = await (await v.purchase(undefined, { tierId: v.tiers[1]!.id, quantity: 2 })).json();
+    const intent = v.paid(checkoutId);
+    vi.spyOn(v.db, "transaction").mockRejectedValueOnce(new Error("Interrupted settlement"));
+    expect((await v.webhook(checkoutId)).ok).toBe(false);
+    await v.services.direct.sweep();
+    expect(await v.db.select().from(orders)).toHaveLength(0);
+    await v.db.update(directSales).set({ createdAt: new Date(Date.now() - 31_000) });
+    await v.services.direct.sweep();
+    expect(await v.db.select().from(orders)).toMatchObject([
+      { paymentIntentId: intent.id, totalChargedCents: 17600 }
+    ]);
+    expect((await v.webhook(checkoutId)).ok).toBe(true);
+    expect(await v.db.select().from(tickets)).toHaveLength(2);
+    expect(v.create).toHaveBeenCalledTimes(1);
+    expect(v.expire).not.toHaveBeenCalled();
+  });
+
+  it("advances past 50 unresolved sessions with equal deadlines and wraps back to the first page", async () => {
+    const v = await directVenue();
+    const expiresAt = new Date(Date.now() - 1000);
+    const rows = Array.from({ length: 51 }, (_, n) => {
+      const id = String(n).padStart(2, "0");
+      return { ...v.body, id, requestId: randomUUID(), identityId: v.one.identity.id, eventId: v.event.id,
+        expiresAt, sessionId: n === 50 ? null : "cs_" + id };
+    });
+    await v.db.insert(directSales).values(rows);
+    v.changes.status = "complete";
+    await v.services.direct.sweep();
+    expect(v.retrieve).toHaveBeenCalledTimes(50);
+    await v.services.direct.sweep();
+    const [last] = await v.db.select().from(directSales).where(eq(directSales.id, "50"));
+    expect(last?.status).toBe("EXPIRED");
+    v.changes.status = "expired";
+    await v.services.direct.sweep();
+    expect(await v.db.select().from(directSales).where(eq(directSales.status, "PENDING"))).toHaveLength(0);
+    expect(v.create).not.toHaveBeenCalled();
+  });
+
+  it("inspects expired direct payments without expiring sessions or creating refunds from the dashboard", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    const admin = await provisionOperator(v.db, randomUUID() + "@example.invalid", "ORGANIZER_ADMIN");
+    const token = (await v.services.auth.mintSession(admin.id)).sessionToken;
+    const inspect = async () => (await v.post("organizer/payments/PRIMARY/" + checkoutId + "/recheck", {}, token)).json();
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge");
+    expect(await inspect()).toEqual({ outcome: "CHECKED", after: "PENDING" });
+    v.paid(checkoutId);
+    expect(await inspect()).toEqual({ outcome: "CHECKED", after: "REFUND_PENDING" });
+    expect(v.expire).not.toHaveBeenCalled();
+    expect(refund).not.toHaveBeenCalled();
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+  });
+
+  it("verifies a late refund callback by ID after a lost response and flags a subsequent provider failure", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) });
+    v.paid(checkoutId);
+    const refundId = randomUUID();
+    const result = { refundId, amountCents: 17600 };
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockRejectedValueOnce(new Error("Private provider error"))
+      .mockResolvedValue({ ...result, status: "SUCCEEDED" });
+    const lost = await v.webhook(checkoutId);
+    expect(lost.ok).toBe(false);
+    expect(await lost.text()).not.toContain("Private provider error");
+    await v.db.update(directSales).set({ createdAt: new Date(Date.now() - 24 * 3600_000) });
+    await v.services.direct.sweep();
+    const read = async () => (await v.db.select().from(directSales))[0];
+    expect(await read()).toMatchObject({ status: "REFUND_REVIEW", refundId: null });
+    expect((await v.directRefund(checkoutId, refundId, "created")).ok).toBe(true);
+    expect(await read()).toMatchObject({ status: "REFUNDED", refundId });
+    expect((await v.directRefund(checkoutId, randomUUID())).ok).toBe(true);
+    expect(refund).toHaveBeenCalledTimes(2);
+    refund.mockResolvedValueOnce({ ...result, status: "PENDING" });
+    await v.directRefund(checkoutId, refundId);
+    expect(await read()).toMatchObject({ status: "REFUNDED" });
+    refund.mockResolvedValueOnce({ ...result, status: "FAILED" });
+    expect((await v.directRefund(checkoutId, refundId, "failed")).ok).toBe(true);
+    expect(await read()).toMatchObject({ status: "REFUND_REVIEW", refundId });
+    const admin = await provisionOperator(v.db, randomUUID() + "@example.invalid", "ORGANIZER_ADMIN");
+    const token = (await v.services.auth.mintSession(admin.id)).sessionToken;
+    const recheck = await v.post("organizer/payments/PRIMARY/" + checkoutId + "/recheck", {}, token);
+    expect(await recheck.json()).toEqual({ outcome: "CHECKED", after: "RELEASED" });
+    expect(await read()).toMatchObject({ status: "REFUNDED", refundId });
+    for (const [request] of refund.mock.calls.slice(1)) {
+      expect(request).toMatchObject({ existingRefundId: refundId, amountCents: 17600, currency: "JPY",
+        originalPaymentIntentId: "pi_" + checkoutId, idempotencyKey: "direct-refund:" + checkoutId });
+    }
+    expect(await v.db.select().from(tickets)).toHaveLength(0);
+  });
+
+  it("reads a failed refund again by ID if another worker just recorded success", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    const refundId = randomUUID();
+    const result = { refundId, amountCents: 17600 };
+    await v.db.update(directSales).set({ status: "REFUND_PENDING", paymentIntentId: "pi_" + checkoutId, refundId });
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockImplementationOnce(async () => {
+        await v.services.direct.sweep();
+        return { ...result, status: "FAILED" };
+      })
+      .mockResolvedValueOnce({ ...result, status: "SUCCEEDED" })
+      .mockResolvedValueOnce({ ...result, status: "FAILED" });
+    expect((await v.directRefund(checkoutId, refundId, "failed")).ok).toBe(true);
+    expect(refund).toHaveBeenCalledTimes(3);
+    for (const [request] of refund.mock.calls) expect(request.existingRefundId).toBe(refundId);
+    expect(await v.db.select().from(directSales)).toMatchObject([{ status: "REFUND_REVIEW", refundId }]);
+  });
+
+  it("keeps a verified callback when the worker receives an older pending response", async () => {
+    const v = await directVenue();
+    const { checkoutId } = await (await v.purchase()).json();
+    const refundId = randomUUID();
+    const result = { refundId, amountCents: 17600 };
+    await v.db.update(directSales).set({ status: "REFUND_PENDING", paymentIntentId: "pi_" + checkoutId });
+    const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
+      .mockImplementationOnce(async () => {
+        await v.directRefund(checkoutId, refundId);
+        return { ...result, status: "PENDING" };
+      })
+      .mockResolvedValue({ ...result, status: "SUCCEEDED" });
+    await v.services.direct.sweep();
+    expect(refund).toHaveBeenCalledTimes(2);
+    expect(refund.mock.calls[1]![0].existingRefundId).toBe(refundId);
+    expect(await v.db.select().from(directSales)).toMatchObject([{ status: "REFUNDED", refundId }]);
+  });
+
   it("reserves the requested quantity on one tier without blocking another buyer on a different tier", async () => {
     // Two field seats and one stand seat each match the simulated Checkout total.
     const v = await directVenue(17600, 3, 8800);
@@ -742,7 +919,7 @@ describe("Direct admission", () => {
     expect(await refused.json()).toMatchObject({ error: expect.stringContaining("Not enough tickets") });
     expect((await v.purchase(v.two.sessionToken)).status).toBe(202);
     const [listing] = await v.services.ticketing.listEvents();
-    expect(listing!.tiers.map(tier => tier.heldCount)).toEqual([1, 2]);
+    expect(listing!.tiers).toMatchObject([{ heldCount: 1 }, { heldCount: 2 }]);
   });
 
   it("checks a buyer's unresolved payment across tiers even after the seat hold expires", async () => {
@@ -829,7 +1006,7 @@ describe("Direct admission", () => {
       .mockRejectedValueOnce(new Error("Lost response"))
       .mockResolvedValueOnce({ status: "SUCCEEDED", refundId: randomUUID(), amountCents: 17600 });
     const poll = () => v.services.direct.status(checkoutId, v.one.identity.id);
-    await expect(poll()).rejects.toThrow("Lost response");
+    await expect(poll()).rejects.toThrow("Refund confirmation unavailable.");
     expect(await poll()).toMatchObject({ status: "REFUNDED" });
     expect(refund).toHaveBeenCalledTimes(2);
     expect(refund.mock.calls[1]).toEqual(refund.mock.calls[0]);
@@ -882,9 +1059,10 @@ describe("Direct admission", () => {
     await v.db.update(directSales).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(directSales.id, late.checkoutId));
     const next = await (await v.purchase(v.two.sessionToken)).json();
     expect(next.status).toBe("PENDING");
+    const refundId = randomUUID();
     const refund = vi.spyOn(v.paymentAdapter, "refundOriginalCharge")
-      .mockResolvedValueOnce({ status: "PENDING", refundId: randomUUID(), amountCents: 17600 })
-      .mockResolvedValue({ status: "SUCCEEDED", refundId: randomUUID(), amountCents: 17600 });
+      .mockResolvedValueOnce({ status: "PENDING", refundId, amountCents: 17600 })
+      .mockResolvedValue({ status: "SUCCEEDED", refundId, amountCents: 17600 });
     v.paid(late.checkoutId);
     expect((await v.webhook(late.checkoutId)).ok).toBe(true);
     expect(await v.db.select().from(tickets)).toHaveLength(0);

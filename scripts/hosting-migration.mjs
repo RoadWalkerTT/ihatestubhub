@@ -33,6 +33,8 @@ const portable = `SELECT
   AND NOT EXISTS (SELECT 1 FROM direct_sales WHERE amount_cents <> 0)
   AND NOT EXISTS (SELECT 1 FROM hosted_checkouts)
   AND NOT EXISTS (SELECT 1 FROM exchange_payments)
+  AND NOT EXISTS (SELECT 1 FROM exchange_charge_attempts)
+  AND NOT EXISTS (SELECT 1 FROM exchange_listings WHERE status = 'SETTLING')
   AND NOT EXISTS (SELECT 1 FROM payment_rechecks)
   AND NOT EXISTS (SELECT 1 FROM pending_stripe_disputes)
   AND NOT EXISTS (SELECT 1 FROM pending_settlements)
@@ -60,6 +62,7 @@ const tables = [
   "identity_checks",
   "hosted_checkouts",
   "exchange_payments",
+  "exchange_charge_attempts",
   "payment_rechecks",
   "pending_stripe_disputes",
   "pending_settlements"

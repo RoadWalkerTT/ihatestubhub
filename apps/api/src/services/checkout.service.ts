@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, or } from "drizzle-orm";
 import type { IdentityVerificationAdapter } from "../adapters/identity.js";
 import type { PaymentAdapter } from "../adapters/payment.js";
 import type { HostedCheckout } from "../adapters/stripe-checkout.js";
@@ -76,11 +76,15 @@ export class CheckoutService {
   }
 
   async sweep() {
-    // A slow or unreachable provider must not keep the same first page of
-    // sessions in front of other expired checkouts indefinitely.
+    // Also check older bound sessions while the event is still in the future.
+    // A buyer may close the browser and miss both callback and return. Never
+    // create a session here or reopen a verified failure awaiting review.
+    const now = new Date();
     const rows = await this.checkouts()
       .where(and(eq(hostedCheckouts.status, "PENDING"), eq(hostedCheckouts.fulfillmentFailed, false),
-        lte(events.startsAt, new Date()), this.sweepCursor ? gt(hostedCheckouts.id, this.sweepCursor) : undefined))
+        or(lte(events.startsAt, now), and(isNotNull(hostedCheckouts.sessionId),
+          lte(hostedCheckouts.createdAt, new Date(now.getTime() - 30_000)))),
+        this.sweepCursor ? gt(hostedCheckouts.id, this.sweepCursor) : undefined))
       .orderBy(hostedCheckouts.id)
       .limit(50);
     this.sweepCursor = rows.length === 50 ? rows.at(-1)!.attempt.id : undefined;

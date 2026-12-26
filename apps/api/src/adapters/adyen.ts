@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { regionalAmount, requestPayment } from "./regional-payment.js";
 import { estimateGatewayFeeCents } from "@ihatestubhub/core";
+import { ChargeDeclined } from "./payment.js";
 import type {
   ChargeResult,
   FallbackPayoutResult,
@@ -23,6 +24,7 @@ export interface AdyenConfig {
 
 interface AdyenApiResponse {
   pspReference?: string;
+  merchantReference?: string;
   resultCode?: string;
   refusalReason?: string;
   message?: string;
@@ -75,6 +77,13 @@ export class AdyenPaymentAdapter implements PaymentAdapter {
       })
     });
 
+    // Only a terminal refusal of this payment releases a reserved seat.
+    // Errors, incomplete replies and refused refunds cannot establish that.
+    if (path === "/payments" && data.merchantReference !== undefined && data.merchantReference !== payload.reference)
+      throw new Error("Adyen payment reference mismatch.");
+    if (path === "/payments" && data.resultCode === "Refused" &&
+        typeof data.pspReference === "string" && data.pspReference.trim())
+      throw new ChargeDeclined("Adyen declined the request.");
     if (data.resultCode === "Refused" || data.resultCode === "Error")
       throw new Error("Adyen declined the request.");
     return data;

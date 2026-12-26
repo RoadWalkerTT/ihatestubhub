@@ -34,7 +34,7 @@ const records = sql`
   UNION ALL
   SELECT id, 'PRIMARY', event_id, amount_cents, currency, created_at,
     CASE WHEN status = 'REFUNDED' THEN 'RELEASED' ELSE status END,
-    (status = 'PENDING' AND session_id IS NOT NULL) OR (status = 'REFUND_PENDING' AND refund_id IS NOT NULL)
+    (status = 'PENDING' AND session_id IS NOT NULL) OR (status IN ('REFUND_PENDING','REFUND_REVIEW') AND refund_id IS NOT NULL)
   FROM direct_sales WHERE amount_cents > 0
   UNION ALL
   SELECT x.id, x.kind, w.event_id, x.amount_cents, x.currency, x.created_at,
@@ -42,6 +42,14 @@ const records = sql`
     x.status = 'PENDING' AND ((x.kind = 'MANUAL' AND x.session_id IS NOT NULL)
       OR (x.kind = 'AUTO' AND x.payment_intent_id IS NOT NULL))
   FROM exchange_payments x JOIN waitlist_entries w ON x.waitlist_id = w.id
+  UNION ALL
+  SELECT a.listing_id, CASE WHEN w.auto_buy_setup_intent_id IS NULL THEN 'MANUAL' ELSE 'AUTO' END,
+    l.event_id, a.amount_cents, a.currency, a.created_at,
+    CASE WHEN a.payment_intent_id IS NULL THEN 'PENDING' ELSE 'FULFILLMENT_FAILED' END, false
+  FROM exchange_charge_attempts a
+  JOIN exchange_listings l ON l.id = a.listing_id AND l.locked_by_waitlist_id = a.waitlist_id
+  JOIN waitlist_entries w ON w.id = a.waitlist_id AND w.identity_id = a.identity_id
+  WHERE l.status = 'SETTLING'
   UNION ALL
   SELECT s.id, 'REFUND', s.event_id, s.amount_cents, s.currency, s.created_at,
     CASE WHEN s.status <> 'HELD' THEN s.status

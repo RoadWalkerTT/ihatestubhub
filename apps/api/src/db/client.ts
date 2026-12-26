@@ -99,6 +99,29 @@ export async function createDatabase(options?: {
   }
 
   const pglite = options?.pgliteDataDir ? new PGlite(options.pgliteDataDir) : new PGlite();
+  const handle = await initializePglite(pglite, company);
+  if (options?.sandbox) sandboxDatabases.add(handle.db);
+  return handle;
+}
+
+// Repeated rehearsals can share the work of initdb. The snapshot is taken
+// before any application schema, company binding or fixture data exists.
+// Each caller gets its own PostgreSQL instance and runs every migration.
+export async function createMemoryDatabaseFactory() {
+  const empty = new PGlite();
+  try {
+    await empty.waitReady;
+    const template = await empty.dumpDataDir("none");
+    return (id?: string) => {
+      const company = companyId(id);
+      return initializePglite(new PGlite({ loadDataDir: template }), company);
+    };
+  } finally {
+    await empty.close();
+  }
+}
+
+async function initializePglite(pglite: PGlite, company?: string): Promise<DatabaseHandle> {
   const db = drizzlePglite(pglite, { schema });
   try {
     await pglite.exec("BEGIN");
@@ -111,7 +134,6 @@ export async function createDatabase(options?: {
     throw err;
   }
   if (company) companyByDb.set(db, company);
-  if (options?.sandbox) sandboxDatabases.add(db);
   return {
     db,
     driver: "pglite",

@@ -15,6 +15,10 @@ import { connectSite, login, processor, scenario, startSales } from "./paid-migr
 // Only stable application rows are compared. Authentication records are
 // deliberately removed before the new process accepts a sign-in.
 async function ledger(db) {
+  const blocked = await db.$client.query(`
+    SELECT 1 WHERE EXISTS (SELECT FROM exchange_charge_attempts)
+      OR EXISTS (SELECT FROM exchange_listings WHERE status = 'SETTLING')`);
+  if (blocked.rows.length) throw new Error("Reconcile interrupted exchange charges before moving.");
   const tables = [
     "installation_scope", "identities", "events", "ticket_tiers", "direct_sales", "orders", "tickets",
     "waitlist_entries", "exchange_listings", "exchange_payments", "pending_settlements", "ticket_audit_events"

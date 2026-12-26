@@ -63,6 +63,36 @@ npm run test:e2e
 
 **Manual follow-up.** Repeat the keyboard path with VoiceOver or NVDA and listen for the selected seat, quantity, closing notice and any dialog error. On a physical scanner, repeat the account switch and reconnect before retiring the device. Record outcomes and counts only.
 
+## v0.7.1 payment recovery checks
+
+For step D, keep production credentials disconnected. Use synthetic customers, the locally cached PostgreSQL 17 image and the same browser setup as step C. Run the provider suite without flags to use the local simulator.
+
+```sh
+npm run build
+npm run typecheck
+npm test
+npm run test:providers
+npm run trial:paid-migration
+npm run test:transfer-races
+npm run test:fan
+npm run test:e2e
+```
+
+1. Interrupt direct checkout after payment and restart the lottery API with a paid session whose callback never arrived. Verify the exact inventory, order and amount before and after replay. Leave 50 sessions unresolved with identical deadlines and check that the next page still runs.
+2. Lose the initial refund response. Send the signed refund callback twice. Delay a verified failure across a competing worker update. Check that the same refund is reviewed, the dispute freeze survives and the dashboard reads existing provider records without initiating money movement.
+3. Reopen storage after a non-hosted payment approval but before issuance. Confirm the seat stays reserved for an unknown result, a mismatched amount or a different provider. Run two PostgreSQL workers against the same pending charge. Verify one replacement, one buyer order and one seller refund. Drop a seller refund response and check the retry uses the same operation.
+4. Run overlapping maintenance passes and interrupt one of the jobs. Verify other checkouts and seller settlements still progress. Check [Finance](../ORGANIZER.md#review-payment-activity), then use the [recovery guide](../DEPLOYMENT.md#recover-an-interrupted-payment) for unknown outcomes.
+
+**Step D local result.** The build, type checks, simulated provider checks and paid migration rehearsal passed. Two independent PostgreSQL workers recovered the same interrupted payment. The database recorded one replacement ticket, one buyer order and one seller refund. The 15 transfer orderings also passed.
+
+The default workspace run passed all 410 tests, including 197 API tests with two workers and the original five-second test limit. Earlier runs under load timed out while creating fresh databases. The two checkout suites now reuse only an empty PGlite cluster image. Each case loads a separate instance, runs migrations and binds its own company. The isolation test verifies that a newly provisioned operator stays in the original database. Persistent restart cases still create and reopen their own storage.
+
+The full Chromium suite passed all 92 cases in one run. Its 14 scripted fan tests also passed separately with the original 30-second limit. The trial opens the inbox and purchase page together. A forced browser shutdown failure verifies that the next trial can bind its API port and the original environment is restored.
+
+An approval for a different Adyen merchant reference leaves the seat reserved. If a transfer takes the buyer to the event limit while payment is interrupted, recovery waits for room before issuing. Older `SETTLING` holds without a payment record still need manual reconciliation. Keep an unresolved seat reserved until the provider confirms the outcome.
+
+Repeat the [external provider checks](../DEPLOYMENT.md#provider-sandbox-checks) on the intended installation before enabling paid sales. Keep real payment data and provider credentials out of test reports.
+
 ## Fan purchase flow
 
 The [P2.4 implementation](../../ROADMAP.md#p24-fan-experience) has passed local scripted checks. Repeat these suites from a built checkout with Chromium and OpenSSL installed. Run the [participant trial](../FAN_TRIAL.md) separately.

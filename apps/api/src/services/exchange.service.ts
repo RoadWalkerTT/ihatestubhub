@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, count, desc, eq, exists, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import {
   assertResalePriceAllowed,
   assertValidTicketTransition,
@@ -12,6 +12,7 @@ import {
 import type { AppDb } from "../db/client.js";
 import {
   events,
+  exchangeChargeAttempts as attempts,
   exchangeListings,
   identities,
   orders,
@@ -30,14 +31,27 @@ import { ExchangeCheckout } from "./exchange-checkout.service.js";
 import {
   currentInvitation, expireLockedTransfers, noPendingTransfer, outsidePool, REDACTED_TRANSFER_EMAIL, unspentTicket
 } from "./transfer-lifecycle.js";
-import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
+import { ChargeDeclined, type ChargeResult, type PaymentAdapter } from "../adapters/payment.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
 }
 
 type PoolListing = typeof exchangeListings.$inferSelect;
+type Buyer = typeof waitlistEntries.$inferSelect;
+type MarketEvent = typeof events.$inferSelect;
 class ReservationConflict extends Error {}
+
+function chargeRequest(ev: MarketEvent, listing: PoolListing, entry: Buyer) {
+  const kind = entry.autoBuySetupIntentId ? "exchange-charge" : "exchange-manual";
+  return {
+    idempotencyKey: `${kind}:${listing.id}:${entry.id}`,
+    identityId: entry.identityId, eventId: ev.id, currency: ev.currency,
+    amountCents: calculateResaleBreakdown(
+      listing.listedPriceCents, ev.policyConfig.feeAbsorptionPolicy, undefined, undefined, ev.currency
+    ).buyerPaysCents
+  };
+}
 
 function poolSource(db: AppDb, listing: PoolListing, state: "LISTED_IN_POOL" | "MATCHING_LOCKED") {
   return and(
@@ -73,6 +87,7 @@ export interface ExchangeMatchOutcome {
 }
 
 export class ExchangeService {
+  private chargeCursor?: string;
   readonly checkout?: ExchangeCheckout;
   readonly issuer: IssuerSync;
   constructor(
@@ -425,7 +440,7 @@ export class ExchangeService {
       const listing = openListings[0];
       if (!listing) return null;
 
-      // Preserve queue position if verification lapses, without blocking eligible buyers.
+      // Preserve the queue position of buyers who are temporarily ineligible.
       const candidates = await tx
         .select({
           entry: waitlistEntries,
@@ -447,11 +462,20 @@ export class ExchangeService {
         .orderBy(asc(waitlistEntries.fifoPosition))
         .for("update", { of: waitlistEntries, skipLocked: true });
 
-      const buyerEntry = candidates.find(
-        (candidate) =>
-          candidate.entry.identityId !== listing.sellerIdentityId &&
-          isVerifiedFan(candidate, ev.policyConfig.identityVerificationLevel)
-      )?.entry;
+      let buyerEntry: Buyer | undefined;
+      for (const candidate of candidates) {
+        const entry = candidate.entry;
+        if (entry.identityId === listing.sellerIdentityId ||
+            !isVerifiedFan(candidate, ev.policyConfig.identityVerificationLevel)) continue;
+        if (!this.checkout) {
+          const eligible = entry.autoBuySetupIntentId
+            ? await this.reserveCharge(tx, ev, listing, entry)
+            : await this.countHeldTickets(ev.id, entry.identityId, tx) < ev.policyConfig.maxTicketsPerIdentity;
+          if (!eligible) continue;
+        }
+        buyerEntry = entry;
+        break;
+      }
       if (!buyerEntry) return null;
 
       const lockExpiresAt = new Date(Math.min(
@@ -516,7 +540,6 @@ export class ExchangeService {
       ev,
       listing,
       buyerEntry,
-      useOffSessionSetupIntent: true,
       at
     });
   }
@@ -594,12 +617,13 @@ export class ExchangeService {
           eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
       if (!row) throw new Error("Offer already claimed or released.");
       await this.verifyManualHold(tx, row, buyerEntry.identityId, input.now);
+      if (!await this.reserveCharge(tx, ev, row, buyerEntry)) throw new Error("Ticket limit reached.");
       if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, input.now ?? new Date()))
         throw new Error("Waitlist offer reservation has expired.");
       return row;
     });
     const outcome = await this.settleLockedExchange({
-      ev, listing: reserved, buyerEntry, useOffSessionSetupIntent: false, at: input.now
+      ev, listing: reserved, buyerEntry, at: input.now
     });
     if (outcome.waitlistEntryId !== buyerEntry.id || !outcome.newTicketId) {
       throw new Error("Payment failed and the reservation was released.");
@@ -607,61 +631,119 @@ export class ExchangeService {
     return outcome;
   }
 
+  private async reserveCharge(tx: AppDb, ev: MarketEvent, listing: PoolListing, entry: Buyer) {
+    const { amountCents, currency, identityId } = chargeRequest(ev, listing, entry);
+    // Serialize with erasure. The buyer must still be eligible before charging.
+    const [buyer] = await tx.select().from(identities).where(eq(identities.id, identityId)).for("share");
+    if (!isVerifiedFan(buyer, ev.policyConfig.identityVerificationLevel))
+      throw new Error("Exchange buyer unavailable.");
+    if (await this.countHeldTickets(ev.id, identityId, tx) >= ev.policyConfig.maxTicketsPerIdentity) return false;
+    await tx.insert(attempts).values({
+      waitlistId: entry.id, listingId: listing.id, identityId, amountCents, currency, provider: this.paymentAdapter.providerName
+    });
+    return true;
+  }
+
+  private async releaseDeclined(listing: PoolListing, entryId: string, now: Date) {
+    await this.db.transaction(async tx => {
+      const [released] = await tx.update(exchangeListings)
+        .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
+        .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "SETTLING"),
+          eq(exchangeListings.lockedByWaitlistId, entryId))).returning();
+      const [declined] = await tx.delete(attempts).where(and(
+        eq(attempts.waitlistId, entryId), eq(attempts.listingId, listing.id),
+        eq(attempts.provider, this.paymentAdapter.providerName), isNull(attempts.paymentIntentId)
+      )).returning();
+      if (!released || !declined) throw new ReservationConflict("Exchange reservation changed.");
+      await returnReservation(tx, released, entryId, now);
+    });
+  }
+
+  private async saveApproval(entryId: string, listingId: string, charge: ChargeResult) {
+    if (!charge.paymentIntentId.trim() || !Number.isFinite(charge.paidAt.getTime()))
+      throw new Error("Exchange charge unconfirmed.");
+    // Persist independently of the ledger swap so a failed swap is recoverable
+    // after restart, without creating a second payment.
+    const [saved] = await this.db.update(attempts)
+      .set({ paymentIntentId: charge.paymentIntentId, paidAt: charge.paidAt })
+      .where(and(eq(attempts.waitlistId, entryId), eq(attempts.listingId, listingId),
+        eq(attempts.provider, this.paymentAdapter.providerName), isNull(attempts.paymentIntentId))).returning();
+    if (!saved) throw new ReservationConflict("Exchange reservation changed.");
+  }
+
   private async settleLockedExchange(input: {
-    ev: typeof events.$inferSelect;
-    listing: typeof exchangeListings.$inferSelect;
-    buyerEntry: typeof waitlistEntries.$inferSelect;
-    useOffSessionSetupIntent: boolean;
-    at?: Date;
+    ev: MarketEvent; listing: PoolListing; buyerEntry: Buyer; at?: Date;
   }): Promise<ExchangeMatchOutcome> {
     const { ev, listing, buyerEntry, at } = input;
-    const breakdown = calculateResaleBreakdown(
-      listing.listedPriceCents,
-      ev.policyConfig.feeAbsorptionPolicy,
-      undefined,
-      undefined,
-      ev.currency
-    );
-
-    // Phase B: Charge buyer outside DB transaction
-    let buyerCharge;
+    const request = chargeRequest(ev, listing, buyerEntry);
+    let buyerCharge: ChargeResult;
     const now = at ?? new Date();
     try {
-      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) throw new Error("Exchange closed.");
-      buyerCharge =
-        input.useOffSessionSetupIntent && buyerEntry.autoBuySetupIntentId
-          ? await this.paymentAdapter.chargeOffSession({
-              setupIntentId: buyerEntry.autoBuySetupIntentId,
-              amountCents: breakdown.buyerPaysCents,
-              currency: ev.currency,
-              identityId: buyerEntry.identityId,
-              eventId: ev.id,
-              idempotencyKey: `exchange-charge:${listing.id}:${buyerEntry.id}`
-            })
-          : await this.paymentAdapter.createPrimaryCharge({
-              amountCents: breakdown.buyerPaysCents,
-              currency: ev.currency,
-              identityId: buyerEntry.identityId,
-              eventId: ev.id,
-              idempotencyKey: `exchange-manual:${listing.id}:${buyerEntry.id}`
-            });
-    } catch {
-      // Payment failed -> release listing back to pool and expire failed waitlist entry
-      await this.db.transaction(async (tx) => {
-        const [released] = await tx
-          .update(exchangeListings)
-          .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
-          .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "SETTLING"),
-            eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
-        if (!released) throw new Error("Exchange reservation changed.");
-        await returnReservation(tx, released, buyerEntry.id, at ?? new Date());
-      });
-      // Only forward an explicit clock override. The failed charge may
-      // have taken the next buyer past the end of the exchange window.
+      if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) throw new ChargeDeclined("Exchange closed.");
+      buyerCharge = buyerEntry.autoBuySetupIntentId
+        ? await this.paymentAdapter.chargeOffSession({ ...request, setupIntentId: buyerEntry.autoBuySetupIntentId })
+        : await this.paymentAdapter.createPrimaryCharge(request);
+    } catch (error) {
+      if (!(error instanceof ChargeDeclined)) {
+        if (!buyerEntry.autoBuySetupIntentId) throw new Error("Payment unconfirmed. Do not retry.");
+        return { matched: true, mode: "PAYMENT_PENDING", listingId: listing.id, waitlistEntryId: buyerEntry.id };
+      }
+      await this.releaseDeclined(listing, buyerEntry.id, at ?? new Date());
       return this.tryMatchPool(ev.id, listing.tierId, at);
     }
 
-    return this.recordSale(this.db,{ev,listing,buyerEntry,now,buyerCharge});
+    await this.saveApproval(buyerEntry.id, listing.id, buyerCharge);
+    return this.recordSale(this.db, { ev, listing, buyerEntry, now, buyerCharge });
+  }
+
+  async recoverInterruptedCharges(at?: Date) {
+    let recoveredCount = 0, releasedCount = 0;
+    if (this.checkout) return { recoveredCount, releasedCount };
+    // The expiry only triggers inspection. A missing response, an unrecognized
+    // provider or an older reservation without an attempt must keep its seat.
+    const rows = await this.db.select({ attempt: attempts, listing: exchangeListings, buyerEntry: waitlistEntries, ev: events })
+      .from(attempts)
+      .innerJoin(exchangeListings, eq(exchangeListings.id, attempts.listingId))
+      .innerJoin(waitlistEntries, eq(waitlistEntries.id, attempts.waitlistId))
+      .innerJoin(events, eq(events.id, exchangeListings.eventId))
+      .where(and(eq(attempts.provider, this.paymentAdapter.providerName), eq(exchangeListings.status, "SETTLING"),
+        eq(exchangeListings.lockedByWaitlistId, attempts.waitlistId), lte(exchangeListings.lockExpiresAt, at ?? new Date()),
+        eq(waitlistEntries.status, "OFFERED"), eq(waitlistEntries.identityId, attempts.identityId),
+        eq(waitlistEntries.eventId, events.id), eq(waitlistEntries.tierId, exchangeListings.tierId),
+        this.chargeCursor ? gt(attempts.waitlistId, this.chargeCursor) : undefined))
+      .orderBy(attempts.waitlistId).limit(50);
+    this.chargeCursor = rows.length === 50 ? rows.at(-1)!.attempt.waitlistId : undefined;
+    for (const { ev, listing, buyerEntry, attempt } of rows) {
+      try {
+        const request = chargeRequest(ev, listing, buyerEntry);
+        if (attempt.amountCents !== request.amountCents || attempt.currency !== request.currency) continue;
+        let paymentIntentId = attempt.paymentIntentId;
+        let paidAt = attempt.paidAt;
+        if (!paymentIntentId) {
+          const result = await this.paymentAdapter.lookupExchangeCharge?.(request.idempotencyKey);
+          if (!result || result.idempotencyKey !== request.idempotencyKey || result.eventId !== ev.id ||
+              result.identityId !== buyerEntry.identityId || result.amountCents !== request.amountCents ||
+              result.currency !== request.currency) continue;
+          if (result.status === "DECLINED") {
+            await this.releaseDeclined(listing, buyerEntry.id, at ?? new Date());
+            releasedCount++;
+            await this.tryMatchPool(ev.id, listing.tierId, at);
+            continue;
+          }
+          if (result.status !== "PAID") continue;
+          await this.saveApproval(buyerEntry.id, listing.id, result);
+          ({ paymentIntentId, paidAt } = result);
+        }
+        if (!paidAt) continue;
+        await this.recordSale(this.db, { ev, listing, buyerEntry, now: paidAt, buyerCharge: { paymentIntentId } });
+        recoveredCount++;
+      } catch {
+        // Another worker may already have completed this attempt. A broken
+        // record or an unavailable provider must not block the rest of the page.
+        console.warn("Exchange recovery deferred.");
+      }
+    }
+    return { recoveredCount, releasedCount };
   }
 
   async recordSale(
@@ -671,7 +753,7 @@ export class ExchangeService {
       listing: typeof exchangeListings.$inferSelect;
       buyerEntry: typeof waitlistEntries.$inferSelect;
       now: Date;
-      buyerCharge: ChargeResult;
+      buyerCharge: Pick<ChargeResult, "paymentIntentId">;
     }
   ): Promise<ExchangeMatchOutcome> {
     const { ev, listing, buyerEntry, now, buyerCharge } = input;
@@ -697,43 +779,34 @@ export class ExchangeService {
       ev.policyConfig.nativeRefundWindowDays
     );
 
-    // Commit the refund obligation with the ticket swap. Stripe is contacted
-    // only after commit, even for sellers eligible for immediate release.
+    // Commit the refund obligation with the ticket swap, including immediate
+    // payments. A rollback may never leave the original seller refunded.
     const manualRefund = this.paymentAdapter.refundRequiresReview && settlementRoute === "NATIVE_REFUND"
       && breakdown.sellerReceivesCents > 0;
-    const deferSettlement = manualRefund || Boolean(this.checkout) || ev.policyConfig.delaySellerRefundUntilEventComplete;
-    const pendingSettlementId = deferSettlement ? uid("pset") : null;
+    const pendingSettlementId = uid("pset");
     const deferredReleaseAt = ev.policyConfig.delaySellerRefundUntilEventComplete
       ? new Date(ev.startsAt.getTime() + 24 * 60 * 60 * 1000)
       : now;
 
-    // Phase D-prep: Execute seller settlement immediately OR defer until event+24h for chargeback defense
-    let settlementRefId: string;
-    if (deferSettlement) {
-      settlementRefId = `deferred:${pendingSettlementId}`;
-    } else if (settlementRoute === "NATIVE_REFUND") {
-      const refund = await this.paymentAdapter.refundOriginalCharge({
-        originalPaymentIntentId: originalOrder.paymentIntentId,
-        amountCents: breakdown.sellerReceivesCents,
-        currency: ev.currency,
-        idempotencyKey: `exchange-refund:${listing.id}`
-      });
-      settlementRefId = refund.refundId;
-    } else {
-      const payout = await this.paymentAdapter.issueFallbackPayout({
-        identityId: sellerTicket.ownerIdentityId,
-        amountCents: breakdown.sellerReceivesCents,
-        currency: ev.currency,
-        reason: "Original order exceeded 170-day native card refund window"
-      });
-      settlementRefId = payout.payoutId;
-    }
+    let settlementRefId = `deferred:${pendingSettlementId}`;
 
     const newTicketId = uid("tkt");
     const needsIssuer = !this.checkout && !!ev.externalIssuerWebhookUrl;
 
     // Phase C: Atomic Ledger Swap (Revoke Seller Ticket + Mint Buyer Ticket + Update Order/Credit/Audit)
     await db.transaction(async (tx) => {
+      if (!this.checkout) {
+        // Serialize the handoff from an unsettled charge to a live ticket
+        // with erasure, which checks both under the same buyer lock.
+        const [buyer] = await tx.select({ banned: identities.isBanned }).from(identities)
+          .where(eq(identities.id, buyerEntry.identityId)).for("update");
+        if (!buyer || buyer.banned) throw new Error("Exchange buyer unavailable.");
+        // A transfer can fill the buyer's last slot during payment or recovery.
+        // Check after taking the same buyer lock as transfer acceptance. A failed
+        // swap leaves the approved charge and the reserved seat available for review.
+        if (await this.countHeldTickets(ev.id, buyerEntry.identityId, tx) >= ev.policyConfig.maxTicketsPerIdentity)
+          throw new Error("Ticket limit reached.");
+      }
       const [sold] = await tx.update(exchangeListings)
         .set({ status: "SOLD", settlementRoute, settlementRefId })
         .where(and(
@@ -741,6 +814,19 @@ export class ExchangeService {
           eq(exchangeListings.status, this.checkout ? "CHECKOUT" : "SETTLING")
         )).returning();
       if (!sold) throw new Error("Exchange reservation changed.");
+      if (!this.checkout) {
+        const [approved] = await tx.delete(attempts).where(and(
+          eq(attempts.waitlistId, buyerEntry.id), eq(attempts.listingId, listing.id),
+          eq(attempts.identityId, buyerEntry.identityId), eq(attempts.provider, this.paymentAdapter.providerName),
+          eq(attempts.currency, ev.currency), eq(attempts.amountCents, breakdown.buyerPaysCents),
+          eq(attempts.paymentIntentId, buyerCharge.paymentIntentId)
+        )).returning();
+        const [prior] = await tx.select({ id: orders.id }).from(orders).where(and(
+          eq(orders.paymentProvider, this.paymentAdapter.providerName),
+          eq(orders.paymentIntentId, buyerCharge.paymentIntentId)
+        )).limit(1);
+        if (!approved || prior) throw new Error("Exchange approval unavailable.");
+      }
       await tx.insert(orders).values({
         id: buyerOrderId,
         eventId: ev.id,
@@ -789,28 +875,19 @@ export class ExchangeService {
           eq(waitlistEntries.tierId, sold.tierId))).returning();
       if (!fulfilled) throw new Error("Waitlist offer changed during settlement.");
 
-      if (deferSettlement && pendingSettlementId) {
-        await tx.insert(pendingSettlements).values({
-          id: pendingSettlementId,
-          listingId: listing.id,
-          eventId: ev.id,
-          sellerIdentityId: sellerTicket.ownerIdentityId,
-          buyerOrderId,
-          originalPaymentIntentId: originalOrder.paymentIntentId,
-          settlementRoute,
-          amountCents: breakdown.sellerReceivesCents,
-          currency: ev.currency,
-          releaseAt: deferredReleaseAt,
-          status: manualRefund ? "REFUND_REVIEW" : "HELD"
-        });
-      } else if (settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
-        await tx
-          .update(identities)
-          .set({
-            storeCreditCents: sql`${identities.storeCreditCents} + ${breakdown.sellerReceivesCents}`
-          })
-          .where(eq(identities.id, sellerTicket.ownerIdentityId));
-      }
+      await tx.insert(pendingSettlements).values({
+        id: pendingSettlementId,
+        listingId: listing.id,
+        eventId: ev.id,
+        sellerIdentityId: sellerTicket.ownerIdentityId,
+        buyerOrderId,
+        originalPaymentIntentId: originalOrder.paymentIntentId,
+        settlementRoute,
+        amountCents: breakdown.sellerReceivesCents,
+        currency: ev.currency,
+        releaseAt: deferredReleaseAt,
+        status: manualRefund ? "REFUND_REVIEW" : "HELD"
+      });
 
       await tx.insert(ticketAuditEvents).values([
         {
@@ -843,6 +920,18 @@ export class ExchangeService {
         }
       ]);
     });
+
+    if (!this.checkout && !manualRefund && !ev.policyConfig.delaySellerRefundUntilEventComplete) {
+      try {
+        await this.processDueSettlements(now, pendingSettlementId);
+        const [released] = await db.select({ reference: pendingSettlements.settlementRefId }).from(pendingSettlements)
+          .where(and(eq(pendingSettlements.id, pendingSettlementId), eq(pendingSettlements.status, "RELEASED")));
+        settlementRefId = released?.reference ?? settlementRefId;
+      } catch {
+        // The buyer already has an order. A later worker can retry the same obligation.
+        console.warn("Exchange seller settlement deferred.");
+      }
+    }
 
     // A lost issuer response must never invite another payment. Reconcile
     // the committed, non-admissible replacement through the admin retry.
@@ -1159,99 +1248,121 @@ export class ExchangeService {
    * Background worker method: releases post-event deferred seller refunds once releaseAt passes
    * and no chargeback dispute froze the settlement.
    */
-  async processDueSettlements(now = new Date()) {
+  async processDueSettlements(now = new Date(), onlyId?: string) {
     const due = await this.db
       .select({ id: pendingSettlements.id, route: pendingSettlements.settlementRoute })
       .from(pendingSettlements)
       .innerJoin(orders, eq(orders.id, pendingSettlements.buyerOrderId))
-      .where(
-        and(
-          eq(orders.paymentProvider, this.paymentAdapter.providerName),
-          eq(pendingSettlements.status, "HELD"),
-          lte(pendingSettlements.releaseAt, now)
-        )
-      );
+      .where(and(
+        eq(orders.paymentProvider, this.paymentAdapter.providerName),
+        eq(pendingSettlements.status, "HELD"),
+        onlyId === undefined ? undefined : eq(pendingSettlements.id, onlyId),
+        lte(pendingSettlements.releaseAt, now)
+      ))
+      .orderBy(pendingSettlements.releaseAt, pendingSettlements.id)
+      .limit(50);
 
     let releasedCount = 0;
-    for (const candidate of due) {
-      if (this.checkout && candidate.route === "NATIVE_REFUND") {
-        if (await this.refundSeller(candidate.id, now)) releasedCount++;
-        continue;
+    for (const { id, route } of due) {
+      try {
+        const released = this.checkout && route === "NATIVE_REFUND"
+          ? await this.refundSeller(id, now)
+          : await this.releaseSettlement(id, now);
+        if (released) releasedCount++;
+      } catch {
+        // Move a failing row behind older work without undoing a concurrent
+        // lease, confirmed refund or dispute freeze.
+        await this.db.update(pendingSettlements).set({ releaseAt: new Date(now.getTime() + 60_000) })
+          .where(and(eq(pendingSettlements.id, id), eq(pendingSettlements.status, "HELD"),
+            lte(pendingSettlements.releaseAt, now)));
+        console.warn("Seller settlement deferred.");
       }
-      // Old and new revisions may both run maintenance during a rolling deployment.
-      const released = await this.db.transaction(async (tx) => {
-        const [item] = await tx.select().from(pendingSettlements)
-          .where(and(
-            eq(pendingSettlements.id, candidate.id),
-            eq(pendingSettlements.status, "HELD"),
-            lte(pendingSettlements.releaseAt, now)
-          ))
-          .for("update", { skipLocked: true });
-        if (!item) return false;
-
-        let settlementRefId: string;
-        if (item.settlementRoute === "NATIVE_REFUND") {
-          // Older held obligations need the same confirmation policy as new swaps.
-          if (this.paymentAdapter.refundRequiresReview && item.amountCents > 0) {
-            await tx.update(pendingSettlements).set({ status: "REFUND_REVIEW" })
-              .where(eq(pendingSettlements.id, item.id));
-            return false;
-          }
-          const refund = await this.paymentAdapter.refundOriginalCharge({
-            originalPaymentIntentId: item.originalPaymentIntentId,
-            amountCents: item.amountCents,
-            currency: item.currency,
-            idempotencyKey: `deferred-refund:${item.id}`
-          });
-          settlementRefId = refund.refundId;
-        } else {
-          const payout = await this.paymentAdapter.issueFallbackPayout({
-            identityId: item.sellerIdentityId,
-            amountCents: item.amountCents,
-            currency: item.currency,
-            reason: "Post-event deferred fallback settlement release"
-          });
-          settlementRefId = payout.payoutId;
-        }
-
-        await tx
-          .update(pendingSettlements)
-          .set({ status: "RELEASED", settlementRefId })
-          .where(eq(pendingSettlements.id, item.id));
-
-        await tx
-          .update(exchangeListings)
-          .set({ settlementRefId })
-          .where(eq(exchangeListings.id, item.listingId));
-
-        if (item.settlementRoute === "FALLBACK_PAYOUT_OR_CREDIT") {
-          await tx
-            .update(identities)
-            .set({
-              storeCreditCents: sql`${identities.storeCreditCents} + ${item.amountCents}`
-            })
-            .where(eq(identities.id, item.sellerIdentityId));
-        }
-
-        await tx.insert(ticketAuditEvents).values({
-          id: uid("aud"),
-          ticketId: null,
-          eventId: item.eventId,
-          actorIdentityId: item.sellerIdentityId,
-          action: "DEFERRED_SETTLEMENT_RELEASED",
-          metadata: {
-            pendingSettlementId: item.id,
-            settlementRoute: item.settlementRoute,
-            settlementRefId,
-            amountCents: item.amountCents
-          }
-        });
-        return true;
-      });
-      if (released) releasedCount++;
     }
-
     return { releasedCount };
+  }
+
+  private async releaseSettlement(id: string, now: Date) {
+    // Old and new revisions may both run maintenance during a rolling deployment.
+    return this.db.transaction(async (tx) => {
+      const [item] = await tx.select().from(pendingSettlements)
+        .where(and(
+          eq(pendingSettlements.id, id),
+          eq(pendingSettlements.status, "HELD"),
+          lte(pendingSettlements.releaseAt, now)
+        ))
+        .for("update", { skipLocked: true });
+      if (!item) return false;
+
+      let settlementRefId: string;
+      let storeCredit = false;
+      if (item.settlementRoute === "NATIVE_REFUND") {
+        // Older held obligations need the same confirmation policy as new swaps.
+        if (this.paymentAdapter.refundRequiresReview && item.amountCents > 0) {
+          await tx.update(pendingSettlements).set({ status: "REFUND_REVIEW" })
+            .where(eq(pendingSettlements.id, item.id));
+          return false;
+        }
+        const refund = await this.paymentAdapter.refundOriginalCharge({
+          originalPaymentIntentId: item.originalPaymentIntentId,
+          amountCents: item.amountCents,
+          currency: item.currency,
+          idempotencyKey: `deferred-refund:${item.id}`
+        });
+        if (!refund.refundId || refund.amountCents !== item.amountCents ||
+            (refund.status && refund.status !== "SUCCEEDED")) {
+          await tx.update(pendingSettlements).set({ status: "REFUND_REVIEW" })
+            .where(eq(pendingSettlements.id, item.id));
+          return false;
+        }
+        settlementRefId = refund.refundId;
+      } else {
+        const payout = await this.paymentAdapter.issueFallbackPayout({
+          identityId: item.sellerIdentityId,
+          amountCents: item.amountCents,
+          currency: item.currency,
+          idempotencyKey: `deferred-payout:${item.id}`,
+          reason: "Exchange settlement release"
+        });
+        if (!payout.payoutId || payout.amountCents !== item.amountCents)
+          throw new Error("Unconfirmed seller settlement.");
+        storeCredit = payout.method === "ORGANIZER_STORE_CREDIT";
+        settlementRefId = payout.payoutId;
+      }
+
+      await tx
+        .update(pendingSettlements)
+        .set({ status: "RELEASED", settlementRefId })
+        .where(eq(pendingSettlements.id, item.id));
+
+      await tx
+        .update(exchangeListings)
+        .set({ settlementRefId })
+        .where(eq(exchangeListings.id, item.listingId));
+
+      if (storeCredit) {
+        await tx
+          .update(identities)
+          .set({
+            storeCreditCents: sql`${identities.storeCreditCents} + ${item.amountCents}`
+          })
+          .where(eq(identities.id, item.sellerIdentityId));
+      }
+
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"),
+        ticketId: null,
+        eventId: item.eventId,
+        actorIdentityId: item.sellerIdentityId,
+        action: "DEFERRED_SETTLEMENT_RELEASED",
+        metadata: {
+          pendingSettlementId: item.id,
+          settlementRoute: item.settlementRoute,
+          settlementRefId,
+          amountCents: item.amountCents
+        }
+      });
+      return true;
+    });
   }
 
   private async refundSeller(id: string, now: Date) {
@@ -1290,14 +1401,27 @@ export class ExchangeService {
         status =
           result.status === "SUCCEEDED" ? "RELEASED" : result.status === "FAILED" ? "REFUND_REVIEW" : "HELD";
       } catch {
-        console.warn("Seller refund pending confirmation", id);
+        console.warn("Seller refund pending confirmation.");
         return false;
       }
     }
-    return this.saveRefund(item, refundId, status);
+    const saved = await this.saveRefund(item, refundId, status);
+    if (saved !== "changed") return saved;
+    return refundId ? this.reconcileRefund(id, refundId) : false;
   }
 
   async reconcileRefund(id: string, refundId: string) {
+    // A worker can change a lease or commit another outcome while a signed
+    // notification is being verified. Retry by ID against the new snapshot.
+    for (let pass = 0; pass < 2; pass++) {
+      const saved = await this.verifyRefund(id, refundId);
+      if (saved !== "changed") return saved;
+    }
+    // Acknowledge only a settled decision, allowing redelivery after contention.
+    throw new Error("Refund changed during verification. Retry later.");
+  }
+
+  private async verifyRefund(id: string, refundId: string) {
     const [item] = await this.db.select().from(pendingSettlements).where(eq(pendingSettlements.id, id));
     if (
       !refundId ||
@@ -1307,7 +1431,7 @@ export class ExchangeService {
       (item.status === "FROZEN_DISPUTE" && item.settlementRefId) ||
       (item.settlementRefId && item.settlementRefId !== refundId)
     )
-      return;
+      return false;
     // A signed event can recover a lost create response, but never initiates
     // a new refund. The adapter verifies the refund against the original order.
     const result = await this.paymentAdapter
@@ -1323,9 +1447,7 @@ export class ExchangeService {
       });
     const status =
       result.status === "SUCCEEDED" ? "RELEASED" : result.status === "FAILED" ? "REFUND_REVIEW" : "HELD";
-    if (item.status === status && item.settlementRefId === refundId) return;
-    if (item.status === "RELEASED" && status !== "REFUND_REVIEW") return;
-    await this.saveRefund(item, refundId, status);
+    return this.saveRefund(item, refundId, status);
   }
 
   private async saveRefund(
@@ -1381,7 +1503,13 @@ export class ExchangeService {
         });
         return false;
       }
-      if (current.status !== item.status || current.releaseAt.getTime() !== item.releaseAt.getTime()) return false;
+      // A duplicate is a no-op only against the locked row. The state read
+      // before the provider lookup may already have been superseded.
+      if (current.status === status && current.settlementRefId === refundId) return false;
+      if (status === "HELD" && current.settlementRefId && current.status !== "HELD") return false;
+      if (current.status !== item.status || current.releaseAt.getTime() !== item.releaseAt.getTime()) {
+        return "changed" as const;
+      }
       await tx
         .update(pendingSettlements)
         .set({ status: nextStatus, settlementRefId: refundId })

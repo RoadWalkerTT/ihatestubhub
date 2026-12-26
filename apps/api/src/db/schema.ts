@@ -234,6 +234,20 @@ export const waitlistEntries = pgTable("waitlist_entries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// Deleted atomically on fulfillment or confirmed decline. This is separate
+// from hosted checkouts so a provider switch cannot retry a different charge.
+export const exchangeChargeAttempts = pgTable("exchange_charge_attempts", {
+  waitlistId: text("waitlist_id").primaryKey().references(() => waitlistEntries.id),
+  listingId: text("listing_id").notNull().unique().references(() => exchangeListings.id),
+  identityId: text("identity_id").notNull().references(() => identities.id),
+  provider: text("provider").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull(),
+  paymentIntentId: text("payment_intent_id"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, table => [uniqueIndex("exchange_charge_intent").on(table.provider, table.paymentIntentId)]);
+
 export const exchangePayments = pgTable(
   "exchange_payments",
   {

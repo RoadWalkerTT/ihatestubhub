@@ -3,7 +3,7 @@ import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
-import { MockPaymentAdapter } from "../adapters/payment.js";
+import { ChargeDeclined, MockPaymentAdapter } from "../adapters/payment.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 
 describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, EUR/GBP/JPY)", () => {
@@ -76,6 +76,77 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
     });
     expect(refund.refundId).toBe("ADYEN_PSP_998877");
     expect(calls[2]?.url).toContain("/payments/ADYEN_PSP_998877/refunds");
+  });
+
+  it("only rematches a refused Adyen Auto-Buy and preserves an uncertain reservation", async () => {
+    const store = await createDatabase();
+    handles.push(store);
+    const buyers: string[] = [];
+    let mode = "Refused";
+    let sequence = 0;
+    const paymentAdapter = new AdyenPaymentAdapter({
+      apiKey: crypto.randomUUID(), merchantAccount: "test", environment: "test",
+      fetchImpl: async (_url, options) => {
+        const body = JSON.parse(String(options?.body));
+        const pspReference = "payment-" + ++sequence;
+        if (body.shopperInteraction === "ContAuth") {
+          buyers.push(body.shopperReference);
+          if (mode === "Mismatched")
+            return Response.json({ resultCode: "Authorised", pspReference, merchantReference: "other" });
+          if (buyers.length === 1)
+            return Response.json({ resultCode: mode, pspReference, merchantReference: body.reference });
+        }
+        return Response.json({ resultCode: "Authorised", pspReference });
+      }
+    });
+    const { services: { ticketing, exchange } } = createApp({
+      db: store.db, paymentAdapter, identityAdapter: new DefaultIdentityAdapter()
+    });
+    const fan = (id: number) => ticketing.registerIdentity({
+      email: "test-" + id + "@example.invalid", displayName: "Test fan", phoneNumber: "+1212555010" + id
+    });
+    const seller = await fan(1), first = await fan(2), next = await fan(3);
+    for (mode of ["Refused", "Error", "Mismatched"]) {
+      buyers.length = 0;
+      const { event, tiers } = await ticketing.createEvent({
+        slug: "adyen-" + mode.toLowerCase(), name: "Test", venueName: "Hall", city: "Test",
+        startsAt: new Date(Date.now() + 3600000), currency: "EUR", policyConfig: POLICY_PRESETS.EU_FRANCE_STRICT,
+        tiers: [{ name: "GA", faceValueCents: 1200, totalCapacity: 1 }]
+      });
+      const seat = { eventId: event.id, tierId: tiers[0]!.id };
+      const primary = await ticketing.issuePrimaryOrder({ ...seat, identityId: seller.id, quantity: 1 });
+      for (const buyer of [first, next])
+        await exchange.joinWaitlist({ ...seat, identityId: buyer.id, autoBuy: true });
+      const { matchOutcome } = await exchange.listTicketInPool({
+        ticketId: primary.tickets[0]!.id, sellerIdentityId: seller.id
+      });
+      await exchange.recoverInterruptedCharges(new Date(Date.now() + 20 * 60000));
+      const { listings, waitlist } = await exchange.listPoolState(event.id);
+      const refused = mode === "Refused";
+      expect(buyers).toEqual(refused ? [first.id, next.id] : [first.id]);
+      expect(matchOutcome.mode).toBe(refused ? "AUTO_BUY_SETTLED" : "PAYMENT_PENDING");
+      expect(listings[0]?.status).toBe(refused ? "SOLD" : "SETTLING");
+      expect(waitlist.map(row => row.status)).toEqual(refused ? ["EXPIRED", "FULFILLED"] : ["OFFERED", "WAITING"]);
+    }
+  });
+
+  it("keeps malformed, mismatched and lost Adyen responses out of the definitive decline path", async () => {
+    for (const bad of [
+      { resultCode: "Refused" }, { resultCode: "Refused", pspReference: " " },
+      { resultCode: "Refused", pspReference: "test", merchantReference: "another" },
+      { resultCode: "Authorised", pspReference: "test", merchantReference: "another" }, null
+    ]) {
+      const adapter = new AdyenPaymentAdapter({
+        apiKey: crypto.randomUUID(), merchantAccount: "test", fetchImpl: async () => {
+          if (!bad) throw new Error("Lost response");
+          return Response.json(bad);
+        }
+      });
+      const result = adapter.createPrimaryCharge({
+        identityId: "fan", eventId: "test", idempotencyKey: "request", amountCents: 1200, currency: "EUR"
+      });
+      await expect(result).rejects.not.toBeInstanceOf(ChargeDeclined);
+    }
   });
 
   it("enforces GDPR Art. 17 right-to-erasure after ticket settlement while retaining immutable financial ledger", async () => {

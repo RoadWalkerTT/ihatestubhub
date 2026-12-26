@@ -1,4 +1,4 @@
-import { errors, expect, type Browser, type Page, type Request, type Response } from "@playwright/test";
+import { errors, expect, type Browser, type BrowserContext, type Page, type Request, type Response } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
@@ -35,10 +35,11 @@ export async function withFanSite<T>(browser: Browser, width: number, run: (site
   const server = httpsSite();
   const backend = createServer();
   const store = await createDatabase();
-  const context = await browser.newContext({
-    ignoreHTTPSErrors: true, serviceWorkers: "block", viewport: { width, height: 844 }
-  });
+  let context: BrowserContext | undefined;
   try {
+    context = await browser.newContext({
+      ignoreHTTPSErrors: true, serviceWorkers: "block", viewport: { width, height: 844 }
+    });
     process.env.NODE_ENV = "production";
     server.listen(0, host);
     await once(server, "listening");
@@ -47,8 +48,7 @@ export async function withFanSite<T>(browser: Browser, width: number, run: (site
     const origin = "https://" + host + ":" + address.port;
     const provider = checkoutFixture(origin, [2500, 5000, 7500, 3000, 6000, 9000, 12000]);
     const secret = randomUUID();
-    const inbox = await context.newPage();
-    const page = await context.newPage();
+    const [inbox, page] = await Promise.all([context.newPage(), context.newPage()]);
     const failures: string[] = [];
     page.on("pageerror", err => failures.push(err.name));
     page.on("console", msg => {
@@ -129,14 +129,21 @@ export async function withFanSite<T>(browser: Browser, width: number, run: (site
     expect(failures).toEqual([]);
     return result;
   } finally {
-    await context.close();
-    for (const listener of [server, backend]) {
-      listener.close();
-      listener.closeAllConnections();
-    }
-    await store.close();
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
+    // A disconnected browser must not strand the API port or the test database.
+    const shutdown = await Promise.allSettled([
+      ...[server, backend].map(async listener => {
+        if (!listener.listening) return;
+        const closed = once(listener, "close");
+        listener.close();
+        listener.closeAllConnections();
+        await closed;
+      }),
+      store.close(),
+      context?.close()
+    ]);
+    for (const result of shutdown) if (result.status === "rejected") throw result.reason;
   }
 }
 

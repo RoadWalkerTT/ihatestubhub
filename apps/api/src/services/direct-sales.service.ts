@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { isVerifiedFan, type IdentityVerificationAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, type PaymentAdapter } from "../adapters/payment.js";
 import type { AppDb } from "../db/client.js";
@@ -15,6 +15,7 @@ const eligibility = {
   verificationLevel: identities.verificationLevel, verificationExpiresAt: identities.verificationExpiresAt
 };
 const holdMs = 10 * 60_000;
+const callbackGraceMs = 30_000;
 
 function receipt(sale: Sale, checkoutUrl?: string) {
   return { checkoutId: sale.id, status: sale.status, orderId: sale.orderId, expiresAt: sale.expiresAt, checkoutUrl };
@@ -23,6 +24,7 @@ function receipt(sale: Sale, checkoutUrl?: string) {
 export class DirectSalesService {
   private readonly settlements = new Settlements<Sale>();
   private readonly refunds = new Settlements<ReturnType<typeof receipt>>();
+  private sweepCursor?: { deadline: string; id: string };
 
   constructor(
     private readonly db: AppDb,
@@ -78,6 +80,10 @@ export class DirectSalesService {
   }
 
   async recheck(sale: Sale) {
+    if (sale.refundId && ["REFUND_PENDING", "REFUND_REVIEW"].includes(sale.status)) {
+      await this.reconcileRefund(sale.id, sale.refundId);
+      return receipt(await this.find(sale.id));
+    }
     if (!sale.sessionId) throw new Error("Checkout unavailable.");
     return this.reconcile(sale, { operator: true });
   }
@@ -114,7 +120,7 @@ export class DirectSalesService {
     }
     // A return URL never cancels a reservation. Explicit release requires
     // checking whether a racing payment completed first.
-    if (cancel || sale.expiresAt.getTime() <= Date.now()) await provider.expire(sessionId);
+    if (!operator && (cancel || sale.expiresAt.getTime() <= Date.now())) await provider.expire(sessionId);
     const result = await provider.read(sale, sessionId, failed);
     const settle = () => this.db.transaction(async tx => {
       const [buyer] = await tx.select(eligibility).from(identities).where(eq(identities.id, sale.identityId)).for("update");
@@ -173,30 +179,73 @@ export class DirectSalesService {
   // even if a provider response is lost and inventory later returns.
   private refund(sale: Sale) {
     if (!sale.paymentIntentId) throw new Error("Missing payment for refund.");
-    return this.refunds.run(sale.id, sale.sessionId, sale.paymentIntentId, () => this.processRefund(sale));
+    return this.refunds.run(sale.id, sale.sessionId, sale.paymentIntentId, async () => {
+      // A callback may have bound a refund while this row waited in a batch.
+      const current = await this.find(sale.id);
+      if (current.status !== "REFUND_PENDING") return receipt(current);
+      return this.processRefund(current, current.refundId ?? undefined);
+    });
   }
 
-  private async processRefund(sale: Sale) {
-    const refund = !sale.refundId && Date.now() - sale.createdAt.getTime() > 23 * 3600_000
+  // Signed callbacks and operator checks only inspect an existing refund.
+  // They may recover its lost ID even after automatic creation has stopped.
+  async reconcileRefund(id: string, refundId: string): Promise<void> {
+    if (!refundId || !this.payments.hostedCheckout) return;
+    const [sale] = await this.db.select().from(sales).where(eq(sales.id, id));
+    if (!sale?.paymentIntentId || sale.orderId || !["REFUND_PENDING", "REFUND_REVIEW", "REFUNDED"].includes(sale.status)
+      || (sale.refundId && sale.refundId !== refundId)) return;
+    await this.processRefund(sale, refundId);
+  }
+
+  private async processRefund(sale: Sale, existingRefundId?: string, retry = true): Promise<ReturnType<typeof receipt>> {
+    if (!sale.paymentIntentId || sale.orderId) throw new Error("Missing payment for refund.");
+    const refund = !existingRefundId && Date.now() - sale.createdAt.getTime() >= 23 * 3600_000
       ? undefined
       : await this.payments.refundOriginalCharge({
-        originalPaymentIntentId: sale.paymentIntentId!, amountCents: sale.amountCents,
-        currency: sale.currency, existingRefundId: sale.refundId ?? undefined, idempotencyKey: "direct-refund:" + sale.id
-      });
+        originalPaymentIntentId: sale.paymentIntentId, amountCents: sale.amountCents,
+        currency: sale.currency, existingRefundId, idempotencyKey: "direct-refund:" + sale.id
+      }).catch(() => { throw new Error("Refund confirmation unavailable."); });
+    if (refund && (!refund.refundId || refund.amountCents !== sale.amountCents ||
+      (existingRefundId && refund.refundId !== existingRefundId))) throw new Error("Refund confirmation unavailable.");
     const status = !refund || refund.status === "FAILED" ? "REFUND_REVIEW"
       : refund.status === "SUCCEEDED" ? "REFUNDED" : "REFUND_PENDING";
-    const [row] = await this.db.update(sales).set({ status, refundId: refund?.refundId })
-      .where(and(eq(sales.id, sale.id), eq(sales.status, "REFUND_PENDING"))).returning();
-    return receipt(row ?? await this.find(sale.id));
+    // A later verified failure can reopen a successful refund for review.
+    // An older pending observation must never undo a terminal decision.
+    const unchanged = (row: Sale) => (status === row.status && row.refundId === refund?.refundId)
+      || (status === "REFUND_PENDING" && row.refundId && row.status !== "REFUND_PENDING");
+    if (!unchanged(sale)) {
+      const [saved] = await this.db.update(sales).set({ status, refundId: refund?.refundId })
+        .where(and(eq(sales.id, sale.id), eq(sales.status, sale.status),
+          sale.refundId ? eq(sales.refundId, sale.refundId) : isNull(sales.refundId))).returning();
+      if (saved) return receipt(saved);
+    }
+    const current = await this.find(sale.id);
+    if (!refund || unchanged(current) || (current.refundId && current.refundId !== refund.refundId)) return receipt(current);
+    // A competing outcome won during provider I/O. Resolve against the new
+    // snapshot by ID only, or let the provider retry delivery on contention.
+    if (!retry) throw new Error("Refund changed during verification. Retry later.");
+    return this.processRefund(current, refund.refundId, false);
   }
 
   async sweep() {
     if (!this.payments.hostedCheckout) return;
-    const rows = await this.db.select().from(sales).where(or(
-      and(eq(sales.status, "PENDING"), lte(sales.expiresAt, new Date())),
-      eq(sales.status, "REFUND_PENDING")
-    )).orderBy(sales.expiresAt).limit(50);
-    for (const row of rows) {
+    // Allow normal callbacks to arrive, then recover interrupted checkouts
+    // while the hold is still valid. The worker must never open a new session.
+    const now = Date.now();
+    const cursor = this.sweepCursor;
+    // Preserve PostgreSQL timestamp precision and break ties by purchase ID.
+    const rows = await this.db.select({ sale: sales, deadline: sql<string>`${sales.expiresAt}::text` })
+      .from(sales).where(and(
+        or(
+          and(eq(sales.status, "PENDING"), or(lte(sales.expiresAt, new Date(now)),
+            and(isNotNull(sales.sessionId), lte(sales.createdAt, new Date(now - callbackGraceMs))))),
+          eq(sales.status, "REFUND_PENDING")
+        ),
+        cursor ? sql`(${sales.expiresAt}, ${sales.id}) > (${cursor.deadline}::timestamptz, ${cursor.id})` : undefined
+      )).orderBy(sales.expiresAt, sales.id).limit(51);
+    const last = rows[49];
+    this.sweepCursor = rows.length > 50 && last ? { deadline: last.deadline, id: last.sale.id } : undefined;
+    for (const { sale: row } of rows.slice(0, 50)) {
       try { await this.reconcile(row); }
       catch { console.warn("Direct payment reconciliation deferred."); }
     }

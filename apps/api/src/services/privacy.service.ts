@@ -8,6 +8,7 @@ import {
   directSales,
   hostedCheckouts,
   exchangePayments,
+  exchangeListings,
   waitlistEntries,
   pendingSettlements,
   identities,
@@ -92,7 +93,11 @@ export class PrivacyService {
             inArray(pendingSettlements.status, ["HELD", "FROZEN_DISPUTE", "REFUND_REVIEW"])
           )
         );
-      if (exchange || settlement) throw new Error("Erasure deferred while exchange settlement is pending.");
+      // Includes interrupted reservations from before charge journaling.
+      const [settling] = await tx.select({ id: waitlistEntries.id }).from(waitlistEntries)
+        .innerJoin(exchangeListings, eq(exchangeListings.lockedByWaitlistId, waitlistEntries.id))
+        .where(and(eq(waitlistEntries.identityId, ident.id), eq(exchangeListings.status, "SETTLING"))).limit(1);
+      if (exchange || settlement || settling) throw new Error("Erasure deferred while exchange settlement is pending.");
 
       // End incoming invitations before freeing the address for re-registration.
       // Include overdue invitations and remove contact details from older history.

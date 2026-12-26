@@ -95,6 +95,8 @@ After a decline, update the card and choose **Retry payment**. For a bank challe
 
 Before selling paid tickets, [rehearse one purchase through admission](DEPLOYMENT.md#purchase-through-admission). Use an actual test order for the Finance check. The automated provider probes create no customer orders.
 
+If a buyer reports an interrupted payment, [check the recovery steps](DEPLOYMENT.md#recover-an-interrupted-payment) before asking them to pay again. A non-hosted exchange with an uncertain result stays visible under **Unresolved** while the seat remains reserved. Its row has no manual recheck button. After automatic recovery the row leaves this list. Confirm the replacement ticket and payment in the event records.
+
 Open **Organizer studio → Finance**. The activity list covers this company's paid direct purchases, hosted lottery purchases, resale checkouts, Auto-Buy and native Stripe seller refunds. Event totals remain below the list. A setup amount is the customer's Auto-Buy limit. Only paid orders count toward gross charges.
 
 1. Start with **Unresolved**. **Issuance failed** isolates verified payments that could not produce a ticket. **Open refunds** includes pending, disputed and flagged refunds. These two filters are subsets of the unresolved count. **All activity** also includes completed attempts and future scheduled refunds.

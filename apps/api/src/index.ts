@@ -93,21 +93,7 @@ async function main() {
     });
   }
 
-  // Recover local transfers before contacting any payment provider.
-  const maintenanceTimer = setInterval(async () => {
-    try {
-      const expired = await services.expireOffers();
-      const settled = await services.exchange.processDueSettlements();
-      if (expired.expiredTransferCount || expired.expiredCount || settled.releasedCount) {
-        console.log(
-          `[ihatestubhub-worker] expiredTransfers=${expired.expiredTransferCount} restoredTickets=${expired.restoredTicketCount} ` +
-          `expiredOffers=${expired.expiredCount} rematched=${expired.rematchedCount} releasedSettlements=${settled.releasedCount}`
-        );
-      }
-    } catch (err) {
-      console.error("[ihatestubhub-worker] maintenance cycle failed.", process.env.NODE_ENV === "production" ? "" : err);
-    }
-  }, 30_000);
+  const maintenanceTimer = setInterval(services.scheduleMaintenance, 30_000);
 
   const hostname = process.env.HOST ?? "0.0.0.0";
   const server = serve({ fetch: app.fetch, port, hostname }, (info) => {

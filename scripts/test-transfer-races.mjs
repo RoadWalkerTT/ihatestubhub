@@ -225,11 +225,62 @@ async function verify(control, left, right) {
   }
   assert.equal(payments.charges.size, cases.length);
   assert.equal(payments.refunds.length, 0);
+
+  stage = "concurrent recovery after a lost charge response";
+  const { event, tiers: [tier] } = await ticketing.createEvent({
+    slug: "recovery", name: "Recovery", city: "Test", venueName: "Test",
+    startsAt: new Date(Date.now() + 3600000), policyConfig: POLICY_PRESETS.US_TRANSFER_COMPLIANT,
+    tiers: [{ name: "Floor", faceValueCents: 1000, totalCapacity: 1 }]
+  });
+  const seat = { eventId: event.id, tierId: tier.id };
+  const { tickets: [ticket] } = await ticketing.issuePrimaryOrder({ ...seat, identityId: sender.id, quantity: 1 });
+  const exchange = new ExchangeService(drizzle(control), payments);
+  await exchange.joinWaitlist({ ...seat, identityId: recipient.id, autoBuy: true });
+  const charge = payments.chargeOffSession.bind(payments);
+  payments.chargeOffSession = async input => {
+    await charge(input);
+    throw new Error("Simulated lost reply");
+  };
+  const listed = await exchange.listTicketInPool({ ticketId: ticket.id, sellerIdentityId: sender.id });
+  assert.equal(listed.matchOutcome.mode, "PAYMENT_PENDING");
+  assert.equal(payments.refunds.length, 0);
+
+  // Both workers must read the same unconfirmed reservation before either can commit.
+  const lookup = payments.lookupExchangeCharge.bind(payments);
+  const ready = Promise.withResolvers();
+  let reads = 0;
+  payments.lookupExchangeCharge = async key => {
+    if (++reads === 2) ready.resolve();
+    await ready.promise;
+    return lookup(key);
+  };
+  const limit = setTimeout(() => ready.reject(new Error("Workers did not overlap")), 5000);
+  try {
+    const afterHold = new Date(Date.now() + 20 * 60_000);
+    const results = await Promise.all([left, right].map(client =>
+      new ExchangeService(drizzle(client), payments).recoverInterruptedCharges(afterHold)));
+    assert.equal(reads, 2);
+    assert.equal(results.reduce((n, r) => n + r.recoveredCount, 0), 1);
+    await exchange.recoverInterruptedCharges(afterHold);
+  } finally {
+    clearTimeout(limit);
+  }
+  assert.equal(payments.charges.size, cases.length + 2);
+  assert.equal(payments.refunds.length, 1);
+  assert.equal(payments.refunds[0].amountCents, 1000);
+  const rows = async sql => (await control.query(sql, [event.id])).rows;
+  assert.deepEqual(await rows("SELECT owner_identity_id FROM tickets WHERE event_id=$1 AND status='ACTIVE'"),
+    [{ owner_identity_id: recipient.id }]);
+  assert.deepEqual(await rows("SELECT total_charged_cents FROM orders WHERE event_id=$1"),
+    [{ total_charged_cents: 1000 }, { total_charged_cents: 1000 }]);
+  assert.deepEqual(await rows("SELECT status,amount_cents FROM pending_settlements WHERE event_id=$1"),
+    [{ status: "RELEASED", amount_cents: 1000 }]);
+  assert.equal((await control.query("SELECT count(*)::int AS n FROM exchange_charge_attempts")).rows[0].n, 0);
 }
 
 try {
   await withDatabase(verify);
-  console.log(`PostgreSQL transfer races passed ${cases.length} orderings. Disposable database removed.`);
+  console.log(`PostgreSQL passed ${cases.length} transfer orderings and concurrent payment recovery. Disposable database removed.`);
 } catch (error) {
   // Error objects can include SQL parameters, local paths or Docker arguments.
   const line = error.stack?.match(/test-transfer-races\.mjs:(\d+):/)?.[1];
