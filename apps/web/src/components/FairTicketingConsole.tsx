@@ -127,12 +127,6 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
   const [busy, setBusy] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  const identityMap = useMemo(() => {
-    const map = new Map<string, IdentityRecord>();
-    for (const id of identities) map.set(id.id, id);
-    return map;
-  }, [identities]);
-
   const afterSignIn = useRef<AppView>("account");
   function signInForPurchase() {
     afterSignIn.current = "marketplace";
@@ -682,7 +676,6 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
             if ("checkoutId" in result) return handleCheckout(result);
             return t.claimSuccess;
           })}
-          identityMap={identityMap}
           busy={busy}
           onBrowseMarketplace={() => {
             setMarketSlug(null);
@@ -760,16 +753,14 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
               return `${t.msgFanRegistered}: ${res.identity.displayName}`;
             })
           }
-          onGdprErase={() =>
+          onGdprErase={() => {
+            if (!window.confirm(t.gdprEraseConfirm)) return;
             void runAction(async () => {
-              const res = await api.gdprEraseMe();
-              setSessionToken(null);
-              walletRequest.current++;
-              setWallet(null);
-              setSessionIdentity(null);
-              return res.legalBasis;
-            }, false)
-          }
+              await api.gdprEraseMe();
+              changeCustomer(null);
+              return t.gdprEraseComplete;
+            }, false);
+          }}
           onResetSandbox={() => void handleResetSandbox()}
         />
       )}

@@ -180,13 +180,10 @@ export interface WaitlistEntryRecord {
   fifoPosition: number;
 }
 
-export interface TransferRecord {
+export interface IncomingTransfer {
   id: string;
-  ticketId: string;
+  eventId: string;
   seatLabel: string;
-  fromIdentityId: string;
-  toEmail: string;
-  status: string;
   expiresAt: string;
 }
 
@@ -222,7 +219,7 @@ export interface Wallet {
   }[];
   tickets: TicketRecord[];
   listings: ExchangeListingRecord[];
-  transfers: TransferRecord[];
+  transfers: IncomingTransfer[];
   entries: LotteryEntryRecord[];
   offers: { id: string; eventId: string; tierId: string; expiresAt: string; price: number }[];
 }
@@ -321,8 +318,6 @@ export const api = {
       body: JSON.stringify(payload)
     }),
   listEvents: () => request<{ events: EventRecord[] }>("/api/events"),
-  listLotteryEntries: (eventId: string) =>
-    request<{ entries: LotteryEntryRecord[] }>(`/api/events/${eventId}/lottery`),
   enterLottery: (eventId: string, payload: { tierId: string; requestedQuantity: number }) =>
     request<{ entry: LotteryEntryRecord }>(`/api/events/${eventId}/lottery/entries`, {
       method: "POST",
@@ -349,17 +344,6 @@ export const api = {
     request<{ tickets: TicketRecord[] } | CheckoutStatus>(`/api/lottery/${entryId}/claim`, {
       method: "POST"
     }),
-  listTickets: (eventId?: string, ownerIdentityId?: string) => {
-    const params = new URLSearchParams();
-    if (eventId) params.set("eventId", eventId);
-    if (ownerIdentityId) params.set("ownerIdentityId", ownerIdentityId);
-    const qs = params.toString();
-    return request<{ tickets: TicketRecord[] }>(`/api/tickets${qs ? `?${qs}` : ""}`);
-  },
-  getExchangeState: (eventId: string) =>
-    request<{ listings: ExchangeListingRecord[]; waitlist: WaitlistEntryRecord[] }>(
-      `/api/events/${eventId}/exchange`
-    ),
   listTicketInPool: (payload: { ticketId: string; requestedPriceCents?: number }) =>
     request<{ listing: ExchangeListingRecord; matchOutcome: Record<string, unknown> }>(
       "/api/exchange/listings",
@@ -393,10 +377,8 @@ export const api = {
     }),
 
   // --- Controlled Direct Transfers (US-NY Compliance) ---
-  listTransfers: (eventId: string) =>
-    request<{ transfers: TransferRecord[] }>(`/api/events/${eventId}/transfers`),
   initiateTransfer: (ticketId: string, toEmail: string) =>
-    request<{ transfer: TransferRecord }>("/api/transfers", {
+    request<{ transfer: { id: string; status: string; expiresAt: string } }>("/api/transfers", {
       method: "POST",
       body: JSON.stringify({ ticketId, toEmail })
     }),

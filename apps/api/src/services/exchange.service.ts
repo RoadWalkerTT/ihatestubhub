@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
   assertResalePriceAllowed,
   assertValidTicketTransition,
@@ -26,6 +26,7 @@ import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { IssuerSync } from "./issuer-sync.service.js";
 import { effectiveVerificationLevel, isVerifiedFan } from "../adapters/identity.js";
 import { ExchangeCheckout } from "./exchange-checkout.service.js";
+import { REDACTED_TRANSFER_EMAIL } from "./privacy.service.js";
 import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
 function uid(prefix: string): string {
@@ -797,7 +798,13 @@ export class ExchangeService {
     now?: Date;
   }) {
     const now = input.now ?? new Date();
-    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
+    const toEmail = input.toEmail.trim().toLowerCase();
+    const [snapshot] = await this.db
+      .select({ ticket: tickets, recipientId: identities.id })
+      .from(tickets)
+      .leftJoin(identities, eq(identities.email, toEmail))
+      .where(eq(tickets.id, input.ticketId));
+    const tkt = snapshot?.ticket;
     if (!tkt) throw new Error("Ticket not found.");
     if (tkt.ownerIdentityId !== input.fromIdentityId) {
       throw new Error("Only the current ticket owner can initiate a transfer.");
@@ -824,32 +831,40 @@ export class ExchangeService {
     );
     const transferId = uid("xfr");
 
-    await this.db.transaction(async (tx) => {
-      await tx
+    return this.db.transaction(async (tx) => {
+      // Invitations to new addresses are allowed. If the recipient existed
+      // at preflight, serialize with erasure and reject a stale address.
+      if (snapshot.recipientId) {
+        const [current] = await tx.select({ email: identities.email }).from(identities)
+          .where(eq(identities.id, snapshot.recipientId)).for("share");
+        if (current?.email !== toEmail) throw new Error("Transfer details changed. Please try again.");
+      }
+      const [reserved] = await tx
         .update(tickets)
         .set({
           status: "TRANSFER_PENDING",
           credentialVersion: tkt.credentialVersion + 1,
           updatedAt: now
         })
-        .where(eq(tickets.id, tkt.id));
+        .where(and(
+          eq(tickets.id, tkt.id),
+          eq(tickets.ownerIdentityId, input.fromIdentityId),
+          eq(tickets.status, "ACTIVE"),
+          eq(tickets.credentialVersion, tkt.credentialVersion)
+        ))
+        .returning();
+      if (!reserved) throw new Error("Ticket is no longer available for transfer.");
 
-      await tx.insert(ticketTransfers).values({
+      const [transfer] = await tx.insert(ticketTransfers).values({
         id: transferId,
         ticketId: tkt.id,
         fromIdentityId: input.fromIdentityId,
-        toEmail: input.toEmail.trim().toLowerCase(),
+        toEmail,
         status: "PENDING",
         expiresAt
-      });
+      }).returning();
+      return transfer!;
     });
-
-    const [transfer] = await this.db
-      .select()
-      .from(ticketTransfers)
-      .where(eq(ticketTransfers.id, transferId));
-
-    return transfer!;
   }
 
   async acceptControlledTransfer(input: {
@@ -858,8 +873,13 @@ export class ExchangeService {
     now?: Date;
   }) {
     const now = input.now ?? new Date();
-    // Keep the current recipient, event policy and single-use transfer together.
+    // Match erasure's lock order: recipient, invitation, source ticket.
     return this.db.transaction(async (tx) => {
+      const [recipient] = await tx
+        .select()
+        .from(identities)
+        .where(eq(identities.id, input.recipientIdentityId))
+        .for("update");
       const [xfr] = await tx
         .select()
         .from(ticketTransfers)
@@ -867,11 +887,6 @@ export class ExchangeService {
         .for("update");
       if (xfr?.status !== "PENDING") throw new Error("Pending transfer not found.");
       if (xfr.expiresAt <= now) throw new Error("Transfer claim window has expired.");
-      const [recipient] = await tx
-        .select()
-        .from(identities)
-        .where(eq(identities.id, input.recipientIdentityId))
-        .for("update");
       if (!recipient || recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
         throw new Error(
           "Matching email rule violation: recipient account email must exactly match the transfer email."
@@ -887,7 +902,7 @@ export class ExchangeService {
       const newTicketId = uid("tkt");
       await tx
         .update(ticketTransfers)
-        .set({ status: "ACCEPTED" })
+        .set({ status: "ACCEPTED", toEmail: REDACTED_TRANSFER_EMAIL })
         .where(eq(ticketTransfers.id, xfr.id));
 
       await tx
@@ -926,6 +941,18 @@ export class ExchangeService {
       });
       return { revokedTicketId: oldTicket.id, newTicket: newTicket! };
     });
+  }
+
+  async poolSummary(eventId: string) {
+    const listings = this.db.select({ openListings: count().as("open_listings") }).from(exchangeListings)
+      .where(and(eq(exchangeListings.eventId, eventId), eq(exchangeListings.status, "OPEN"))).as("listings");
+    const waitlist = this.db.select({ waitingEntries: count().as("waiting_entries") }).from(waitlistEntries)
+      .where(and(eq(waitlistEntries.eventId, eventId), eq(waitlistEntries.status, "WAITING"))).as("waitlist");
+    const [summary] = await this.db.select({
+      openListings: listings.openListings,
+      waitingEntries: waitlist.waitingEntries
+    }).from(listings).crossJoin(waitlist);
+    return summary!;
   }
 
   async listPoolState(eventId: string) {

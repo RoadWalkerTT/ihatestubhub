@@ -4,6 +4,23 @@ Use the [roadmap](../../ROADMAP.md#beta-delivery-plan) for status. This plan ord
 
 The [automated verification record](../BETA_VERIFICATION.md) lists reproducible results, including the checks required before a release. Use the [operator runbook](../OPERATIONS.md) for stop, recovery and reopening decisions.
 
+## v0.7.1 account privacy checks
+
+Follow the [maintenance order](../../ROADMAP.md#v071-maintenance-order). For step A, use a disposable checkout with the locked dependencies, Chromium and OpenSSL. Run these checks in order with synthetic accounts.
+
+```sh
+npm run build
+npm run typecheck
+npm run test --workspace=@ihatestubhub/api -- listing-privacy.integration.test.ts transfer-privacy.integration.test.ts
+npm run test:e2e -- e2e/customer.spec.ts e2e/identity.spec.ts e2e/tickets.spec.ts e2e/admission.spec.mts
+```
+
+Check the [wallet and erasure rules](../IDENTITY.md#ticket-data-and-account-erasure) through the API and the website. Verify that a second fan cannot select the buyer's wallet and that the buyer, gate worker and administrator cannot read bulk lists. Dismiss the erasure prompt once, confirm it on a disposable account, then reload and check that the session is gone.
+
+Repeat contention checks on a disposable PostgreSQL database with independent connections. Order initiation, acceptance and erasure both ways using a recipient row lock. Erasure must cancel a pending invitation or defer for a newly held ticket. Check that re-registration cannot claim a cancelled invitation, that a duplicate submission succeeds at most once and that every seat has at most one active ticket. Record only counts and outcomes. The embedded database tests alone cannot establish lock ordering across connections.
+
+**Step A local result.** The build and type checks passed. The full workspace rerun passed 350 tests, including 14 privacy cases. All 18 browser cases in the four suites above passed. A separate PostgreSQL 17 exercise ran six orderings five times each. All 30 trials passed, including 15 checks of re-registered wallets. Transfer races with admission and pool return remain part of step B. These results apply to the maintenance branch only.
+
 ## Fan purchase flow
 
 The [P2.4 implementation](../../ROADMAP.md#p24-fan-experience) has passed local scripted checks. Repeat these suites from a built checkout with Chromium and OpenSSL installed. Run the [participant trial](../FAN_TRIAL.md) separately.

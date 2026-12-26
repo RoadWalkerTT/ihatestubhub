@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
@@ -12,21 +12,19 @@ import {
   pendingSettlements,
   identities,
   ticketAuditEvents,
+  ticketTransfers,
   tickets
 } from "../db/schema.js";
+
+// Closed transfers retain their ledger IDs. This non-email marker cannot
+// become another account's address or link records by a unique pseudonym.
+export const REDACTED_TRANSFER_EMAIL = "[ERASED]";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
 }
 
-/**
- * EU & UK GDPR Article 17 Right-to-Erasure / Pseudonymization Service.
- *
- * Harmonizes GDPR Art. 17 erasure with statutory tax/financial ledger retention (Art. 17(3)(b)):
- * - Scrubs all directly and indirectly identifying data from `identities`
- * - Revokes all active sessions, challenges, and passkey credentials
- * - Preserves immutable financial `orders` and `ticket_audit_events` referencing only opaque UUIDs
- */
+/** Pseudonymize the local account while retaining order and audit references. */
 export class PrivacyService {
   constructor(private readonly db: AppDb) {}
 
@@ -39,6 +37,14 @@ export class PrivacyService {
         .where(eq(identities.id, input.identityId))
         .for("update");
       if (!ident) throw new Error("Identity not found.");
+      if (ident.isBanned) {
+        const [erased] = await tx.select({ id: ticketAuditEvents.id }).from(ticketAuditEvents)
+          .where(and(
+            eq(ticketAuditEvents.actorIdentityId, ident.id),
+            eq(ticketAuditEvents.action, "GDPR_ART17_IDENTITY_ERASED")
+          )).limit(1);
+        if (erased) return;
+      }
 
       // Block erasure if fan holds unsettled active tickets (must return to pool or attend first)
       const liveTickets = await tx
@@ -90,6 +96,41 @@ export class PrivacyService {
           )
         );
       if (exchange || settlement) throw new Error("Erasure deferred while exchange settlement is pending.");
+
+      // End incoming invitations before freeing the address for re-registration.
+      // Include overdue invitations and remove contact details from older history.
+      const addressedToFan = eq(ticketTransfers.toEmail, ident.email);
+      const cancelled = await tx.update(ticketTransfers)
+        .set({ status: "CANCELLED", toEmail: REDACTED_TRANSFER_EMAIL })
+        .where(and(addressedToFan, eq(ticketTransfers.status, "PENDING")))
+        .returning();
+      await tx.update(ticketTransfers).set({ toEmail: REDACTED_TRANSFER_EMAIL }).where(addressedToFan);
+
+      if (cancelled.length) {
+        // Serialize releases of older duplicate invitations on the same ticket.
+        // Never revive a terminal ticket or cancel another recipient's claim.
+        const sources = await tx.select({ id: tickets.id, owner: tickets.ownerIdentityId })
+          .from(tickets)
+          .where(and(
+            inArray(tickets.id, cancelled.map((row) => row.ticketId)),
+            eq(tickets.status, "TRANSFER_PENDING")
+          ))
+          .orderBy(tickets.id)
+          .for("update");
+        const releasable = sources.filter((ticket) =>
+          cancelled.some((row) => row.ticketId === ticket.id && row.fromIdentityId === ticket.owner)
+        );
+        if (releasable.length) {
+          await tx.update(tickets)
+            .set({ status: "ACTIVE", credentialVersion: sql`${tickets.credentialVersion} + 1`, updatedAt: now })
+            .where(and(
+              inArray(tickets.id, releasable.map((ticket) => ticket.id)),
+              notExists(tx.select({ id: ticketTransfers.id }).from(ticketTransfers).where(and(
+                eq(ticketTransfers.ticketId, tickets.id), eq(ticketTransfers.status, "PENDING")
+              )))
+            ));
+        }
+      }
       await tx
         .update(waitlistEntries)
         .set({ status: "CANCELLED", autoBuySetupIntentId: null })
@@ -107,6 +148,7 @@ export class PrivacyService {
           verificationExpiresAt: null,
           passkeyRegistered: false,
           passkeyPublicKeyHex: null,
+          accessRevision: ident.accessRevision + 1,
           isBanned: true
         })
         .where(eq(identities.id, ident.id));
@@ -124,7 +166,8 @@ export class PrivacyService {
         metadata: {
           legalBasis: "GDPR_ART_17_WITH_ART_17_3_B_LEDGER_RETENTION",
           pseudonymizedAt: now.toISOString(),
-          financialLedgerRetainedAnonymously: true
+          financialLedgerRetained: true,
+          incomingTransfersCancelled: cancelled.length
         }
       });
     });
@@ -132,8 +175,7 @@ export class PrivacyService {
     return {
       erased: true,
       identityId: input.identityId,
-      legalBasis:
-        "GDPR Art. 17 (PII scrubbed; immutable financial audit ledger pseudonymized per Art. 17(3)(b))"
+      legalBasis: "GDPR Art. 17 request completed. Local account data was pseudonymized and payment and audit records were retained."
     };
   }
 }

@@ -526,10 +526,26 @@ export function createApp(deps: AppDependencies) {
     return c.json(result, 201);
   });
 
-  app.get("/api/events/:eventId/lottery", async (c) => {
-    const entries = await ticketing.listLotteryEntries(c.req.param("eventId"));
-    return c.json({ entries });
-  });
+  // Only the disposable demo exposes whole collections. Real sites use the
+  // authenticated wallet, regardless of caller role or supplied filters.
+  if (demoSandboxMode) {
+    app.get("/api/events/:eventId/lottery", async (c) => {
+      const entries = await ticketing.listLotteryEntries(c.req.param("eventId"));
+      return c.json({ entries });
+    });
+
+    app.get("/api/tickets", async (c) => {
+      const eventId = c.req.query("eventId");
+      const ownerIdentityId = c.req.query("ownerIdentityId");
+      const list = await ticketing.listTickets({ eventId, ownerIdentityId });
+      return c.json({ tickets: list });
+    });
+
+    app.get("/api/events/:eventId/transfers", async (c) => {
+      const transfers = await exchange.listTransfers(c.req.param("eventId"));
+      return c.json({ transfers });
+    });
+  }
 
   app.post("/api/events/:eventId/lottery/entries", async (c) => {
     const sessionToken = requireToken(c);
@@ -596,28 +612,11 @@ export function createApp(deps: AppDependencies) {
     return c.json(await readWallet(deps.db, actor));
   });
 
-  // --- Tickets ---
-  app.get("/api/tickets", async (c) => {
-    const eventId = c.req.query("eventId");
-    const ownerIdentityId = c.req.query("ownerIdentityId");
-    const list = await ticketing.listTickets({ eventId, ownerIdentityId });
-    return c.json({ tickets: list });
-  });
-
   // --- Face-Value Exchange Pool & Anonymous Waitlist ---
   app.get("/api/events/:eventId/exchange", async (c) => {
-    const state = await exchange.listPoolState(c.req.param("eventId"));
-    if (privateVenue) {
-      return c.json({
-        listings: state.listings.map(({ tierId, listedPriceCents, status }) => ({
-          tierId,
-          listedPriceCents,
-          status
-        })),
-        waitlist: state.waitlist.map(({ tierId, status }) => ({ tierId, status }))
-      });
-    }
-    return c.json(state);
+    const eventId = c.req.param("eventId");
+    if (demoSandboxMode) return c.json(await exchange.listPoolState(eventId));
+    return c.json(await exchange.poolSummary(eventId));
   });
 
   app.post("/api/exchange/listings", async (c) => {
@@ -697,11 +696,6 @@ export function createApp(deps: AppDependencies) {
   });
 
   // --- Controlled Direct Transfers (US 6-State Compliance) ---
-  app.get("/api/events/:eventId/transfers", async (c) => {
-    const transfers = await exchange.listTransfers(c.req.param("eventId"));
-    return c.json({ transfers });
-  });
-
   app.post("/api/transfers", async (c) => {
     const actor = await requireAuth(c);
     const body = z
@@ -715,7 +709,8 @@ export function createApp(deps: AppDependencies) {
       fromIdentityId: actor.id,
       toEmail: body.toEmail
     });
-    return c.json({ transfer }, 201);
+    const { id, status, expiresAt } = transfer;
+    return c.json({ transfer: { id, status, expiresAt } }, 201);
   });
 
   app.post("/api/transfers/:transferId/accept", async (c) => {

@@ -198,6 +198,8 @@ export interface UiStrings {
   passkeyLabel: string;
   registerNewFanBtn: string;
   gdprEraseBtn: string;
+  gdprEraseConfirm: string;
+  gdprEraseComplete: string;
   managePaymentsTitle: string;
   pendingRefundLabel: string;
   walletCreditLabel: string;
@@ -455,6 +457,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     passkeyLabel: "Passkey Protection",
     registerNewFanBtn: "+ Register New Fan",
     gdprEraseBtn: "Erase My Personal Data (GDPR Art. 17)",
+    gdprEraseComplete: "Account data erased. You have been signed out on all devices.",
+    gdprEraseConfirm: "Erase your account data and cancel all incoming ticket invitations? This signs you out on every device and cannot be undone. Payment and audit records are retained.",
     managePaymentsTitle: "Manage Payments",
     pendingRefundLabel: "Pending Amount",
     walletCreditLabel: "Wallet Credit",
@@ -707,6 +711,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     passkeyLabel: "Passkey 金鑰防護",
     registerNewFanBtn: "+ 註冊新粉絲帳號",
     gdprEraseBtn: "執行個資抹除 (GDPR 第 17 條)",
+    gdprEraseComplete: "已清除帳戶資料，所有裝置都已登出。",
+    gdprEraseConfirm: "確定清除帳戶資料並取消所有尚未領取的轉票邀請？所有裝置都會登出，操作無法復原。付款及稽核紀錄會保留。",
     managePaymentsTitle: "付款與退款設定",
     pendingRefundLabel: "待結算金額",
     walletCreditLabel: "帳戶折抵餘額",
@@ -959,6 +965,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     passkeyLabel: "Clé Passkey",
     registerNewFanBtn: "+ Nouveau fan",
     gdprEraseBtn: "Effacer mes données (RGPD Art. 17)",
+    gdprEraseComplete: "Données du compte effacées. Toutes vos sessions ont été fermées.",
+    gdprEraseConfirm: "Effacer les données de votre compte et annuler les transferts de billets en attente de votre acceptation ? Cette action est irréversible et vous déconnectera de tous vos appareils. Les relevés de paiement et les journaux d’audit seront conservés.",
     managePaymentsTitle: "Gérer les paiements",
     pendingRefundLabel: "Montant en attente",
     walletCreditLabel: "Crédit portefeuille",
@@ -1211,6 +1219,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     passkeyLabel: "Passkey-Schutz",
     registerNewFanBtn: "+ Neuen Fan anlegen",
     gdprEraseBtn: "Meine Daten löschen (DSGVO Art. 17)",
+    gdprEraseComplete: "Kontodaten gelöscht. Sie wurden auf allen Geräten abgemeldet.",
+    gdprEraseConfirm: "Kontodaten löschen und alle eingehenden Ticketübertragungen abbrechen? Sie werden auf allen Geräten abgemeldet. Dieser Schritt ist endgültig. Zahlungsdaten und Prüfprotokolle bleiben erhalten.",
     managePaymentsTitle: "Zahlungen verwalten",
     pendingRefundLabel: "Ausstehender Betrag",
     walletCreditLabel: "Guthaben",
@@ -1463,6 +1473,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     passkeyLabel: "パスキー保護",
     registerNewFanBtn: "+ 新規ファン登録",
     gdprEraseBtn: "個人データを消去 (GDPR 第17条)",
+    gdprEraseComplete: "アカウント情報を消去し、すべての端末からログアウトしました。",
+    gdprEraseConfirm: "アカウント情報を消去し、受け取り待ちのチケット譲渡をすべてキャンセルしますか？すべての端末からログアウトします。この操作は取り消せません。決済記録と監査記録は保持されます。",
     managePaymentsTitle: "お支払い・返金管理",
     pendingRefundLabel: "保留中金額",
     walletCreditLabel: "ウォレット残高",

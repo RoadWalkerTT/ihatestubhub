@@ -59,6 +59,18 @@ Verify the vendor's result server-side. Send `POST` to the configured callback w
 
 For a custom integration, implement `HostedIdentityProvider.start` in the [adapter interface](../apps/api/src/adapters/hosted-identity.ts) and supply it in `createApp`'s verification configuration. The adapter owns the vendor-specific session setup and must validate the destination. Keep result processing in the shared verification service.
 
+## Ticket data and account erasure
+
+The following changes apply to the **v0.7.1 maintenance branch**. Update any custom storefront that uses the old demo lists.
+
+- On a private site, use authenticated `GET /api/wallet` for the current account. Owner filters cannot select another wallet. An incoming invitation contains its ID, event ID, seat and expiry. The site shows the event and seat without exposing the sender's account ID.
+- The bulk ticket, lottery entry and transfer lists are available only in an explicitly enabled disposable demo. Private sites return HTTP 404 for those reads, including staff and administrator requests. The public event exchange summary returns `openListings` and `waitingEntries` counts. Event telemetry requires an administrator.
+- A transfer uses a normalized recipient address for delivery to the right wallet. Acceptance removes that address from the transfer record. On successful account erasure, the service also removes the address from matching historical transfers and cancels all pending incoming invitations, including overdue ones. Automatic expiry recovery independent of erasure remains scheduled for maintenance step B.
+- Cancellation returns an eligible ticket to its original sender with a new credential version. A ticket that has already been used, revoked, reassigned or reserved for another transfer stays unavailable. A new account using the same address cannot inherit cancelled invitations.
+- In **Account**, review the confirmation before erasing. Active tickets and unresolved payments or settlements can defer erasure. A deferral leaves invitations intact. Successful erasure revokes all sessions and sign-in challenges. Orders, admission records and audit history keep their internal references.
+
+These checks cover the current installation. They cannot identify invitations for accounts already erased by older versions once the original address binding has been lost. Review historical data, backups and external providers separately.
+
 ## Test before enabling a restricted event
 
 After `npm run build`, run `npm run test:providers` for the local HTTPS handoff and callback checks. Run `npm test` for the identity policy and isolation tests. Neither requires provider credentials.

@@ -11,10 +11,9 @@ import {
   parseMajorInputToMinorUnits,
   type EventRecord,
   type ExchangeListingRecord,
-  type IdentityRecord,
+  type IncomingTransfer,
   type TicketRecord,
-  type Wallet,
-  type TransferRecord
+  type Wallet
 } from "@/lib/api";
 import type { OperationsText } from "@/lib/operations-messages";
 import type { UiStrings } from "@/lib/i18n";
@@ -45,8 +44,7 @@ interface TicketsViewProps {
   wallet: Wallet | null;
   onClaim: Claim;
   allListings: ExchangeListingRecord[];
-  incomingTransfers: TransferRecord[];
-  identityMap: Map<string, IdentityRecord>;
+  incomingTransfers: IncomingTransfer[];
   busy: boolean;
   onBrowseMarketplace: () => void;
   onPassTokenIssued: (token: string, eventId: string) => void;
@@ -72,7 +70,6 @@ export function TicketsView({
   onClaim,
   allListings,
   incomingTransfers,
-  identityMap,
   busy,
   onBrowseMarketplace,
   onPassTokenIssued,
@@ -350,8 +347,7 @@ export function TicketsView({
             {incomingTransfers.map((xfr) => (
               <div key={xfr.id} className="row-between">
                 <span style={{ fontSize: 14 }}>
-                  <strong>{xfr.seatLabel}</strong> ·{" "}
-                  {identityMap.get(xfr.fromIdentityId)?.displayName ?? xfr.fromIdentityId}
+                  {eventMap.get(xfr.eventId)?.name} · <strong>{xfr.seatLabel}</strong>
                 </span>
                 <button
                   type="button"

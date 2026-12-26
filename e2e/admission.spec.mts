@@ -237,6 +237,20 @@ test(`a resumed paid ${allocation} checkout admits one guest across callback, re
     expect(ed25519.verify(signatureHex, Buffer.from(contents), bundle.eventPublicKeyHex)).toBe(true);
     const report = await (await operator.request.get(api + path + "/telemetry")).json();
     expect(report.metrics).toMatchObject({ totalActiveOrCheckedInTickets: 1, totalCheckedIn: 1 });
+
+    // Check the private HTTPS proxy with real populated event and wallet data.
+    const other = await profile();
+    await signIn(other, addressForTest(), "FAN");
+    const visitor = await profile();
+    for (const actor of [visitor, buyer, other, staff, operator]) {
+      for (const resource of ["/tickets?eventId=" + event.id, path + "/lottery", path + "/transfers"]) {
+        const response = await actor.request.get(api + resource);
+        expect(response.status()).toBe(404);
+        expect(response.headers()["cache-control"]).toBe("no-store");
+      }
+    }
+    const filtered = await other.request.get(api + "/wallet?ownerIdentityId=" + tickets[0].ownerIdentityId);
+    expect(await filtered.json()).toMatchObject({ tickets: [], entries: [], transfers: [] });
   } finally {
     await callbacks.dispose();
     await Promise.all(contexts.map((context) => context.close()));

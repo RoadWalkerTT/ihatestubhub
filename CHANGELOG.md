@@ -8,6 +8,9 @@ All versions before v1.0.0 are **Beta**. See the [release policy](ROADMAP.md#rel
 
 ## [Unreleased]
 
+- Limited bulk ticket, lottery and transfer reads to the disposable demo. [Private installations](docs/IDENTITY.md#ticket-data-and-account-erasure) use the authenticated wallet. Public exchange summaries now return counts. Incoming transfers show the event and seat. Creating a transfer returns its ID, status and expiry.
+- Added confirmation before account erasure. Erasure cancels pending incoming transfers, removes recipient contact details, revokes sessions and preserves order and admission history. Accepting a transfer now clears its recipient address immediately.
+
 ## [0.7.0] - 2026-12-23
 
 This [Beta source tag](docs/releases/v0.7.0.md) includes organizer self-service, direct sales and offline gate operations. [Public rollout checks](ROADMAP.md#remaining-before-a-public-v07-release) remain open.

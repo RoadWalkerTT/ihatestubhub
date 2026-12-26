@@ -9,6 +9,8 @@ Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
 All versions before v1.0.0 are **Beta**. [Release upgrade testing](ROADMAP.md#release-policy) starts with the first release after v1.0.0.
 
+**[v0.7.1 maintenance](ROADMAP.md#v071-maintenance-order) is in progress.** Keep rehearsals isolated and use synthetic data. Public rollout, live sales and v0.8 development are on hold.
+
 ---
 
 ## Small-team hosting
@@ -252,7 +254,7 @@ The [Beta verification record](docs/BETA_VERIFICATION.md) separates automated re
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
 | **v0.7.0 · Beta** | Visual site editor with live previews, publishing and rollback, direct sales, staff invitations, event permissions, offline retry recovery and conflict review |
-| **v0.8.0 · In development** | Independent company APIs and databases, delegated roles, domain verification, export isolation and scanner retirement |
+| **v0.8.0 · Paused** | Independent company APIs and databases, delegated roles, domain verification, export isolation and scanner retirement |
 | **v0.9.0 · In development** | Versioned themes, WordPress and Shopify examples, a payment adapter guide and a pretix test bridge |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |
 | v1.1.0+ | Native wallets, NFC readers and Helm deployment |

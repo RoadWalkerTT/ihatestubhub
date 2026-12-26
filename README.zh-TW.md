@@ -7,6 +7,8 @@
 
 v1.0.0 之前的所有版本均為 **Beta 測試版**。[跨版本升級測試](./ROADMAP.md#release-policy)從 v1.0.0 升至下一個正式版時開始。
 
+**[v0.7.1 維護工作](./ROADMAP.md#v071-maintenance-order)進行中。** 請只在隔離環境用虛構資料演練。公開試用、真實收款及 v0.8 開發暫停。
+
 ---
 
 ## 專案立意（Why This Project Exists）

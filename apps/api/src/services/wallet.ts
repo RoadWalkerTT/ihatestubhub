@@ -3,6 +3,7 @@ import type { AppDb } from "../db/client.js";
 import {
   directSales,
   exchangePayments,
+  identities,
   pendingSettlements,
   exchangeListings,
   lotteryEntries,
@@ -24,9 +25,22 @@ export async function readWallet(db: AppDb, actor: { id: string; email: string }
       .from(exchangeListings)
       .where(and(eq(exchangeListings.sellerIdentityId, actor.id), eq(exchangeListings.status, "OPEN"))),
     db
-      .select({ transfer: ticketTransfers, seatLabel: tickets.seatLabel })
+      .select({
+        id: ticketTransfers.id,
+        eventId: tickets.eventId,
+        seatLabel: tickets.seatLabel,
+        expiresAt: ticketTransfers.expiresAt
+      })
       .from(ticketTransfers)
       .innerJoin(tickets, eq(tickets.id, ticketTransfers.ticketId))
+      // Recheck the address binding in this query. A session resolved before
+      // erasure must not see invitations for a new account at the same address.
+      .innerJoin(identities, and(
+        eq(identities.id, actor.id),
+        eq(identities.email, ticketTransfers.toEmail),
+        eq(identities.role, "FAN"),
+        eq(identities.isBanned, false)
+      ))
       .where(and(eq(ticketTransfers.toEmail, actor.email), eq(ticketTransfers.status, "PENDING"))),
     db.select().from(lotteryEntries).where(eq(lotteryEntries.identityId, actor.id)),
     db
@@ -105,6 +119,6 @@ export async function readWallet(db: AppDb, actor: { id: string; email: string }
     offers,
     exchange,
     refunds,
-    transfers: transfers.map(({ transfer, seatLabel }) => ({ ...transfer, seatLabel }))
+    transfers
   };
 }

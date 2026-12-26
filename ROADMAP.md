@@ -4,11 +4,25 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 
 ## Beta delivery plan
 
-**[v0.7.0 Beta](docs/releases/v0.7.0.md) is the latest source tag.** Public rollout still depends on [staff sign-in and venue checks](#remaining-before-a-public-v07-release) at the intended installation. A checked box records only the environment and scenario named in that item.
+**[v0.7.0 Beta](docs/releases/v0.7.0.md) is the latest source tag.** Keep this tag unchanged. Public rollout and live sales are on hold. Use isolated installations with synthetic data for rehearsals. A checked box records only the environment and scenario named in that item.
 
 [Automated Beta verification](docs/BETA_VERIFICATION.md) covers the work that can run without a participant, real provider account or live infrastructure. The [operator runbook](docs/OPERATIONS.md) lists the evidence needed to open, pause and recover each service. Versions v0.8 and v0.9 remain untagged.
 
-**Development order**
+### v0.7.1 maintenance order
+
+Keep **v0.8 development paused** through maintenance and the final privacy review. The letters below identify steps in one Beta maintenance release.
+
+| Order | Scope | Acceptance |
+| --- | --- | --- |
+| A · Passed locally | [Account privacy and data access](docs/IDENTITY.md#ticket-data-and-account-erasure) | [Local checks](docs/plans/BETA.md#v071-account-privacy-checks) covered private API and proxy access by role, wallet ownership, erasure, outstanding invitations and reuse of an email address. |
+| B · Next | Ticket transfers and admission | Recover expired transfers, return eligible tickets once and verify transfer, check-in and pool return under contention on independent database connections. |
+| C | Event and venue behavior | Enforce sales cutoffs, display venue time consistently, isolate offline queues and check keyboard and assistive technology access. |
+| D | Payment recovery | Reconcile late refunds, duplicate callbacks and interrupted or backlogged recovery jobs. Confirm issued quantities and settled amounts. |
+| E | Deployment and release checks | Verify readiness failures, independent backup restoration and CI against the exact revision to be released. |
+| RC | Candidate verification | Repeat full regression, privacy and artifact checks. Verify remote history and outstanding external cleanup separately before publication. |
+| Beta | People and venue | Run [first-time user trials](docs/plans/BETA.md#first-time-users) and [deployment and venue checks](#remaining-before-a-public-v07-release). Enable paid sales only after the intended installation passes its payment checks. |
+
+### Previous milestones and rehearsals
 
 1. [P2.4 · Fan experience](#p24-fan-experience). Local implementation and [scripted rehearsal](docs/FAN_TRIAL.md) complete. First-time fan and deployment trials remain open.
 2. [v0.8 · Company isolation](#company-isolation-checks). Two-company downloads, scanner retirement and simulated providers passed locally. Independent provider sandboxes and inboxes remain open.
@@ -27,9 +41,8 @@ Our goal is to let a small team run its own ticketing site. Keep the Apache-2.0 
 15. [v0.7 · Six real staff inboxes](docs/DEPLOYMENT.md#staff-inbox-staging-result). Six authorized inboxes received one sign-in code each through Resend. All six roles passed access checks, rejected code reuse and signed out. The gate staff member accepted the invitation.
 16. [v0.7 · Physical camera and rotating QR](docs/VENUE_SCANNING.md#camera-field-result). One phone recovered from a permission denial and scanned a renewed QR under dimmed lighting. The expired code produced no admission. The renewed code produced one signed admission.
 17. [v0.7 · Missing online confirmation](docs/VENUE_SCANNING.md#when-an-online-confirmation-is-missing). An assigned phone can check the admission record without resubmitting the scan. A ticket with an unresolved online attempt stays blocked for offline entry on that scanner.
-18. **Next** · [Public v0.7 Beta](#remaining-before-a-public-v07-release). Verify staff sign-in on the intended installation. Rehearse phone entry, lost confirmations and outages at the actual entrances on each supported network. Repeat [payment and physical admission checks](docs/plans/BETA.md#paid-ticket-sales) before accepting sales.
 
-Run the following work in parallel as the required people, devices and services become available.
+Plan the following trials as people, devices and services become available. Follow the maintenance order above before opening a public site.
 
 | Workstream | What to do next | What it establishes |
 | --- | --- | --- |
@@ -216,6 +229,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 
 ### Remaining before a public v0.7 release
 
+- [ ] Complete [v0.7.1 maintenance and candidate verification](#v071-maintenance-order) before public use.
 - [x] Exercise the [Resend pilot relay and staff sign-in flow](docs/DEPLOYMENT.md#rehearse-resend-delivery-for-seven-roles) offline. Cover the approved recipient list, concurrent sends, delivery failures, role grants, gate invitation acceptance, code replay and logout.
 - [x] Verify [seven roles in staging](docs/PAID_SELF_HOSTING.md#resend-and-stripe-staging-rehearsal) with one real mailbox, single-use codes, revocation, administrator relay recovery and gate invitation acceptance.
 - [x] Rehearse [independent staff sign-in](docs/DEPLOYMENT.md#verify-separate-staff-inboxes) locally with six simulated inboxes, allowed and denied role actions, one accepted gate invitation, six consumed codes and six revoked sessions. Support partial staff trials without a payment account.
@@ -227,7 +241,7 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 - [ ] Check each entrance with the assigned phones under actual lighting and glare. [USB and Bluetooth readers](docs/VENUE_SCANNING.md#check-the-scanner-before-a-shift) are optional and unverified. Test them only if the venue plans to use them.
 - [ ] Run the [venue outage drill](docs/VENUE_SCANNING.md#rehearse-recovery-before-opening) on each supported device and network. Have the shift supervisor compare every queue with attendance before closeout. Live report counts can be stale during outages.
 
-## v0.8.0 · Multiple companies on one installation · In development
+## v0.8.0 · Multiple companies on one installation · Paused
 
 [Architecture, local demo and migration guide](docs/COMPANIES.md)
 

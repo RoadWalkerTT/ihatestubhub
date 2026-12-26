@@ -112,7 +112,10 @@ export const OPENAPI_SPEC = {
       get: { summary: "Current session identity, or null for a guest" }
     },
     "/api/wallet": {
-      get: { summary: "Signed-in fan’s tickets, listings, incoming transfers, draws and manual offers" }
+      get: {
+        summary: "Signed-in fan’s tickets, listings, incoming transfers, draws and manual offers",
+        security: [{ bearerAuth: [] }]
+      }
     },
     "/api/demo/reset": {
       post: {
@@ -238,6 +241,13 @@ export const OPENAPI_SPEC = {
         responses: { "200": { description: "Checkout status PENDING, FAILED, EXPIRED, CANCELLED, READY for setup, PAID for issuance, REFUND_PENDING, REFUND_REVIEW or REFUNDED" } }
       }
     },
+    "/api/events/{eventId}/exchange": {
+      get: {
+        summary: "Open listing and waiting entry counts for an event",
+        parameters: [{ name: "eventId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "openListings and waitingEntries counts. Disposable demos return sample rows." } }
+      }
+    },
     "/api/exchange/listings": {
       post: {
         summary: "Return ACTIVE ticket to Face-Value Exchange Pool (rejects markup > 100%)",
@@ -347,7 +357,11 @@ export const OPENAPI_SPEC = {
     },
     "/api/privacy/gdpr-erase": {
       post: {
-        summary: "Execute EU/UK GDPR Article 17 identity pseudonymization while preserving immutable financial audit trail per Art. 17(3)(b)",
+        summary: "Pseudonymize the local account, cancel incoming invitations and revoke sessions",
+        responses: {
+          "200": { description: "Account erased. Order and audit references retained." },
+          "400": { description: "Erasure deferred for active tickets or unsettled payments." }
+        },
         security: [{ bearerAuth: [] }]
       }
     },
