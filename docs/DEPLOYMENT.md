@@ -231,6 +231,14 @@ The API worker runs every 30 seconds. Administrators can trigger reconciliation 
 
 On upgrade, the API adds `fulfillment_failed` flags to both checkout tables and creates a private `payment_rechecks` log and a `pending_stripe_disputes` table. Back up the company database first. Previously unresolved attempts appear as pending until another verification identifies a failure.
 
+### Recover expired transfers
+
+The API checks up to 100 due invitations per worker pass, oldest first. It skips rows another transaction is handling and picks up outstanding work after a restart. An organizer administrator can also run `POST /api/admin/jobs/expire-offers`. This job covers direct sales and exchange offers too. Run it only on the intended installation.
+
+Compare `expiredTransferCount` (invitations closed) with `restoredTicketCount` (seats returned). If 100 expired, wait for the next 30-second pass or repeat the job. A repeat run must leave already restored seats unchanged. Ask the sender to refresh **Tickets** for the new credential.
+
+Multiple invitations can refer to one seat. A lower restoration count can also mean the seat has been admitted, replaced, reassigned or reserved elsewhere. If a seat stays pending after the backlog clears, review its transfer history, credential version, pool listing and signed admission receipt. Keep conflicting seats unavailable until reconciled. Never force an old QR back into service.
+
 ### Payment recovery tests
 
 From the repository root, run `npm run test:payments` for the API tests. Run `npm run test:containers` with Docker for signed delivery through the web proxy and a process restart using disposable PostgreSQL and Redis. After building, run `npm run test:e2e -- e2e/customer.spec.ts` to check what a customer sees on returning from checkout. All three use simulated payments.

@@ -4,6 +4,8 @@ One phone or tablet per lane can read a FairPass QR in the web browser. The gues
 
 **For online entry, wait for “Ticket admitted and signed receipt issued” with the correct gate and seat.** Reading a QR or seeing “Verified locally. Entry pending.” does not record admission.
 
+If a guest transferred a ticket or recovered it after expiry, ask the current holder to refresh **Tickets** and show the new QR. Refresh the scanner's verification data while online. A disconnected scanner may still have the earlier credential on file. Two disconnected gates can each accept the same seat locally. Synchronization records one admission and reports the duplicate for review. Check the signed receipt before resolving the conflict.
+
 ## Check the scanner before a shift
 
 1. Sign in to `/staff` and choose **Test scanner** above the gate assignments. Organizers can open the same test under **Gate team**. Select **Download test QR** and display the image on another screen or print it at a size similar to a guest’s pass.

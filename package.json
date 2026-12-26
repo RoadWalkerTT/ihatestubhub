@@ -22,6 +22,7 @@
     "test:signin": "node scripts/test-signin.mjs",
     "test:company": "node scripts/test-company-stack.mjs",
     "test:containers": "node scripts/test-containers.mjs",
+    "test:transfer-races": "node scripts/test-transfer-races.mjs",
     "test:e2e": "playwright test",
     "test:venue": "node --test scripts/venue-fixture.test.mjs scripts/venue-gateway.test.mjs",
     "trial:cloud": "node scripts/trial-cloud.mjs",

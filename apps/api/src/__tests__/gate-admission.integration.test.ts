@@ -82,7 +82,8 @@ it("reads the event, locks the assigned ticket and persists a signed admission i
   const result = await gate.checkInAtGate(request);
   const statements = queries.filter(query => /^(select|with|update|insert)\b/i.test(query.trim()));
   expect(statements).toHaveLength(3);
-  expect(statements[1]).toMatch(/for share.*for update/i);
+  // The ticket lookup includes a multiline check for used parent tickets.
+  expect(statements[1]).toMatch(/for share.*left join lateral.*gate_checkins.*for update/is);
   expect(result).toMatchObject({ admitted: true, ticketId: "online", seatLabel: "online" });
   if (!result.admitted) throw new Error("Missing receipt");
   const { signatureHex, ...payload } = result.receipt;

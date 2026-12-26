@@ -109,6 +109,8 @@ jobs:
           npm run build --workspace=@ihatestubhub/api
           npm run build --workspace=@ihatestubhub/web
           npm run test:setup
+      - name: Verify competing transfers, exchange listings and admissions on PostgreSQL
+        run: npm run test:transfer-races
       - name: Rehearse separate free and Stripe test sites without external payments
         run: npm run trial:paid
       - name: Rehearse private multi-host deployment, repeated provisioning and HTTPS routing

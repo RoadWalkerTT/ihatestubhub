@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   integer,
@@ -194,7 +195,6 @@ export const exchangeListings = pgTable("exchange_listings", {
   id: text("id").primaryKey(),
   ticketId: text("ticket_id")
     .notNull()
-    .unique()
     .references(() => tickets.id, { onDelete: "cascade" }),
   eventId: text("event_id")
     .notNull()
@@ -212,7 +212,9 @@ export const exchangeListings = pgTable("exchange_listings", {
   settlementRoute: text("settlement_route"),
   settlementRefId: text("settlement_ref_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
+}, table => [
+  uniqueIndex("listings_live_ticket_idx").on(table.ticketId).where(sql`${table.status} <> 'WITHDRAWN'`)
+]);
 
 export const waitlistEntries = pgTable("waitlist_entries", {
   id: text("id").primaryKey(),
@@ -277,6 +279,7 @@ export const ticketTransfers = pgTable("ticket_transfers", {
     .notNull()
     .references(() => identities.id, { onDelete: "cascade" }),
   toEmail: text("to_email").notNull(),
+  reservedVersion: integer("reserved_version"),
   status: text("status").notNull().default("PENDING"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()

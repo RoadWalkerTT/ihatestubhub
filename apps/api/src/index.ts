@@ -93,15 +93,15 @@ async function main() {
     });
   }
 
-  // Background maintenance worker: recycles expired 15-min manual waitlist holds & releases due post-event refunds
+  // Recover local transfers before contacting any payment provider.
   const maintenanceTimer = setInterval(async () => {
     try {
-      await services.direct.sweep();
-      const expired = await services.exchange.expireStaleOffers();
+      const expired = await services.expireOffers();
       const settled = await services.exchange.processDueSettlements();
-      if (expired.expiredCount > 0 || settled.releasedCount > 0) {
+      if (expired.expiredTransferCount || expired.expiredCount || settled.releasedCount) {
         console.log(
-          `[ihatestubhub-worker] expiredOffers=${expired.expiredCount} rematched=${expired.rematchedCount} releasedSettlements=${settled.releasedCount}`
+          `[ihatestubhub-worker] expiredTransfers=${expired.expiredTransferCount} restoredTickets=${expired.restoredTicketCount} ` +
+          `expiredOffers=${expired.expiredCount} rematched=${expired.rematchedCount} releasedSettlements=${settled.releasedCount}`
         );
       }
     } catch (err) {

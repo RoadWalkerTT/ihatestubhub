@@ -11,6 +11,7 @@ import {
 } from "@ihatestubhub/core";
 import type { AppDb } from "../db/client.js";
 import { activeAssignment } from "./staff.service.js";
+import { availableForAdmission } from "./transfer-lifecycle.js";
 import { events, gateAssignments, gateCheckins, ticketAuditEvents, tickets } from "../db/schema.js";
 
 function uid(prefix: string): string {
@@ -27,7 +28,8 @@ export class GateService {
     bypassDelayForDemo?: boolean;
   }) {
     const now = input.now ?? new Date();
-    const [tkt] = await this.db.select().from(tickets).where(eq(tickets.id, input.ticketId));
+    const [tkt] = await this.db.select().from(tickets)
+      .where(and(eq(tickets.id, input.ticketId), availableForAdmission(this.db)));
     if (!tkt) throw new Error("Ticket not found.");
     if (tkt.ownerIdentityId !== input.ownerIdentityId) {
       throw new Error("Only the verified ticket owner can request a live FairPass credential.");
@@ -83,17 +85,21 @@ export class GateService {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
     if (!ev) throw new Error("Event not found.");
 
-    const eventTickets = await this.db.select().from(tickets).where(eq(tickets.eventId, eventId));
+    const eventTickets = await this.db.select({
+      id: tickets.id, credentialVersion: tickets.credentialVersion, status: tickets.status,
+      available: sql<boolean>`case when ${tickets.status} = 'ACTIVE' then ${availableForAdmission(this.db)} else false end`
+    }).from(tickets).where(eq(tickets.eventId, eventId));
     const checkins = await this.db
       .select()
       .from(gateCheckins)
       .where(eq(gateCheckins.eventId, eventId));
 
     const revokedTicketIds: string[] = [];
+    const admitted = new Set(checkins.map(c => c.ticketId));
     const minValidVersionByTicketId: Record<string, number> = {};
 
     for (const tkt of eventTickets) {
-      if (tkt.status !== "ACTIVE" && tkt.status !== "CHECKED_IN") {
+      if (!tkt.available && !(tkt.status === "CHECKED_IN" && admitted.has(tkt.id))) {
         revokedTicketIds.push(tkt.id);
       } else if (tkt.credentialVersion > 1) {
         minValidVersionByTicketId[tkt.id] = tkt.credentialVersion;
@@ -112,7 +118,7 @@ export class GateService {
       eventName: ev.name,
       eventPublicKeyHex: ev.ed25519PublicKeyHex,
       revocationList,
-      checkedInTicketIds: checkins.map((c) => c.ticketId)
+      checkedInTicketIds: [...admitted]
     };
   }
 
@@ -141,7 +147,8 @@ export class GateService {
     return this.db.transaction(async tx => {
       const lockTicket = (eventId: string | SQLWrapper) => tx.select({
         id: tickets.id, status: tickets.status, ownerIdentityId: tickets.ownerIdentityId,
-        credentialVersion: tickets.credentialVersion, seatLabel: tickets.seatLabel
+        credentialVersion: tickets.credentialVersion, seatLabel: tickets.seatLabel,
+        available: sql<boolean>`${availableForAdmission(tx)}`.as("available")
       }).from(tickets)
         .where(and(eq(tickets.id, pass.tid), eq(tickets.eventId, eventId)))
         .for("update");
@@ -195,7 +202,7 @@ export class GateService {
           reasonMessage: "Ticket has already been scanned at a venue gate."
         };
       }
-      if (!ticket || ticket.status !== "ACTIVE") {
+      if (!ticket || ticket.status !== "ACTIVE" || !ticket.available) {
         return {
           admitted: false as const, reasonCode: "TICKET_REVOKED" as const,
           reasonMessage: "Ticket is no longer active."

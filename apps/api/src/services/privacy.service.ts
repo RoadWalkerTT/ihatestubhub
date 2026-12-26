@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
@@ -15,10 +15,7 @@ import {
   ticketTransfers,
   tickets
 } from "../db/schema.js";
-
-// Closed transfers retain their ledger IDs. This non-email marker cannot
-// become another account's address or link records by a unique pseudonym.
-export const REDACTED_TRANSFER_EMAIL = "[ERASED]";
+import { REDACTED_TRANSFER_EMAIL, releaseClosedTransfers } from "./transfer-lifecycle.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
@@ -106,31 +103,7 @@ export class PrivacyService {
         .returning();
       await tx.update(ticketTransfers).set({ toEmail: REDACTED_TRANSFER_EMAIL }).where(addressedToFan);
 
-      if (cancelled.length) {
-        // Serialize releases of older duplicate invitations on the same ticket.
-        // Never revive a terminal ticket or cancel another recipient's claim.
-        const sources = await tx.select({ id: tickets.id, owner: tickets.ownerIdentityId })
-          .from(tickets)
-          .where(and(
-            inArray(tickets.id, cancelled.map((row) => row.ticketId)),
-            eq(tickets.status, "TRANSFER_PENDING")
-          ))
-          .orderBy(tickets.id)
-          .for("update");
-        const releasable = sources.filter((ticket) =>
-          cancelled.some((row) => row.ticketId === ticket.id && row.fromIdentityId === ticket.owner)
-        );
-        if (releasable.length) {
-          await tx.update(tickets)
-            .set({ status: "ACTIVE", credentialVersion: sql`${tickets.credentialVersion} + 1`, updatedAt: now })
-            .where(and(
-              inArray(tickets.id, releasable.map((ticket) => ticket.id)),
-              notExists(tx.select({ id: ticketTransfers.id }).from(ticketTransfers).where(and(
-                eq(ticketTransfers.ticketId, tickets.id), eq(ticketTransfers.status, "PENDING")
-              )))
-            ));
-        }
-      }
+      await releaseClosedTransfers(tx, cancelled, now);
       await tx
         .update(waitlistEntries)
         .set({ status: "CANCELLED", autoBuySetupIntentId: null })

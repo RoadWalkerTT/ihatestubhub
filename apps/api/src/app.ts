@@ -100,6 +100,14 @@ export function createApp(deps: AppDependencies) {
     deliverCode: deps.deliverCode
   });
   const direct = new DirectSalesService(deps.db, deps.paymentAdapter, deps.identityAdapter);
+  async function expireOffers() {
+    try {
+      return await exchange.expireStaleOffers();
+    } finally {
+      // A failed exchange reconciliation must not strand direct-sale holds.
+      await direct.sweep();
+    }
+  }
   const checkout = deps.paymentAdapter.hostedCheckout && new CheckoutService(
     deps.db, deps.paymentAdapter.hostedCheckout, deps.paymentAdapter, deps.identityAdapter
   );
@@ -791,9 +799,7 @@ export function createApp(deps: AppDependencies) {
   // --- Admin Maintenance Workers & Stripe Webhooks ---
   app.post("/api/admin/jobs/expire-offers", async (c) => {
     await requireRole(c, ["ORGANIZER_ADMIN"]);
-    await direct.sweep();
-    const result = await exchange.expireStaleOffers();
-    return c.json(result);
+    return c.json(await expireOffers());
   });
 
   app.post("/api/admin/jobs/release-settlements", async (c) => {
@@ -826,7 +832,7 @@ export function createApp(deps: AppDependencies) {
 
   // Scope every business route (including webhooks) to the database identity.
   // A mismatched gateway route never reaches the other company's handlers.
-  const services = { ticketing, direct, exchange, gate, privacy, analytics, auth, webhooks };
+  const services = { ticketing, direct, exchange, expireOffers, gate, privacy, analytics, auth, webhooks };
   if (!company) return { app, services };
   const scoped = new Hono();
   scoped.get("/health", () => app.request("/health"));

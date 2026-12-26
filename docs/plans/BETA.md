@@ -19,7 +19,28 @@ Check the [wallet and erasure rules](../IDENTITY.md#ticket-data-and-account-eras
 
 Repeat contention checks on a disposable PostgreSQL database with independent connections. Order initiation, acceptance and erasure both ways using a recipient row lock. Erasure must cancel a pending invitation or defer for a newly held ticket. Check that re-registration cannot claim a cancelled invitation, that a duplicate submission succeeds at most once and that every seat has at most one active ticket. Record only counts and outcomes. The embedded database tests alone cannot establish lock ordering across connections.
 
-**Step A local result.** The build and type checks passed. The full workspace rerun passed 350 tests, including 14 privacy cases. All 18 browser cases in the four suites above passed. A separate PostgreSQL 17 exercise ran six orderings five times each. All 30 trials passed, including 15 checks of re-registered wallets. Transfer races with admission and pool return remain part of step B. These results apply to the maintenance branch only.
+**Step A local result.** The build and type checks passed. The full workspace rerun passed 350 tests, including 14 privacy cases. All 18 browser cases in the four suites above passed. A separate PostgreSQL 17 exercise ran six orderings five times each. All 30 trials passed, including 15 checks of re-registered wallets. These results apply to the maintenance branch only.
+
+## v0.7.1 ticket transfer checks
+
+For [step B](../../ROADMAP.md#v071-maintenance-order), use synthetic accounts in an isolated checkout. The contention test needs a local Docker Unix socket and an already cached `postgres:17` image. It starts a disposable database bound to loopback, uses three independent connections and removes the container on completion.
+
+```sh
+npm run build
+npm run typecheck
+npm run test --workspace=@ihatestubhub/api -- transfer-lifecycle.integration.test.ts transfer-privacy.integration.test.ts stripe-exchange.integration.test.ts
+npm run test:transfer-races
+npm test
+npm run test:e2e
+```
+
+Check claims one millisecond before, exactly at and one millisecond after the deadline. Repeat [recovery](../DEPLOYMENT.md#recover-expired-transfers) after reopening storage. An eligible sender must get one fresh credential. Used, replaced and conflicting seats must stay unavailable. Verify that a stale wallet loses its claim button even without a server refresh.
+
+The PostgreSQL exercise uses observed row locks to order competing claims, expiry, transfer initiation, pool listings, withdrawals, online scans and offline uploads. Check for a single payment, no unintended refunds, at most one live seat and at most one admission. A stale original QR must fail even at its original scan time. [Physical venue checks](../VENUE_SCANNING.md) still apply.
+
+**Step B local result.** The build, type checks, 368 workspace tests and 81 browser tests passed. PostgreSQL 17 passed 15 orderings three times each. All 45 trials used simulated payments. The local database tests also covered a backlog of 101 overdue invitations, stale reservations, a slow charge and a withdrawal followed by relisting.
+
+In a separate restart check, the built API opened a disposable PGlite database containing an overdue invitation. Its scheduled worker restored the seat without an administrator request. Reopening storage confirmed the closed invitation, one new credential version, one recovery audit entry and the original order. These results cover the maintenance branch only.
 
 ## Fan purchase flow
 

@@ -6,6 +6,7 @@ import { type SiteConfig, verifyFairPassOffline, type FairPassVerificationResult
 import {
   api,
   ApiError,
+  formatTransferDeadline,
   setSessionToken,
   type CheckoutStatus,
   type EventRecord,
@@ -713,8 +714,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
           }
           onInitiateTransfer={(ticketId, toEmail) =>
             runAction(async () => {
-              await api.initiateTransfer(ticketId, toEmail);
-              return `${t.msgTransferSent} (${toEmail})`;
+              const { transfer } = await api.initiateTransfer(ticketId, toEmail);
+              const eventId = myTickets.find((ticket) => ticket.id === ticketId)?.eventId;
+              const timeZone = events.find((event) => event.id === eventId)?.timeZone;
+              return `${t.msgTransferSent} · ${t.expires} ${formatTransferDeadline(transfer.expiresAt, t.intlLocale, timeZone)}`;
             })
           }
           onAcceptTransfer={(transferId) =>
@@ -907,7 +910,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale, init
           onRunExpireOffers={() =>
             void runAction(async () => {
               const r = await api.runExpireOffersJob();
-              return `${t.msgWorkersDone} (${t.expired} ${r.expiredCount}, ${t.rematched} ${r.rematchedCount})`;
+              return `${t.msgWorkersDone} (${t.expired} ${r.expiredCount}, ${t.rematched} ${r.rematchedCount}, ` +
+                `${t.expiredTransfers} ${r.expiredTransferCount}, ${t.restoredTickets} ${r.restoredTicketCount})`;
             })
           }
           onRunReleaseSettlements={() =>

@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
+import { currentInvitation } from "./transfer-lifecycle.js";
 import {
   directSales,
   exchangePayments,
@@ -13,7 +14,7 @@ import {
 } from "../db/schema.js";
 
 // The number of queries is independent of the size of the public event catalogue.
-export async function readWallet(db: AppDb, actor: { id: string; email: string }) {
+export async function readWallet(db: AppDb, actor: { id: string; email: string }, now = new Date()) {
   const [owned, listings, transfers, entries, offers, exchange, refunds, direct] = await Promise.all([
     db
       .select()
@@ -41,7 +42,10 @@ export async function readWallet(db: AppDb, actor: { id: string; email: string }
         eq(identities.role, "FAN"),
         eq(identities.isBanned, false)
       ))
-      .where(and(eq(ticketTransfers.toEmail, actor.email), eq(ticketTransfers.status, "PENDING"))),
+      .where(and(
+        eq(ticketTransfers.toEmail, actor.email), eq(ticketTransfers.status, "PENDING"),
+        gt(ticketTransfers.expiresAt, now), currentInvitation(db)
+      )),
     db.select().from(lotteryEntries).where(eq(lotteryEntries.identityId, actor.id)),
     db
       .select({

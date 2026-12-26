@@ -15,8 +15,8 @@ Keep **v0.8 development paused** through maintenance and the final privacy revie
 | Order | Scope | Acceptance |
 | --- | --- | --- |
 | A · Passed locally | [Account privacy and data access](docs/IDENTITY.md#ticket-data-and-account-erasure) | [Local checks](docs/plans/BETA.md#v071-account-privacy-checks) covered private API and proxy access by role, wallet ownership, erasure, outstanding invitations and reuse of an email address. |
-| B · Next | Ticket transfers and admission | Recover expired transfers, return eligible tickets once and verify transfer, check-in and pool return under contention on independent database connections. |
-| C | Event and venue behavior | Enforce sales cutoffs, display venue time consistently, isolate offline queues and check keyboard and assistive technology access. |
+| B · Passed locally | Ticket transfers and admission | [Local checks](docs/plans/BETA.md#v071-ticket-transfer-checks) covered deadlines, restart recovery, one-time admission and competing transfers, listings and withdrawals. PostgreSQL passed 45 trials on independent connections. |
+| C · Next | Event and venue behavior | Enforce sales cutoffs, display venue time consistently, isolate offline queues and check keyboard and assistive technology access. |
 | D | Payment recovery | Reconcile late refunds, duplicate callbacks and interrupted or backlogged recovery jobs. Confirm issued quantities and settled amounts. |
 | E | Deployment and release checks | Verify readiness failures, independent backup restoration and CI against the exact revision to be released. |
 | RC | Candidate verification | Repeat full regression, privacy and artifact checks. Verify remote history and outstanding external cleanup separately before publication. |

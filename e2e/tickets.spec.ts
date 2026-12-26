@@ -5,7 +5,7 @@ import type { EventRecord, Wallet } from "../apps/web/src/lib/api";
 const api = "/api-proxy/api";
 const errors = new WeakMap<Page, string[]>();
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   errors.set(page, []);
   page.on("pageerror", (error) => errors.get(page)!.push(error.message));
   page.on("console", (msg) => {
@@ -14,6 +14,8 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://fonts.**/*", (route) => route.fulfill({ body: "", contentType: "text/css" }));
   const health = await (await page.request.get("/api-proxy/health")).json();
   expect(health).toMatchObject({ demoSandboxMode: true, dbDriver: "pglite", paymentProvider: "mock-psp" });
+  // Read-only wallet fixtures do not need a destructive sandbox reset.
+  if (testInfo.tags.includes("@read-only")) return;
   const reset = await page.request.post(api + "/demo/reset");
   await expect(reset).toBeOK();
 });
@@ -225,6 +227,47 @@ test("every selected transfer is reviewed with a fresh recipient", async ({ page
   }
   await expect(dialog).toHaveCount(0);
   await expect(seats.filter({ hasText: "Transfer pending" })).toHaveCount(2);
+});
+
+test("incoming transfers leave the wallet at the exact deadline between refreshes", { tag: "@read-only" }, async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start - 60_000) });
+  const { events }: { events: EventRecord[] } = await (await page.request.get(api + "/events")).json();
+  const event = events.find((item) => item.name.includes("Brooklyn"))!;
+  const firstDeadline = new Date(start + 1000).toISOString();
+  // Deliver the same stale wallet on every refresh. The browser must stop
+  // offering acceptance even before the next successful server response.
+  await page.route("**/api-proxy/api/wallet", async (route) => {
+    const response = await route.fetch();
+    const wallet: Wallet = await response.json();
+    wallet.transfers = [
+      { id: "first", eventId: event.id, seatLabel: "Seat A", expiresAt: firstDeadline },
+      { id: "second", eventId: event.id, seatLabel: "Seat B", expiresAt: new Date(start + 2000).toISOString() },
+      { id: "invalid", eventId: event.id, seatLabel: "Invalid seat", expiresAt: "invalid" }
+    ];
+    await route.fulfill({ response, json: wallet });
+  });
+  await page.goto("/");
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Alice");
+  await page.clock.pauseAt(new Date(start));
+  await navigate(page, "Tickets");
+  const count = page.locator(".tickets-mode-bar .tag-pill");
+  const accept = page.getByRole("button", { name: "Accept Transfer" });
+  await expect(count).toContainText("(2)");
+  await expect(accept).toHaveCount(2);
+  await expect(page.getByText("Invalid seat")).toHaveCount(0);
+  const first = page.locator(`time[datetime="${firstDeadline}"]`);
+  await expect(first).toContainText("GMT");
+  await page.clock.runFor(999);
+  await expect(first).toBeVisible();
+  await page.clock.runFor(1);
+  await expect(first).toHaveCount(0);
+  await expect(count).toContainText("(1)");
+  await expect(accept).toHaveCount(1);
+  await expect(page.getByText("Seat B", { exact: true })).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(page.getByText(/Pending ticket transfer/)).toHaveCount(0);
+  await expect(accept).toHaveCount(0);
 });
 
 test("live QR renews before expiry, hides after failed refresh, and downloads a working offline pass", async ({ page }, info) => {

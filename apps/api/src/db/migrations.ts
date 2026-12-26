@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 
 CREATE TABLE IF NOT EXISTS exchange_listings (
   id TEXT PRIMARY KEY,
-  ticket_id TEXT NOT NULL UNIQUE REFERENCES tickets(id) ON DELETE CASCADE,
+  ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
   seller_identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
@@ -174,6 +174,12 @@ CREATE TABLE IF NOT EXISTS exchange_listings (
   settlement_ref_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Keep prior withdrawals for audit, but reserve a seat only once at a time.
+-- Install the replacement guard before retiring the original full constraint.
+CREATE UNIQUE INDEX IF NOT EXISTS listings_live_ticket_idx ON exchange_listings(ticket_id)
+  WHERE status <> 'WITHDRAWN';
+ALTER TABLE exchange_listings DROP CONSTRAINT IF EXISTS exchange_listings_ticket_id_key;
 
 CREATE TABLE IF NOT EXISTS waitlist_entries (
   id TEXT PRIMARY KEY,
@@ -231,6 +237,12 @@ CREATE TABLE IF NOT EXISTS ticket_transfers (
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Legacy invitations have no version. Do not infer one from a later ticket state.
+ALTER TABLE ticket_transfers ADD COLUMN IF NOT EXISTS reserved_version INTEGER;
+CREATE INDEX IF NOT EXISTS transfers_due_idx ON ticket_transfers (expires_at, id) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS transfers_pending_ticket_idx ON ticket_transfers (ticket_id) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS tickets_parent_idx ON tickets (parent_ticket_id) WHERE parent_ticket_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS gate_checkins (
   id TEXT PRIMARY KEY,

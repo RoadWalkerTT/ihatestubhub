@@ -7,6 +7,7 @@ import { WalletClaims, type Claim } from "./WalletClaims";
 import { calculateResaleBreakdown } from "@ihatestubhub/core";
 import {
   formatCents,
+  formatTransferDeadline,
   minorUnitsToMajorString,
   parseMajorInputToMinorUnits,
   type EventRecord,
@@ -93,6 +94,10 @@ export function TicketsView({
   // Gameday Pass pager & dynamic QR state
   const [passIndex, setPassIndex] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // A previously fetched invitation can expire between wallet refreshes.
+  const claimableTransfers = incomingTransfers.filter(
+    (transfer) => transfer.id && eventMap.has(transfer.eventId) && Date.parse(transfer.expiresAt) > nowMs
+  );
 
   // Manage Tickets selection & search state
   const [ticketSearch, setTicketSearch] = useState("");
@@ -215,11 +220,11 @@ export function TicketsView({
           </button>
         </div>
 
-        {incomingTransfers.length > 0 && (
+        {claimableTransfers.length > 0 && (
           <div className="tag-pill green" style={{ padding: "6px 12px" }}>
             <CheckCircleIcon size={14} />
             <span>
-              {t.incomingTransferBanner} ({incomingTransfers.length})
+              {t.incomingTransferBanner} ({claimableTransfers.length})
             </span>
           </div>
         )}
@@ -333,7 +338,7 @@ export function TicketsView({
       ))}
 
       {/* Incoming Controlled Transfers Banner */}
-      {incomingTransfers.length > 0 && (
+      {claimableTransfers.length > 0 && (
         <div
           className="card card-padded"
           style={{
@@ -344,16 +349,26 @@ export function TicketsView({
         >
           <div className="stack-sm">
             <strong style={{ color: "#065f2a", fontSize: 15 }}>{t.incomingTransferBanner}</strong>
-            {incomingTransfers.map((xfr) => (
-              <div key={xfr.id} className="row-between">
+            {claimableTransfers.map((xfr) => (
+              <div key={xfr.id} className="row-between" style={{ flexWrap: "wrap" }}>
                 <span style={{ fontSize: 14 }}>
                   {eventMap.get(xfr.eventId)?.name} · <strong>{xfr.seatLabel}</strong>
+                  <small style={{ display: "block" }}>
+                    {t.expires}{" "}
+                    <time dateTime={xfr.expiresAt}>
+                      {formatTransferDeadline(xfr.expiresAt, t.intlLocale, eventMap.get(xfr.eventId)?.timeZone)}
+                    </time>
+                  </small>
                 </span>
                 <button
                   type="button"
                   className="pill-btn green sm"
                   disabled={busy}
-                  onClick={() => onAcceptTransfer(xfr.id)}
+                  onClick={() => {
+                    const now = Date.now();
+                    if (Date.parse(xfr.expiresAt) <= now) setNowMs(now);
+                    else onAcceptTransfer(xfr.id);
+                  }}
                 >
                   {t.acceptTransferBtn}
                 </button>

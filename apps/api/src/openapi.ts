@@ -309,13 +309,18 @@ export const OPENAPI_SPEC = {
     },
     "/api/transfers": {
       post: {
-        summary: "Initiate US-compliant controlled direct transfer (48h exact-email claim)",
+        summary: "Reserve a ticket for a matching recipient until the event policy deadline",
+        responses: { "201": { description: "Transfer ID, status and expiresAt timestamp" } },
         security: [{ bearerAuth: [] }]
       }
     },
     "/api/transfers/{transferId}/accept": {
       post: {
         summary: "Accept controlled transfer with matching verified email",
+        responses: {
+          "200": { description: "Original ticket revoked and one replacement issued" },
+          "400": { description: "Invitation expired, unavailable or ineligible. Refresh the wallet." }
+        },
         security: [{ bearerAuth: [] }]
       }
     },
@@ -342,7 +347,10 @@ export const OPENAPI_SPEC = {
     },
     "/api/admin/jobs/expire-offers": {
       post: {
-        summary: "Reconcile exchange payments and recycle confirmed expired offers (ORGANIZER_ADMIN)",
+        summary: "Expire transfer invitations, reconcile payments and recycle waitlist offers (ORGANIZER_ADMIN)",
+        responses: {
+          "200": { description: "Counts for expiredTransferCount, restoredTicketCount, expiredCount and rematchedCount" }
+        },
         security: [{ bearerAuth: [] }]
       }
     },

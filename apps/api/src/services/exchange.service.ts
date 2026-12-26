@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, lte, sql } from "drizzle-orm";
 import {
   assertResalePriceAllowed,
   assertValidTicketTransition,
@@ -26,11 +26,35 @@ import type { ExternalIssuerAdapter } from "../adapters/external-issuer.js";
 import { IssuerSync } from "./issuer-sync.service.js";
 import { effectiveVerificationLevel, isVerifiedFan } from "../adapters/identity.js";
 import { ExchangeCheckout } from "./exchange-checkout.service.js";
-import { REDACTED_TRANSFER_EMAIL } from "./privacy.service.js";
+import {
+  currentInvitation, expireLockedTransfers, noPendingTransfer, outsidePool, REDACTED_TRANSFER_EMAIL, unspentTicket
+} from "./transfer-lifecycle.js";
 import type { ChargeResult, PaymentAdapter } from "../adapters/payment.js";
 
 function uid(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+type PoolListing = typeof exchangeListings.$inferSelect;
+class ReservationConflict extends Error {}
+
+function poolSource(db: AppDb, listing: PoolListing, state: "LISTED_IN_POOL" | "MATCHING_LOCKED") {
+  return and(
+    eq(tickets.id, listing.ticketId), eq(tickets.status, state),
+    eq(tickets.ownerIdentityId, listing.sellerIdentityId), eq(tickets.eventId, listing.eventId),
+    eq(tickets.tierId, listing.tierId), noPendingTransfer(db), unspentTicket(db)
+  );
+}
+
+async function returnReservation(tx: AppDb, listing: PoolListing, entryId: string, now: Date) {
+  const [released] = await tx.update(tickets)
+    .set({ status: "LISTED_IN_POOL", updatedAt: now })
+    .where(poolSource(tx, listing, "MATCHING_LOCKED")).returning();
+  const [expired] = await tx.update(waitlistEntries)
+    .set({ status: "EXPIRED" })
+    .where(and(eq(waitlistEntries.id, entryId), eq(waitlistEntries.status, "OFFERED"),
+      eq(waitlistEntries.eventId, listing.eventId), eq(waitlistEntries.tierId, listing.tierId))).returning();
+  if (!released || !expired) throw new ReservationConflict("Exchange reservation changed.");
 }
 
 export interface ExchangeMatchOutcome {
@@ -92,14 +116,15 @@ export class ExchangeService {
     assertResalePriceAllowed(tkt.faceValueCents, listedPriceCents, ev.policyConfig);
 
     if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
+    // A gift keeps the original order. Never route a later seller's refund to
+    // the giver's payment instrument.
+    const [source] = await this.db.select().from(orders).where(eq(orders.id, tkt.orderId));
+    if (!source || source.status !== "PAID" || source.identityId !== input.sellerIdentityId)
+      throw new Error("Resale requires an eligible original purchase by this seller.");
     if (this.checkout) {
-      const [source] = await this.db.select().from(orders).where(eq(orders.id, tkt.orderId));
       if (
-        !source ||
         source.paymentProvider !== "stripe" ||
         !source.paymentIntentId.startsWith("pi_") ||
-        source.status !== "PAID" ||
-        source.identityId !== input.sellerIdentityId ||
         ev.externalIssuerWebhookUrl ||
         listedPriceCents > Math.min(source.totalChargedCents, tkt.faceValueCents)
       ) {
@@ -120,8 +145,10 @@ export class ExchangeService {
         .where(
           and(
             eq(tickets.id, tkt.id),
+            eq(tickets.ownerIdentityId, input.sellerIdentityId),
             eq(tickets.status, "ACTIVE"),
-            eq(tickets.credentialVersion, tkt.credentialVersion)
+            eq(tickets.credentialVersion, tkt.credentialVersion),
+            noPendingTransfer(tx), unspentTicket(tx), outsidePool(tx)
           )
         )
         .returning();
@@ -183,17 +210,21 @@ export class ExchangeService {
       const [withdrawn] = await tx
         .update(exchangeListings)
         .set({ status: "WITHDRAWN" })
-        .where(and(eq(exchangeListings.id, listing.id),eq(exchangeListings.status,"OPEN"))).returning();
+        .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.sellerIdentityId, input.sellerIdentityId),
+          eq(exchangeListings.status, "OPEN"))).returning();
       if(!withdrawn) throw new Error("Listing is already reserved.");
 
-      await tx
+      const [restored] = await tx
         .update(tickets)
         .set({
           status: "ACTIVE",
           credentialVersion: tkt.credentialVersion + 1,
           updatedAt: now
         })
-        .where(eq(tickets.id, tkt.id));
+        .where(and(
+          poolSource(tx, withdrawn, "LISTED_IN_POOL"), eq(tickets.credentialVersion, tkt.credentialVersion)
+        )).returning();
+      if (!restored) throw new Error("Listing is no longer available for withdrawal.");
 
       await tx.insert(ticketAuditEvents).values({
         id: uid("aud"),
@@ -367,7 +398,17 @@ export class ExchangeService {
           and(
             eq(exchangeListings.eventId, eventId),
             eq(exchangeListings.tierId, tierId),
-            eq(exchangeListings.status, "OPEN")
+            eq(exchangeListings.status, "OPEN"),
+            // A stale older listing must not block every later eligible seller.
+            exists(tx.select({ id: tickets.id }).from(tickets)
+              .innerJoin(orders, eq(orders.id, tickets.orderId))
+              .where(and(
+                eq(tickets.id, exchangeListings.ticketId), eq(tickets.status, "LISTED_IN_POOL"),
+                eq(tickets.ownerIdentityId, exchangeListings.sellerIdentityId),
+                eq(tickets.eventId, eventId), eq(tickets.tierId, tierId),
+                eq(orders.identityId, tickets.ownerIdentityId), eq(orders.status, "PAID"),
+                noPendingTransfer(tx), unspentTicket(tx)
+              )))
           )
         )
         .orderBy(asc(exchangeListings.createdAt))
@@ -415,16 +456,17 @@ export class ExchangeService {
       await tx
         .update(exchangeListings)
         .set({
-          status: attempt ? "CHECKOUT" : "LOCKED",
+          status: attempt ? "CHECKOUT" : buyerEntry.autoBuySetupIntentId ? "SETTLING" : "LOCKED",
           lockedByWaitlistId: buyerEntry.id,
           lockExpiresAt
         })
         .where(eq(exchangeListings.id, listing.id));
 
-      await tx
+      const [locked] = await tx
         .update(tickets)
         .set({ status: "MATCHING_LOCKED", updatedAt: now })
-        .where(eq(tickets.id, listing.ticketId));
+        .where(poolSource(tx, listing, "LISTED_IN_POOL")).returning();
+      if (!locked) throw new Error("Seller ticket changed before reservation.");
 
       await tx
         .update(waitlistEntries)
@@ -466,6 +508,26 @@ export class ExchangeService {
       useOffSessionSetupIntent: true,
       now
     });
+  }
+
+  // Caller holds the listing lock. A historical hold may outlive its ticket,
+  // payment or waitlist entry. Check all three before initiating a charge.
+  async verifyManualHold(tx: AppDb, listing: PoolListing, identityId: string, at?: Date) {
+    if (!listing.lockedByWaitlistId) throw new Error("Exchange reservation changed.");
+    const [source] = await tx.select({ id: tickets.id })
+      .from(tickets)
+      .innerJoin(orders, eq(orders.id, tickets.orderId))
+      .innerJoin(waitlistEntries, eq(waitlistEntries.id, listing.lockedByWaitlistId))
+      .where(and(
+        poolSource(tx, listing, "MATCHING_LOCKED"),
+        eq(orders.status, "PAID"), eq(orders.identityId, listing.sellerIdentityId),
+        eq(orders.eventId, listing.eventId),
+        eq(waitlistEntries.status, "OFFERED"), eq(waitlistEntries.identityId, identityId),
+        eq(waitlistEntries.eventId, listing.eventId), eq(waitlistEntries.tierId, listing.tierId)
+      )).for("update");
+    if (!source) throw new Error("Exchange reservation changed.");
+    if (!listing.lockExpiresAt || listing.lockExpiresAt <= (at ?? new Date()))
+      throw new Error("Waitlist offer reservation has expired.");
   }
 
   async claimManualWaitlistOffer(input: {
@@ -515,12 +577,16 @@ export class ExchangeService {
 
     if (!this.checkout && ev.externalIssuerWebhookUrl) this.issuer.requireAdapter(ev.externalIssuerWebhookUrl);
     // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
-    const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING" })
-      .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
-        eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
-    if (!reserved) throw new Error("Offer already claimed or released.");
+    const reserved = await this.db.transaction(async tx => {
+      const [row] = await tx.update(exchangeListings).set({ status: "SETTLING" })
+        .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
+          eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
+      if (!row) throw new Error("Offer already claimed or released.");
+      await this.verifyManualHold(tx, row, buyerEntry.identityId, input.now);
+      return row;
+    });
     const outcome = await this.settleLockedExchange({
-      ev, listing, buyerEntry, useOffSessionSetupIntent: false, now
+      ev, listing: reserved, buyerEntry, useOffSessionSetupIntent: false, now
     });
     if (outcome.waitlistEntryId !== buyerEntry.id || !outcome.newTicketId) {
       throw new Error("Payment failed and the reservation was released.");
@@ -567,18 +633,13 @@ export class ExchangeService {
     } catch {
       // Payment failed -> release listing back to pool and expire failed waitlist entry
       await this.db.transaction(async (tx) => {
-        await tx
+        const [released] = await tx
           .update(exchangeListings)
           .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
-          .where(eq(exchangeListings.id, listing.id));
-        await tx
-          .update(tickets)
-          .set({ status: "LISTED_IN_POOL", updatedAt: now })
-          .where(eq(tickets.id, listing.ticketId));
-        await tx
-          .update(waitlistEntries)
-          .set({ status: "EXPIRED" })
-          .where(eq(waitlistEntries.id, buyerEntry.id));
+          .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "SETTLING"),
+            eq(exchangeListings.lockedByWaitlistId, buyerEntry.id))).returning();
+        if (!released) throw new Error("Exchange reservation changed.");
+        await returnReservation(tx, released, buyerEntry.id, now);
       });
       // Immediately attempt next eligible fan in FIFO queue
       return this.tryMatchPool(ev.id, listing.tierId, now);
@@ -607,16 +668,12 @@ export class ExchangeService {
       ev.currency
     );
     // Fetch seller ticket & original order to route settlement
-    const [sellerTicket] = await db.select().from(tickets).where(eq(tickets.id, listing.ticketId));
-    if (
-      !sellerTicket ||
-      sellerTicket.status !== "MATCHING_LOCKED" ||
-      sellerTicket.ownerIdentityId !== listing.sellerIdentityId
-    )
-      throw new Error("Seller ticket changed during settlement.");
+    const [sellerTicket] = await db.select().from(tickets).where(poolSource(db, listing, "MATCHING_LOCKED"));
+    if (!sellerTicket) throw new Error("Seller ticket changed during settlement.");
 
     const [originalOrder] = await db.select().from(orders).where(eq(orders.id, sellerTicket.orderId));
-    if (!originalOrder) throw new Error("Original order missing for seller ticket.");
+    if (!originalOrder || originalOrder.status !== "PAID" || originalOrder.identityId !== sellerTicket.ownerIdentityId)
+      throw new Error("Original order missing or changed for seller ticket.");
 
     const settlementRoute = selectSettlementRoute(
       originalOrder.paidAt,
@@ -661,6 +718,13 @@ export class ExchangeService {
 
     // Phase C: Atomic Ledger Swap (Revoke Seller Ticket + Mint Buyer Ticket + Update Order/Credit/Audit)
     await db.transaction(async (tx) => {
+      const [sold] = await tx.update(exchangeListings)
+        .set({ status: "SOLD", settlementRoute, settlementRefId })
+        .where(and(
+          eq(exchangeListings.id, listing.id), eq(exchangeListings.lockedByWaitlistId, buyerEntry.id),
+          eq(exchangeListings.status, this.checkout ? "CHECKOUT" : "SETTLING")
+        )).returning();
+      if (!sold) throw new Error("Exchange reservation changed.");
       await tx.insert(orders).values({
         id: buyerOrderId,
         eventId: ev.id,
@@ -676,14 +740,16 @@ export class ExchangeService {
         status: "PAID"
       });
 
-      await tx
+      const [revoked] = await tx
         .update(tickets)
         .set({
           status: "TRANSFERRED_OUT",
           credentialVersion: sellerTicket.credentialVersion + 1,
           updatedAt: now
         })
-        .where(eq(tickets.id, sellerTicket.id));
+        .where(and(poolSource(tx, sold, "MATCHING_LOCKED"),
+          eq(tickets.credentialVersion, sellerTicket.credentialVersion))).returning();
+      if (!revoked) throw new Error("Seller ticket changed during settlement.");
 
       await tx.insert(tickets).values({
         id: newTicketId,
@@ -699,19 +765,13 @@ export class ExchangeService {
         parentTicketId: sellerTicket.id
       });
 
-      await tx
-        .update(exchangeListings)
-        .set({
-          status: "SOLD",
-          settlementRoute,
-          settlementRefId
-        })
-        .where(eq(exchangeListings.id, listing.id));
-
-      await tx
+      const [fulfilled] = await tx
         .update(waitlistEntries)
         .set({ status: "FULFILLED" })
-        .where(eq(waitlistEntries.id, buyerEntry.id));
+        .where(and(eq(waitlistEntries.id, buyerEntry.id), eq(waitlistEntries.status, "OFFERED"),
+          eq(waitlistEntries.identityId, buyerEntry.identityId), eq(waitlistEntries.eventId, sold.eventId),
+          eq(waitlistEntries.tierId, sold.tierId))).returning();
+      if (!fulfilled) throw new Error("Waitlist offer changed during settlement.");
 
       if (deferSettlement && pendingSettlementId) {
         await tx.insert(pendingSettlements).values({
@@ -806,6 +866,7 @@ export class ExchangeService {
       .where(eq(tickets.id, input.ticketId));
     const tkt = snapshot?.ticket;
     if (!tkt) throw new Error("Ticket not found.");
+    if (snapshot.recipientId === input.fromIdentityId) throw new Error("Choose a different recipient.");
     if (tkt.ownerIdentityId !== input.fromIdentityId) {
       throw new Error("Only the current ticket owner can initiate a transfer.");
     }
@@ -850,7 +911,8 @@ export class ExchangeService {
           eq(tickets.id, tkt.id),
           eq(tickets.ownerIdentityId, input.fromIdentityId),
           eq(tickets.status, "ACTIVE"),
-          eq(tickets.credentialVersion, tkt.credentialVersion)
+          eq(tickets.credentialVersion, tkt.credentialVersion),
+          unspentTicket(tx), noPendingTransfer(tx), outsidePool(tx)
         ))
         .returning();
       if (!reserved) throw new Error("Ticket is no longer available for transfer.");
@@ -860,6 +922,7 @@ export class ExchangeService {
         ticketId: tkt.id,
         fromIdentityId: input.fromIdentityId,
         toEmail,
+        reservedVersion: reserved.credentialVersion,
         status: "PENDING",
         expiresAt
       }).returning();
@@ -872,9 +935,8 @@ export class ExchangeService {
     recipientIdentityId: string;
     now?: Date;
   }) {
-    const now = input.now ?? new Date();
     // Match erasure's lock order: recipient, invitation, source ticket.
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const [recipient] = await tx
         .select()
         .from(identities)
@@ -886,18 +948,32 @@ export class ExchangeService {
         .where(eq(ticketTransfers.id, input.transferId))
         .for("update");
       if (xfr?.status !== "PENDING") throw new Error("Pending transfer not found.");
-      if (xfr.expiresAt <= now) throw new Error("Transfer claim window has expired.");
       if (!recipient || recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
         throw new Error(
           "Matching email rule violation: recipient account email must exactly match the transfer email."
         );
       }
-      const [oldTicket] = await tx.select().from(tickets).where(eq(tickets.id, xfr.ticketId)).for("update");
-      if (oldTicket?.status !== "TRANSFER_PENDING" || oldTicket.ownerIdentityId !== xfr.fromIdentityId)
+      const [source] = await tx.select({ ticket: tickets }).from(tickets)
+        .innerJoin(ticketTransfers, eq(ticketTransfers.ticketId, tickets.id))
+        .where(and(eq(ticketTransfers.id, xfr.id), currentInvitation(tx)))
+        .for("update", { of: tickets });
+      // Time spent waiting for another transaction counts against the deadline.
+      const now = input.now ?? new Date();
+      if (xfr.expiresAt <= now) {
+        await expireLockedTransfers(tx, [xfr], now);
+        return null;
+      }
+      const oldTicket = source?.ticket;
+      if (!oldTicket || oldTicket.ownerIdentityId === recipient.id)
         throw new Error("Ticket is no longer available for transfer.");
       const [ev] = await tx.select().from(events).where(eq(events.id, oldTicket.eventId));
       if (!ev || !isVerifiedFan(recipient, ev.policyConfig.identityVerificationLevel))
         throw new Error("The recipient must meet the event verification requirement.");
+      if (ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" ||
+          oldTicket.transferCount >= ev.policyConfig.maxTransferHops)
+        throw new Error("Transfer no longer permitted by event policy.");
+      if (await this.countHeldTickets(ev.id, recipient.id, tx) >= ev.policyConfig.maxTicketsPerIdentity)
+        throw new Error("The recipient has reached the ticket limit for this event.");
 
       const newTicketId = uid("tkt");
       await tx
@@ -940,6 +1016,20 @@ export class ExchangeService {
         }
       });
       return { revokedTicketId: oldTicket.id, newTicket: newTicket! };
+    });
+    // Reject the claim only after the expiry and any restoration have committed.
+    if (!result) throw new Error("Transfer claim window has expired.");
+    return result;
+  }
+
+  async expireStaleTransfers(now = new Date()) {
+    return this.db.transaction(async tx => {
+      const due = await tx.select().from(ticketTransfers)
+        .where(and(eq(ticketTransfers.status, "PENDING"), lte(ticketTransfers.expiresAt, now)))
+        .orderBy(ticketTransfers.expiresAt, ticketTransfers.id)
+        .limit(100)
+        .for("update", { skipLocked: true });
+      return expireLockedTransfers(tx, due, now);
     });
   }
 
@@ -996,6 +1086,7 @@ export class ExchangeService {
    * and immediately re-runs FIFO matching so the next fan in line gets the ticket.
    */
   async expireStaleOffers(now = new Date()) {
+    const transfers = await this.expireStaleTransfers(now);
     await this.checkout?.recover(now);
     const expiredListings = await this.db
       .select()
@@ -1006,25 +1097,18 @@ export class ExchangeService {
     let rematchedCount = 0;
 
     for (const listing of expiredListings) {
+      const entryId = listing.lockedByWaitlistId;
+      if (!entryId) continue;
       const released = await this.db.transaction(async (tx) => {
         const [row] = await tx
           .update(exchangeListings)
           .set({ status: "OPEN", lockedByWaitlistId: null, lockExpiresAt: null })
           .where(and(eq(exchangeListings.id, listing.id), eq(exchangeListings.status, "LOCKED"),
+            eq(exchangeListings.lockedByWaitlistId, entryId),
             lte(exchangeListings.lockExpiresAt, now))).returning();
         if (!row) return false;
 
-        await tx
-          .update(tickets)
-          .set({ status: "LISTED_IN_POOL", updatedAt: now })
-          .where(eq(tickets.id, listing.ticketId));
-
-        if (listing.lockedByWaitlistId) {
-          await tx
-            .update(waitlistEntries)
-            .set({ status: "EXPIRED" })
-            .where(eq(waitlistEntries.id, listing.lockedByWaitlistId));
-        }
+        await returnReservation(tx, row, entryId, now);
 
         await tx.insert(ticketAuditEvents).values({
           id: uid("aud"),
@@ -1038,6 +1122,11 @@ export class ExchangeService {
           }
         });
         return true;
+      }).catch(error => {
+        // The transaction rolls back in full. Isolate inconsistent historical
+        // holds without swallowing database failures or delaying unrelated seats.
+        if (error instanceof ReservationConflict) return false;
+        throw error;
       });
       if (!released) continue;
 
@@ -1046,7 +1135,7 @@ export class ExchangeService {
       if (rematch.matched) rematchedCount++;
     }
 
-    return { expiredCount, rematchedCount };
+    return { expiredCount, rematchedCount, ...transfers };
   }
 
   /**
@@ -1297,8 +1386,8 @@ export class ExchangeService {
     });
   }
 
-  private async countHeldTickets(eventId: string, identityId: string): Promise<number> {
-    const res = await this.db
+  private async countHeldTickets(eventId: string, identityId: string, db = this.db): Promise<number> {
+    const res = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(tickets)
       .where(

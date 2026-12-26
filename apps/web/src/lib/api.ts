@@ -439,7 +439,12 @@ export const api = {
 
   // --- Admin Maintenance & Telemetry ---
   runExpireOffersJob: () =>
-    request<{ expiredCount: number; rematchedCount: number }>("/api/admin/jobs/expire-offers", {
+    request<{
+      expiredCount: number;
+      rematchedCount: number;
+      expiredTransferCount: number;
+      restoredTicketCount: number;
+    }>("/api/admin/jobs/expire-offers", {
       method: "POST"
     }),
   runReleaseSettlementsJob: () =>
@@ -449,6 +454,14 @@ export const api = {
   getTelemetry: (eventId: string) =>
     request<TelemetryResponse>(`/api/events/${eventId}/telemetry`)
 };
+
+export function formatTransferDeadline(expiresAt: string, locale: string, timeZone?: string | null): string {
+  return new Date(expiresAt).toLocaleString(locale, {
+    year: "numeric", month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    timeZone: timeZone ?? undefined, timeZoneName: "shortOffset"
+  });
+}
 
 export function formatCents(
   amountMinorUnits: number,

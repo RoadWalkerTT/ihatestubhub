@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
+import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
@@ -21,6 +22,11 @@ import {
 import { provisionOperator } from "../services/staff.service.js";
 import { readWallet } from "../services/wallet.js";
 import { signStripeWebhookPayload } from "../services/webhook.service.js";
+
+const checkoutBody = z.object({ checkoutId: z.string().min(1) });
+const waitlistBody = z.object({ waitlistEntry: z.object({ id: z.string().min(1) }) });
+const paymentsBody = z.object({ items: z.array(z.unknown()) });
+const paymentRow = z.object({ id: z.string().min(1) });
 
 let store: DatabaseHandle;
 afterEach(async () => {
@@ -178,7 +184,7 @@ async function setup(deferred = false) {
     requestedQuantity: 1
   });
   await ticketing.runLotteryDraw({ eventId: event.id, publicBeacon: "public-draw" });
-  const { checkoutId } = await (await seller.post("lottery/" + lottery.id + "/claim")).json();
+  const { checkoutId } = checkoutBody.parse(await (await seller.post("lottery/" + lottery.id + "/claim")).json());
   stripe.complete(checkoutId);
   expect((await seller.status(checkoutId)).status).toBe(200);
   const ticket = (await db.select().from(tickets))[0]!;
@@ -200,23 +206,23 @@ async function setup(deferred = false) {
   const auto = async () => {
     const res = await join(buyer, { autoBuy: true, autoBuyMaxCents: 5000 });
     expect(res.status).toBe(202);
-    return (await res.json()).checkoutId as string;
+    return checkoutBody.parse(await res.json()).checkoutId;
   };
   const manual = async () => {
-    const { waitlistEntry } = await (await join()).json();
+    const { waitlistEntry } = waitlistBody.parse(await (await join()).json());
     expect((await list()).status).toBe(201);
     const path = "waitlist/" + waitlistEntry.id + "/claim";
     expect((await other.post(path)).ok).toBe(false);
     const checkout = await buyer.post(path);
     expect(checkout.status).toBe(202);
-    return { id: (await checkout.json()).checkoutId as string, path };
+    return { id: checkoutBody.parse(await checkout.json()).checkoutId, path };
   };
   async function admin() {
     const operator = await provisionOperator(db, "admin@example.invalid", "ORGANIZER_ADMIN");
     const headers = { authorization: "Bearer " + (await auth.mintSession(operator.id)).sessionToken };
     const base = "/api/organizer/payments";
     return {
-      list: async (view = "open") => (await app.request(base + "?view=" + view, { headers })).json(),
+      list: async (view = "open") => paymentsBody.parse(await (await app.request(base + "?view=" + view, { headers })).json()),
       check: (kind: string, id: string) =>
         app.request(base + "/" + kind + "/" + id + "/recheck", { headers, method: "POST" })
     };
@@ -246,6 +252,19 @@ async function setup(deferred = false) {
 }
 
 describe("P0 payment recovery", () => {
+  it("refuses a stale manual reservation before creating a hosted checkout", async () => {
+    const { db, stripe, list, join, buyer, ticket } = await setup();
+    const { waitlistEntry } = waitlistBody.parse(await (await join()).json());
+    expect((await list()).status).toBe(201);
+    await db.update(tickets).set({ status: "REVOKED" }).where(eq(tickets.id, ticket.id));
+    const calls = stripe.create.mock.calls.length;
+    const claim = await buyer.post("waitlist/" + waitlistEntry.id + "/claim");
+    expect(claim.ok).toBe(false);
+    expect(stripe.create.mock.calls).toHaveLength(calls);
+    expect(await db.select().from(exchangePayments)).toHaveLength(0);
+    expect(await db.select().from(exchangeListings)).toMatchObject([{ status: "LOCKED" }]);
+  });
+
   it("recovers a missed checkout callback during signing secret rotation and rejects stale deliveries", async () => {
     const { db, app, secret, manual, stripe } = await setup();
     const { id } = await manual();
@@ -371,11 +390,11 @@ describe("P0 payment recovery", () => {
       expect(result.ok).toBe(true);
       return { ...refund, status: "succeeded" };
     });
-    expect(await (await dashboard.check("REFUND", item.id)).json()).toMatchObject({
+    expect(await (await dashboard.check("REFUND", paymentRow.parse(item).id)).json()).toMatchObject({
       outcome: "CHECKED",
       after: "FROZEN_DISPUTE"
     });
-    expect((await dashboard.check("REFUND", item.id)).status).toBe(409);
+    expect((await dashboard.check("REFUND", paymentRow.parse(item).id)).status).toBe(409);
     await exchange.processDueSettlements(later(5));
     expect(
       await db.select().from(ticketAuditEvents).where(eq(ticketAuditEvents.action, "SELLER_REFUND_CONFIRMED"))
@@ -566,7 +585,7 @@ describe("P0 payment recovery", () => {
     expect((await deliver("charge.dispute.created", dispute)).ok).toBe(true);
     refund.status = "succeeded";
     expect((await deliver("refund.updated", refund)).ok).toBe(true);
-    expect((await dashboard.check("REFUND", review.id)).status).toBe(409);
+    expect((await dashboard.check("REFUND", paymentRow.parse(review).id)).status).toBe(409);
     await exchange.processDueSettlements(later(5));
     expect(await db.select().from(pendingSettlements)).toMatchObject([{ status: "FROZEN_DISPUTE" }]);
     expect(stripe.refund).toHaveBeenCalledTimes(1);
@@ -586,7 +605,7 @@ describe("Stripe exchange", () => {
     await webhook(setupId);
     const { items } = await dashboard.list();
     expect(items).toMatchObject([{ kind: "AUTO", status: "PENDING", canRecheck: true }]);
-    const check = () => dashboard.check("AUTO", items[0].id);
+    const check = () => dashboard.check("AUTO", paymentRow.parse(items[0]).id);
     for (const state of ["requires_confirmation", "requires_action", "requires_payment_method"]) {
       stripe.update(state);
       expect(await (await check()).json()).toEqual({ outcome: "CHECKED", after: "PENDING" });
@@ -634,7 +653,7 @@ describe("Stripe exchange", () => {
     expect(stripe.expire).not.toHaveBeenCalled();
     expect(stripe.refund).not.toHaveBeenCalled();
     const [refund] = (await dashboard.list("refunds")).items;
-    const check = () => dashboard.check("REFUND", refund.id);
+    const check = () => dashboard.check("REFUND", paymentRow.parse(refund).id);
     expect(refund).toMatchObject({ status: "REFUND_PENDING", canRecheck: false });
     expect((await check()).status).toBe(409);
     stripe.behavior.refund = "failed";
@@ -658,7 +677,7 @@ describe("Stripe exchange", () => {
   it("reserves one seat until verified, swaps once, and recovers a pending refund without a second create", async () => {
     const { db, stripe, buyer, other, seller, manual, webhook, exchange, later } = await setup();
     const { id, path } = await manual();
-    expect((await (await buyer.post(path)).json()).checkoutId).toBe(id);
+    expect(await (await buyer.post(path)).json()).toMatchObject({ checkoutId: id });
     expect((await other.status(id)).ok).toBe(false);
     expect((await readWallet(db, buyer)).exchange).toMatchObject([{ amount: 4500, status: "PENDING" }]);
     expect((await webhook(id)).status).toBe(200);
@@ -707,7 +726,7 @@ describe("Stripe exchange", () => {
     await db.update(pendingSettlements).set({ status: "FROZEN_DISPUTE" });
     const [frozen] = (await dashboard.list("refunds")).items;
     expect(frozen).toMatchObject({ status: "FROZEN_DISPUTE", canRecheck: false });
-    expect((await dashboard.check("REFUND", frozen.id)).status).toBe(409);
+    expect((await dashboard.check("REFUND", paymentRow.parse(frozen).id)).status).toBe(409);
     expect(stripe.refund).toHaveBeenCalledTimes(1);
     expect(stripe.retrieveRefund).not.toHaveBeenCalled();
   });
@@ -732,7 +751,7 @@ describe("Stripe exchange", () => {
     const dashboard = await admin();
     const [review] = (await dashboard.list("refunds")).items;
     expect(review).toMatchObject({ status: "REFUND_REVIEW", canRecheck: false });
-    expect((await dashboard.check("REFUND", review.id)).status).toBe(409);
+    expect((await dashboard.check("REFUND", paymentRow.parse(review).id)).status).toBe(409);
     expect(stripe.retrieveRefund).not.toHaveBeenCalled();
     expect((await refundEvent(refund, randomUUID())).ok).toBe(false);
     refund.amount = 1;
@@ -748,7 +767,7 @@ describe("Stripe exchange", () => {
 
   it("releases an unbound hold after an outage without opening a new checkout", async () => {
     const { db, stripe, exchange, buyer, other, join, list, later } = await setup();
-    const { waitlistEntry } = await (await join()).json();
+    const { waitlistEntry } = waitlistBody.parse(await (await join()).json());
     await join(other);
     await list();
     stripe.create.mockRejectedValueOnce(new Error("unavailable"));
@@ -801,7 +820,7 @@ describe("Stripe exchange", () => {
     expect((await webhook(id)).ok).toBe(false);
     expect(await db.select().from(waitlistEntries)).toMatchObject([{ status: "SETUP_PENDING" }]);
     session.setup_intent.customer = "customer";
-    expect((await (await buyer.status(id)).json()).status).toBe("READY");
+    expect(await (await buyer.status(id)).json()).toMatchObject({ status: "READY" });
     const entry = (await readWallet(db, buyer)).exchange[0]!;
     const cancel = "waitlist/" + entry.waitlistId + "/cancel";
     expect((await other.post(cancel)).ok).toBe(false);

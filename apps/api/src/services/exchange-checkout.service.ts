@@ -237,7 +237,8 @@ export class ExchangeCheckout {
     return attempt!;
   }
 
-  async startManual(waitlistId: string, identityId: string, now = new Date()) {
+  async startManual(waitlistId: string, identityId: string, at?: Date) {
+    const now = at ?? new Date();
     const attempt = await this.db.transaction(async (tx) => {
       const [listing] = await tx
         .select()
@@ -272,6 +273,7 @@ export class ExchangeCheckout {
       }
       if (listing.lockExpiresAt <= now || !isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now))
         throw new Error("Waitlist offer expired.");
+      await this.exchange.verifyManualHold(tx, listing, identityId, at);
       await tx.update(listings).set({ status: "CHECKOUT" }).where(eq(listings.id, listing.id));
       const [created] = await tx
         .insert(payments)
