@@ -159,6 +159,13 @@ describe("HTTP account isolation", () => {
     expect(await (await get("tickets", b)).json()).toEqual({ tickets: [] });
     expect(await (await get("tickets?eventId=" + tier.eventId, a)).json()).toMatchObject({ tickets: [{ id: ticketId }] });
     const transfer = await (await post("transfers", a, { ticketId, toEmail: buyer.email })).json();
+    const cancel = "transfers/" + transfer.transfer.id + "/cancel";
+    const outgoing = (await (await get("wallet", a)).json()).outgoingTransfers;
+    expect(outgoing).toEqual([{ id: transfer.transfer.id, ticketId }]);
+    for (const headers of [b, staff]) {
+      expect((await (await get("wallet", headers)).json()).outgoingTransfers).toEqual([]);
+      expect((await post(cancel, headers, { fromIdentityId: owner.id })).ok).toBe(false);
+    }
     const list = path + "/transfers";
     expect(await (await get(list, staff)).json()).toEqual({ transfers: [] });
     for (const headers of [a, b]) {
@@ -171,6 +178,8 @@ describe("HTTP account isolation", () => {
     const accepted = await (await post(accept, b)).json();
     expect(accepted.newTicket.ownerIdentityId).toBe(buyer.id);
     expect(accepted.newTicket.orderId).toBeNull();
+    expect((await post(cancel, a)).ok).toBe(false);
+    expect((await (await get("wallet", a)).json()).outgoingTransfers).toEqual([]);
     const wallet = await get("wallet", b);
     expect(wallet.headers.get("cache-control")).toContain("no-store");
     expect(await wallet.json()).toMatchObject({ transfers: [], tickets: [{ orderId: null }] });

@@ -74,11 +74,14 @@ export function readTransfers(db: AppDb, actor: Actor, eventId?: string) {
 
 // The number of queries is independent of the size of the public event catalogue.
 export async function readWallet(db: AppDb, actor: Actor) {
-  const [owned, listings, transfers, entries, offers] = await Promise.all([
+  const [owned, listings, transfers, entries, outgoingTransfers, offers] = await Promise.all([
     readOwnedTickets(db, actor),
     readListings(db, actor),
     readTransfers(db, actor),
     readEntries(db, actor),
+    db.select({ id: ticketTransfers.id, ticketId: ticketTransfers.ticketId })
+      .from(ticketTransfers)
+      .where(and(eq(ticketTransfers.fromIdentityId, actor.id), eq(ticketTransfers.status, "PENDING"))),
     db.select({
       id: waitlistEntries.id, eventId: waitlistEntries.eventId, tierId: waitlistEntries.tierId,
       expiresAt: exchangeListings.lockExpiresAt, price: exchangeListings.listedPriceCents
@@ -88,5 +91,5 @@ export async function readWallet(db: AppDb, actor: Actor) {
         eq(waitlistEntries.requestedQuantity, 1), isNull(waitlistEntries.autoBuySetupIntentId),
         eq(exchangeListings.status, "LOCKED"), gt(exchangeListings.lockExpiresAt, new Date())))
   ]);
-  return { tickets: owned, listings, entries, offers, transfers };
+  return { tickets: owned, listings, entries, offers, transfers, outgoingTransfers };
 }

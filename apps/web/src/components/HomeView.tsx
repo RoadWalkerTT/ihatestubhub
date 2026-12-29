@@ -1,5 +1,7 @@
 "use client";
 
+import { FreePoster } from "./FreePoster";
+import { freeCopy } from "@/lib/freeCopy";
 import { PosterArt, useSite } from "./Site";
 import { formatCents, type EventRecord, type TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
@@ -44,6 +46,7 @@ export function HomeView({
 }: HomeViewProps) {
   const { home, features } = useSite();
   const nextTicket = activeTickets[0] ?? null;
+  const freeText = freeCopy(t);
   const nextEvent = nextTicket ? ticketEvent : features.marketplace ? events[0] : undefined;
 
   return (
@@ -132,7 +135,7 @@ export function HomeView({
             <div className="hero-pass-preview">
               <div className="hero-pass-cap">
                 <span>{t.homePassPreviewTag}</span>
-                <span>{nextEvent.policyConfig.jurisdictionCode}</span>
+                <span>{nextEvent.freeAdmission ? freeText.free : nextEvent.policyConfig.jurisdictionCode}</span>
               </div>
               <div className="hero-pass-body">
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>
@@ -163,7 +166,7 @@ export function HomeView({
                     <div style={{ fontSize: 17, fontWeight: 800, color: "var(--navy-900)" }}>
                       {nextTicket
                         ? nextTicket.seatLabel
-                        : formatCents(
+                        : nextEvent.freeAdmission ? freeText.free : formatCents(
                             nextEvent.tiers[0]?.faceValueCents ?? 0,
                             nextEvent.currency,
                             t.intlLocale
@@ -268,6 +271,7 @@ export function HomeView({
 
           <div className="featured-grid">
             {events.slice(0, 4).map((ev) => {
+              if (ev.freeAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => onGoToMarketplace(ev.slug)} />;
               const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
               const scalperEst = Math.round(
                 (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000

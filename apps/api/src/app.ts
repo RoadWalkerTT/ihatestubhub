@@ -19,7 +19,7 @@ import {
 } from "./services/staff.service.js";
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
-import { TicketingService } from "./services/ticketing.service.js";
+import { FreeEventConflict, TicketingService } from "./services/ticketing.service.js";
 import { WebhookService } from "./services/webhook.service.js";
 import {
   listingView, readEntries, readExchange, readOwnedTickets, readTransfers, readWallet, waitlistView
@@ -51,6 +51,22 @@ class HttpError extends Error {
     super(message);
   }
 }
+
+const eventLabel = z.string().trim().min(1).max(100).regex(/^[^\x00-\x1f\x7f]+$/);
+const venueZone = z.string().max(80).regex(/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)$/).refine(zone => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+});
+const freeDraft = z.object({
+  requestId: z.string().uuid().optional(),
+  name: eventLabel, city: eventLabel, venueName: eventLabel, venueTimeZone: venueZone,
+  startsAt: z.string().max(40).datetime().transform(value => new Date(value)),
+  allocationMode: z.enum(["DIRECT", "LOTTERY"]), capacity: z.number().int().min(1).max(10000)
+}).strict();
 
 export function createApp(deps: AppDependencies) {
   const demoSandboxMode = deps.demoSandboxMode === true;
@@ -95,6 +111,7 @@ export function createApp(deps: AppDependencies) {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.statusCode);
+    if (err instanceof FreeEventConflict) return c.json({ error: "This event action is no longer available." }, 409);
     if (err instanceof StaffAccessDenied) return c.json({ error: "This event or gate is not assigned." }, 403);
     if (err instanceof InvitationUnavailable) return c.json({ error: "The staff invitation is unavailable." }, 409);
     if (err instanceof MailUnavailable) return c.json({ error: "Email delivery is unavailable." }, 503);
@@ -106,7 +123,7 @@ export function createApp(deps: AppDependencies) {
       return c.json({ error: "Delayed reveal lock active. Check the event's reveal window." }, 400);
     }
     if (err.message.startsWith("GDPR erasure deferred:")) {
-      return c.json({ error: "Erasure deferred until outstanding tickets or offers are settled." }, 400);
+      return c.json({ error: "Erasure deferred until outstanding tickets, winning entries or offers are settled." }, 400);
     }
     // Driver exceptions may contain SQL parameters, personal data or provider credentials.
     return c.json({ error: "Request could not be completed." }, 400);
@@ -339,6 +356,24 @@ export function createApp(deps: AppDependencies) {
   // --- Events & Lottery ---
   app.get("/api/events", async (c) => c.json({ events: await ticketing.listEvents() }));
 
+  app.get("/api/organizer/events", async c => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json({ events: await ticketing.listEvents("organizer") });
+  });
+
+  app.post("/api/organizer/events", async c => {
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const body = freeDraft.parse(await c.req.json());
+    const event = await ticketing.createFreeDraft({ ...body, actorId: actor.id, currency: deps.defaultCurrency });
+    return c.json({ event }, 201);
+  });
+
+  app.post("/api/organizer/events/:eventId/publish", async c => {
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const event = await ticketing.publishFreeEvent(c.req.param("eventId"), actor.id);
+    return c.json({ event });
+  });
+
   app.post("/api/events", async (c) => {
     await requireRole(c, ["ORGANIZER_ADMIN"]);
     const body = z
@@ -360,7 +395,7 @@ export function createApp(deps: AppDependencies) {
             })
           )
           .min(1)
-      })
+      }).strict()
       .parse(await c.req.json());
 
     const result = await ticketing.createEvent({
@@ -368,6 +403,25 @@ export function createApp(deps: AppDependencies) {
       startsAt: new Date(body.startsAt)
     });
     return c.json(result, 201);
+  });
+
+  // A draft and a missing event look identical on every operational endpoint,
+  // including invitations, telemetry and scanner bundles for administrators.
+  app.use("/api/events/:eventId/*", async (c, next) => {
+    if (!await ticketing.isPublished(c.req.param("eventId")!)) {
+      await requireAuth(c);
+      throw new HttpError(404, "Event unavailable.");
+    }
+    await next();
+  });
+
+  app.post("/api/events/:eventId/direct-claim", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    const { tierId } = z.object({ tierId: z.string().min(1).max(80) }).strict().parse(await c.req.json());
+    const { tickets } = await ticketing.claimFreeDirect({
+      eventId: c.req.param("eventId"), identityId: actor.id, tierId
+    });
+    return c.json({ tickets }, 201);
   });
 
   app.get("/api/events/:eventId/lottery", async (c) => {
@@ -395,9 +449,10 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/events/:eventId/lottery/draw", async (c) => {
-    await requireRole(c, ["ORGANIZER_ADMIN"]);
-    const body = z.object({ publicBeacon: z.string().min(3) }).parse(await c.req.json());
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    const body = z.object({ publicBeacon: z.string().min(3).max(200) }).parse(await c.req.json());
     const result = await ticketing.runLotteryDraw({
+      actorId: actor.id,
       eventId: c.req.param("eventId"),
       publicBeacon: body.publicBeacon
     });
@@ -540,6 +595,12 @@ export function createApp(deps: AppDependencies) {
     });
     const { id, ticketId, fromIdentityId, status, expiresAt } = transfer;
     return c.json({ transfer: { id, ticketId, fromIdentityId, status, expiresAt } }, 201);
+  });
+
+  app.post("/api/transfers/:transferId/cancel", async c => {
+    const actor = await requireAuth(c);
+    await exchange.cancelControlledTransfer({ transferId: c.req.param("transferId"), fromIdentityId: actor.id });
+    return c.json({ cancelled: true });
   });
 
   app.post("/api/transfers/:transferId/accept", async (c) => {

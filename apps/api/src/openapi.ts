@@ -117,8 +117,49 @@ export const OPENAPI_SPEC = {
       get: { summary: "Synthetic demo identities, empty outside isolated demos." },
       post: { summary: "Register verified fan identity (VoIP blocked, salted hash dedup)" }
     },
+    "/api/organizer/events": {
+      get: {
+        summary: "List free drafts and published events for this installation's organizer", security,
+        responses: { "200": { description: "Free events with tiers and entry counts" }, ...authErrors }
+      },
+      post: {
+        summary: "Create a private draft with one free tier and a one-ticket limit", security,
+        requestBody: { required: true, content: { "application/json": { schema: {
+          type: "object", additionalProperties: false,
+          required: ["name", "venueName", "city", "startsAt", "venueTimeZone", "allocationMode", "capacity"],
+          properties: {
+            requestId: { type: "string", format: "uuid", description: "Reuse for retries of the same draft form" },
+            name: { type: "string", minLength: 1, maxLength: 100 },
+            venueName: { type: "string", minLength: 1, maxLength: 100 },
+            city: { type: "string", minLength: 1, maxLength: 100 },
+            startsAt: { type: "string", format: "date-time", description: "Future UTC instant with Z suffix" },
+            venueTimeZone: { type: "string", description: "IANA time zone or UTC" },
+            allocationMode: { type: "string", enum: ["DIRECT", "LOTTERY"] },
+            capacity: { type: "integer", minimum: 1, maximum: 10000 }
+          }
+        } } } },
+        responses: { "201": { description: "Draft saved or identical draft recovered" },
+          "400": { description: "Invalid draft input" }, "409": { description: "Draft or deadline conflict" }, ...authErrors }
+      }
+    },
+    "/api/organizer/events/{eventId}/publish": {
+      post: {
+        summary: "Publish a future free event once", security, parameters: [eventPath],
+        responses: { "200": { description: "Visible in the public event list" },
+          "409": { description: "Event unavailable for publication" }, ...authErrors }
+      }
+    },
+    "/api/events/{eventId}/direct-claim": {
+      post: {
+        summary: "Claim one free direct ticket for the signed-in fan", security, parameters: [eventPath],
+        requestBody: jsonBody({ tierId: { type: "string", minLength: 1, maxLength: 80 } }),
+        responses: { "201": { description: "Ticket issued without a payment request" },
+          "404": { description: "Event unavailable" }, "409": { description: "Wrong mode, closed, sold out or already claimed" },
+          ...authErrors }
+      }
+    },
     "/api/events": {
-      get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
+      get: { summary: "List published events, allocation modes, venue times, tiers, policies and lottery commitments" },
       post: {
         summary: "Create event with jurisdiction-validated policy config (ORGANIZER_ADMIN)",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }]
@@ -126,22 +167,26 @@ export const OPENAPI_SPEC = {
     },
     "/api/events/{eventId}/lottery/entries": {
       post: {
-        summary: "Submit verified fan entry into Commit-Reveal lottery",
-        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+        summary: "Enter the lottery once per fan. Guided events close at start and accept one seat.",
+        parameters: [eventPath], security,
+        requestBody: jsonBody({ tierId: { type: "string" }, requestedQuantity: { type: "integer", minimum: 1 } }),
+        responses: { "201": { description: "Lottery entry registered" }, "409": { description: "Wrong mode or closed" }, ...authErrors }
       }
     },
     "/api/events/{eventId}/lottery/draw": {
       post: {
-        summary: "Execute deterministic verifiable lottery draw and reveal seed (ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+        summary: "Draw once and reveal the seed (organizer only)", parameters: [eventPath], security,
+        requestBody: jsonBody({ publicBeacon: { type: "string", minLength: 3, maxLength: 200 } }),
+        responses: { "200": { description: "Draw results with entry IDs" }, "409": { description: "Draw unavailable" }, ...authErrors }
       }
     },
     "/api/lottery/{entryId}/claim": {
       post: {
-        summary: "Pay face value and mint primary tickets for a winning lottery allocation",
+        summary: "Claim a winning allocation. Free winners must claim before event start.",
+        parameters: [{ name: "entryId", in: "path", required: true, schema: { type: "string" } }],
         responses: {
-          "201": { description: "Payment confirmed and tickets issued" },
-          "409": { description: "Payment not confirmed. Check payment status before retrying." }
+          "201": { description: "Tickets issued, with payment confirmed if required" },
+          "409": { description: "Claim closed or payment unconfirmed. Check wallet before retrying." }
         },
         security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
@@ -178,6 +223,13 @@ export const OPENAPI_SPEC = {
       post: {
         summary: "Initiate US-compliant controlled direct transfer (48h exact-email claim)",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      }
+    },
+    "/api/transfers/{transferId}/cancel": {
+      post: {
+        summary: "Sender cancels a pending transfer and restores the original ticket with a new credential version",
+        security, parameters: [{ name: "transferId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "Cancelled" }, "400": { description: "No matching pending transfer" }, ...authErrors }
       }
     },
     "/api/transfers/{transferId}/accept": {

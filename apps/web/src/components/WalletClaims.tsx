@@ -1,4 +1,5 @@
 import { calculateResaleBreakdown } from "@ihatestubhub/core";
+import { freeCopy } from "@/lib/freeCopy";
 import { formatCents, type EventRecord, type Wallet } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 
@@ -30,16 +31,18 @@ export function WalletClaims({ wallet, events, t, now, busy, onClaim }: {
           ? calculateResaleBreakdown(item.price, event.policyConfig.feeAbsorptionPolicy,
               undefined, undefined, event.currency).buyerPaysCents
           : tier.faceValueCents * item.allocatedQuantity;
-        const status = offer
+        const guided = !offer && !!event.freeAdmission;
+        const closed = guided && now >= Date.parse(event.startsAt);
+        const status = !offer && item.status === "NOT_SELECTED" ? freeCopy(t).lost : closed ? freeCopy(t).closed : offer
           ? seconds > 0 ? t.offer + " · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : t.expired
           : item.status === "WON" ? t.won : item.status === "WAITLISTED" ? t.waitlist : t.pending;
         return (
           <div key={item.id} className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
             <div><strong>{event.name}</strong><div>{tier.name} · {status}</div></div>
-            {(offer ? seconds > 0 : item.status === "WON") && (
+            {(offer ? seconds > 0 : !closed && item.status === "WON") && (
               <button type="button" className="pill-btn green sm" disabled={busy}
                 onClick={() => onClaim(offer ? "offer" : "lottery", item.id)}>
-                {offer ? t.claimOffer : t.claimWin} · {formatCents(amount, event.currency, t.intlLocale)}
+                {guided ? freeCopy(t).claim : <>{offer ? t.claimOffer : t.claimWin} · {formatCents(amount, event.currency, t.intlLocale)}</>}
               </button>
             )}
           </div>

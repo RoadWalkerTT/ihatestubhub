@@ -72,7 +72,7 @@ export class ExchangeService {
     assertValidTicketTransition(tkt.status as TicketStatus, "LISTED_IN_POOL");
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
 
     if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) {
       throw new Error("Official face-value exchange window is currently closed for this event.");
@@ -207,7 +207,7 @@ export class ExchangeService {
     eventId: string; tierId: string; identityId: string; requestedQuantity?: number; autoBuy?: boolean;
   }) {
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId)).for("share");
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
 
     const [ident] = await this.db
       .select()
@@ -327,7 +327,7 @@ export class ExchangeService {
     now = new Date()
   ): Promise<ExchangeMatchOutcome> {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!ev) return { matched: false };
+    if (!ev || ev.freeAdmission) return { matched: false };
 
     // Phase A: Acquire atomic match reservation
     const reservation = await this.db.transaction(async (tx) => {
@@ -450,7 +450,7 @@ export class ExchangeService {
     }
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, listing.eventId));
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
 
     // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
     const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING", lockExpiresAt: null })
@@ -714,7 +714,7 @@ export class ExchangeService {
     assertValidTicketTransition(tkt.status as TicketStatus, "TRANSFER_PENDING");
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
 
     if (ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED") {
       throw new Error(
@@ -764,12 +764,64 @@ export class ExchangeService {
     return transfer!;
   }
 
+  // Cancellation, expiry and acceptance lock the same invitation before
+  // changing ownership. Only the original pending ticket can be restored.
+  private async restoreTransfer(
+    tx: AppDb,
+    transfer: Pick<typeof ticketTransfers.$inferSelect, "id" | "ticketId" | "fromIdentityId">,
+    status: "CANCELLED" | "EXPIRED",
+    now: Date
+  ) {
+    const [ticket] = await tx.update(tickets)
+      .set({ status: "ACTIVE", credentialVersion: sql`${tickets.credentialVersion} + 1`, updatedAt: now })
+      .where(and(eq(tickets.id, transfer.ticketId), eq(tickets.ownerIdentityId, transfer.fromIdentityId),
+        eq(tickets.status, "TRANSFER_PENDING")))
+      .returning();
+    if (!ticket) throw new Error("Ticket unavailable.");
+
+    await tx.update(ticketTransfers).set({ status, toEmail: "" }).where(eq(ticketTransfers.id, transfer.id));
+    await tx.insert(ticketAuditEvents).values({
+      id: uid("aud"), eventId: ticket.eventId, ticketId: transfer.ticketId,
+      actorIdentityId: status === "CANCELLED" ? transfer.fromIdentityId : null,
+      action: "TICKET_DIRECT_TRANSFER_" + status, metadata: { transferId: transfer.id }, createdAt: now
+    });
+    return { transferId: transfer.id, ticketId: transfer.ticketId, status };
+  }
+
+  async cancelControlledTransfer(input: { transferId: string; fromIdentityId: string; now?: Date }) {
+    return this.db.transaction(async tx => {
+      const [row] = await tx.select({
+        id: ticketTransfers.id, ticketId: ticketTransfers.ticketId, fromIdentityId: ticketTransfers.fromIdentityId
+      }).from(ticketTransfers).where(and(eq(ticketTransfers.id, input.transferId),
+        eq(ticketTransfers.fromIdentityId, input.fromIdentityId), eq(ticketTransfers.status, "PENDING")))
+        .for("update");
+      if (!row) throw new Error("Pending transfer not found.");
+      return this.restoreTransfer(tx, row, "CANCELLED", input.now ?? new Date());
+    });
+  }
+
+  async expireStaleTransfers(now = new Date()) {
+    return this.db.transaction(async tx => {
+      // Skip rows held by an acceptance, a gate transaction or another worker.
+      // Never reactivate a revoked, admitted or differently owned ticket.
+      const due = await tx.select({
+        id: ticketTransfers.id, ticketId: ticketTransfers.ticketId, fromIdentityId: ticketTransfers.fromIdentityId
+      }).from(ticketTransfers).innerJoin(tickets, and(
+        eq(tickets.id, ticketTransfers.ticketId), eq(tickets.ownerIdentityId, ticketTransfers.fromIdentityId),
+        eq(tickets.status, "TRANSFER_PENDING")
+      )).where(and(eq(ticketTransfers.status, "PENDING"), lte(ticketTransfers.expiresAt, now)))
+        .orderBy(asc(ticketTransfers.expiresAt), asc(ticketTransfers.id)).limit(100)
+        .for("update", { skipLocked: true });
+      for (const transfer of due) await this.restoreTransfer(tx, transfer, "EXPIRED", now);
+      return { expiredCount: due.length };
+    });
+  }
+
   async acceptControlledTransfer(input: {
     transferId: string;
     recipientIdentityId: string;
     now?: Date;
   }) {
-    const now = input.now ?? new Date();
     return this.db.transaction(async (tx) => {
       const [recipient] = await tx.select().from(identities)
         .where(eq(identities.id, input.recipientIdentityId)).for("update");
@@ -778,6 +830,7 @@ export class ExchangeService {
       const [xfr] = await tx.select().from(ticketTransfers)
         .where(eq(ticketTransfers.id, input.transferId)).for("update");
       if (!xfr || xfr.status !== "PENDING") throw new Error("Pending transfer not found.");
+      const now = input.now ?? new Date();
       if (xfr.expiresAt.getTime() <= now.getTime()) throw new Error("Transfer claim window has expired.");
       if (recipient.id === xfr.fromIdentityId || recipient.email.toLowerCase() !== xfr.toEmail.toLowerCase()) {
         throw new Error("Matching email rule violation: recipient account email must exactly match the transfer email.");
@@ -787,7 +840,7 @@ export class ExchangeService {
         eq(tickets.status, "TRANSFER_PENDING"), eq(tickets.ownerIdentityId, xfr.fromIdentityId))).for("update");
       if (!oldTicket) throw new Error("Ticket unavailable.");
       const [ev] = await tx.select().from(events).where(eq(events.id, oldTicket.eventId));
-      if (!ev || ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" ||
+      if (!ev || ev.freeAdmission || ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" ||
           oldTicket.transferCount >= ev.policyConfig.maxTransferHops ||
           !await new ExchangeService(tx, this.paymentAdapter).canReceive(ev, recipient.id))
         throw new Error("Transfer is not permitted for this recipient.");

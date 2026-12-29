@@ -88,7 +88,22 @@ export interface TicketTierRecord {
   allocatedCount: number;
 }
 
+export interface FreeEventInput {
+  requestId: string;
+  name: string;
+  venueName: string;
+  city: string;
+  startsAt: string;
+  venueTimeZone: string;
+  capacity: number;
+  allocationMode: "DIRECT" | "LOTTERY";
+}
+
 export interface EventRecord {
+  freeAdmission: boolean;
+  venueTimeZone: string | null;
+  publicationStatus: "DRAFT" | "PUBLISHED";
+  allocationMode: FreeEventInput["allocationMode"];
   id: string;
   slug: string;
   name: string;
@@ -164,6 +179,7 @@ export interface Wallet {
   tickets: TicketRecord[];
   listings: ExchangeListingRecord[];
   transfers: TransferRecord[];
+  outgoingTransfers: Pick<TransferRecord, "id" | "ticketId">[];
   entries: LotteryEntryRecord[];
   offers: { id: string; eventId: string; tierId: string; expiresAt: string; price: number }[];
 }
@@ -260,6 +276,15 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  organizerEvents: () => request<{ events: EventRecord[] }>("/api/organizer/events"),
+  createFreeEvent: (input: FreeEventInput) =>
+    request<{ event: EventRecord }>("/api/organizer/events", { method: "POST", body: JSON.stringify(input) }),
+  publishEvent: (eventId: string) =>
+    request<{ event: EventRecord }>(`/api/organizer/events/${eventId}/publish`, { method: "POST" }),
+  claimDirect: (eventId: string, tierId: string) =>
+    request<{ tickets: TicketRecord[] }>(`/api/events/${eventId}/direct-claim`, {
+      method: "POST", body: JSON.stringify({ tierId })
+    }),
   listEvents: () => request<{ events: EventRecord[] }>("/api/events"),
   listLotteryEntries: (eventId: string) =>
     request<{ entries: LotteryEntryRecord[] }>(`/api/events/${eventId}/lottery`),
@@ -328,6 +353,8 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
       method: "POST",
       body: JSON.stringify({ ticketId, toEmail })
     }),
+  cancelTransfer: (transferId: string) =>
+    request<{ cancelled: true }>(`/api/transfers/${transferId}/cancel`, { method: "POST" }),
   acceptTransfer: (transferId: string) =>
     request<{ newTicket: TicketRecord }>(
       `/api/transfers/${transferId}/accept`,

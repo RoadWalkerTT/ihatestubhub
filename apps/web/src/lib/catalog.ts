@@ -17,7 +17,10 @@ export function eventSlug(value: SearchParams[string]): string | null {
 export function marketEvents(events: EventRecord[], features: SiteConfig["features"]) {
   if (!features.marketplace) return [];
   return events.filter(event =>
-    (event.lotteryStatus === "DRAWN" || (features.lottery && event.lotteryStatus === "OPEN")) &&
+    event.publicationStatus !== "DRAFT" &&
+    (event.freeAdmission
+      ? features.wallet && (event.allocationMode === "DIRECT" || features.lottery)
+      : event.lotteryStatus === "DRAWN" || (features.lottery && event.lotteryStatus === "OPEN")) &&
     event.tiers.length > 0
   );
 }

@@ -474,7 +474,7 @@ export function VenueOpsView({
             <div className="row-between" style={{ flexWrap: "wrap" }}>
               <div>
                 <strong style={{ fontSize: 15, color: "var(--navy-900)" }}>{t.opsWorkersTitle}</strong>
-                {features.lottery && selectedEvent.lotteryStatus === "OPEN" && (
+                {features.lottery && !selectedEvent.freeAdmission && selectedEvent.lotteryStatus === "OPEN" && (
                   <div className="row-wrap" style={{ marginTop: 10 }}>
                     <input
                       className="field-input"
@@ -559,7 +559,7 @@ export function VenueOpsView({
                 <div className="policy-spec-grid">
                   <div className="policy-spec-item">
                     <div className="kpi-label">{t.transferMode}</div>
-                    <strong style={{ fontSize: 12.5 }}>{telemetry.policyConfig.transferMode === "DIRECT_TRANSFER_ALLOWED" ? t.direct : t.exchangeOnly}</strong>
+                    <strong style={{ fontSize: 12.5 }}>{selectedEvent.freeAdmission ? t.disabled : telemetry.policyConfig.transferMode === "DIRECT_TRANSFER_ALLOWED" ? t.direct : t.exchangeOnly}</strong>
                   </div>
                   <div className="policy-spec-item">
                     <div className="kpi-label">{t.priceCap}</div>
@@ -589,7 +589,7 @@ export function VenueOpsView({
                   <div className="policy-spec-item">
                     <div className="kpi-label">{t.unlock}</div>
                     <strong style={{ fontSize: 13 }}>
-                      T-{telemetry.policyConfig.credentialRevealHoursBeforeStart}h ·{" "}
+                      {selectedEvent.freeAdmission ? t.ready : "T-" + telemetry.policyConfig.credentialRevealHoursBeforeStart + "h"} ·{" "}
                       {telemetry.policyConfig.credentialTokenTtlSeconds}s
                     </strong>
                   </div>

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### P0.3 beta
+- Add [free events](docs/FREE_EVENTS.md) for a single organizer. Save and recover drafts, review venue time, publish, choose direct entry or a draw and invite staff after publication.
+- Issue one free ticket per fan and event without calling a payment provider. Show signed rotating QR passes immediately. Restrict free tickets to the original fan and reject duplicate entry.
+- Handle clock changes, competing claims, lost draft responses and erasure during lottery registration. Update the public widget and five interface languages.
+- For existing transferable events, let the sender cancel a pending invitation. Restore unclaimed tickets after expiry and invalidate old passes.
+- Exercise the complete flow using separate organizer, fan and scanner sessions, a private simulated inbox and camera input from the wallet QR.
+
 ### P0.2 beta
 - Add manual six-digit email sign-in, expiry, resend and attempt limits, a private simulated inbox and an optional server-side Resend adapter. The isolated demo sends no email.
 - Add [first organizer setup and gate assignments](docs/STAFF_ACCESS.md). Invite individual staff, accept within 48 hours, revoke pending or active access and restrict rosters and telemetry to organizers.

@@ -15,6 +15,7 @@ import {
   type OfflineGateBundle,
   type TelemetryResponse
 } from "@/lib/api";
+import { freeCopy } from "@/lib/freeCopy";
 import { marketEvents } from "@/lib/catalog";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
 import { AccountView } from "./AccountView";
@@ -65,6 +66,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
   const [activeView, setActiveView] = useState<AppView>(initialEvent ? "marketplace" : "home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
+  const [preferredPass, setPreferredPass] = useState<string>();
   const [marketSlug, setMarketSlug] = useState(initialEvent);
   const [preferredOpsEventId, setOpsSelectedEventId] = useState<string>("");
 
@@ -88,6 +90,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const operatorId = sessionIdentity && (organizer || grants.length) ? sessionIdentity.id : null;
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [wallet, setWallet] = useState<Wallet | null>(null);
+  const catalogRequest = useRef(0);
   const walletRequest = useRef(0);
   const opsRequest = useRef(0);
   const [gateBundleState, setGateBundleState] = useState<OfflineGateBundle | null>(null);
@@ -120,6 +123,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     walletRequest.current++;
     opsRequest.current++;
     setWallet(null);
+    setPreferredPass(undefined);
     setTicketsSubMode("pass");
     setScannerToken("");
     setOfflineResult(null);
@@ -189,10 +193,11 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   }, [api, signal]);
 
   const loadBootstrap = useCallback(async (client: Api) => {
+    const request = ++catalogRequest.current;
     const [healthRes, idRes, evRes] = await Promise.all([
       client.getHealth(), client.listIdentities(), client.listEvents()
     ]);
-    if (client !== current.current.api) return;
+    if (client !== current.current.api || request !== catalogRequest.current) return;
     setHealth(healthRes);
     setIdentities(idRes.identities);
     setEvents(evRes.events);
@@ -203,6 +208,16 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     // Only the disposable demo directory supplies this persona.
     return idRes.identities.find(i => i.email === "alice.chen@fans.example");
   }, []);
+
+  // An operator may already be signed in when a new event is published.
+  // Refresh once per set of unknown grants, without polling the entire catalog.
+  const missingEvents = assignments.filter(a => !events.some(e => e.id === a.eventId))
+    .map(a => a.eventId).sort().join(",");
+  useEffect(() => {
+    if (missingEvents && !loadingEvents) void loadBootstrap(api).catch(() => {
+      if (!signal.aborted) setNotice({ type: "err", text: strings.current.loadEventsError });
+    });
+  }, [missingEvents, api, signal, loadBootstrap, loadingEvents]);
 
   const resetScanner = useCallback(() => {
     opsRequest.current++;
@@ -385,7 +400,20 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     setOnlineReceipt(null);
   }, [health?.demoSandboxMode, signal]);
 
-  const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
+  // Keep past passes available to their owners and gate staff. A shared link
+  // can still show the closed state, without advertising an ended event.
+  const [catalogTime, setCatalogTime] = useState(Date.now);
+  useEffect(() => {
+    const upcoming = events.filter(e => e.freeAdmission && Date.parse(e.startsAt) > catalogTime);
+    if (!upcoming.length) return;
+    const next = Math.min(...upcoming.map(e => Date.parse(e.startsAt)));
+    const timer = setTimeout(() => setCatalogTime(Date.now()), Math.max(1, Math.min(next - Date.now(), 2147483647)));
+    return () => clearTimeout(timer);
+  }, [events, catalogTime]);
+  const visibleEvents = useMemo(() => marketEvents(events, features).filter(event =>
+    !event.freeAdmission || Date.parse(event.startsAt) > catalogTime ||
+    (activeView === "marketplace" && event.slug === marketSlug)
+  ), [events, features, activeView, marketSlug, catalogTime]);
   const myTickets = wallet?.tickets ?? [];
   const activeMyTickets = myTickets.filter((ticket) => ticket.status === "ACTIVE");
 
@@ -399,6 +427,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
         sessionIdentity={sessionIdentity}
         activeTicketsCount={activeMyTickets.length}
         onSelectView={(v) => {
+          setPreferredPass(undefined);
           setActiveView(v);
           if (v !== "marketplace") setMarketSlug(null);
         }}
@@ -428,6 +457,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           activeTickets={activeMyTickets}
           ticketEvent={events.find(event => event.id === activeMyTickets[0]?.eventId)}
           onGoToGamedayPass={() => {
+            setPreferredPass(undefined);
             setTicketsSubMode("pass");
             setActiveView("tickets");
           }}
@@ -448,6 +478,20 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           loading={loadingEvents}
           sessionIdentity={sessionIdentity}
           busy={busy}
+          free={{
+            wallet,
+            onSignIn: () => setActiveView("account"),
+            onRefresh: refreshAfterAction,
+            onTake: event => runAction(async () => {
+              const tierId = event.tiers[0]!.id;
+              if (event.allocationMode === "DIRECT") {
+                await api.claimDirect(event.id, tierId);
+                return freeCopy(t).ready;
+              }
+              await api.enterLottery(event.id, { tierId, requestedQuantity: 1 });
+              return freeCopy(t).pending;
+            })
+          }}
           onSelectEventForFlow={setMarketSlug}
           onJoinWaitlist={(eventId, tierId, quantity, autoBuy) =>
             runAction(async () => {
@@ -468,6 +512,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             })
           }
           onGoToTickets={() => {
+            setPreferredPass(events.find(e => e.slug === marketSlug && e.freeAdmission)?.id);
             setMarketSlug(null);
             setTicketsSubMode("pass");
             setActiveView("tickets");
@@ -487,6 +532,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           onChangeSubMode={setTicketsSubMode}
           events={events}
           myTickets={myTickets}
+          preferredEventId={preferredPass}
           allListings={wallet?.listings ?? []}
           incomingTransfers={wallet?.transfers ?? []}
           wallet={wallet}
@@ -539,6 +585,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
               return t.msgTransferSent;
             })
           }
+          onCancelTransfer={transferId => void runAction(async () => {
+            await api.cancelTransfer(transferId);
+            return t.transferCancelled;
+          })}
           onAcceptTransfer={(transferId) =>
             void runAction(async () => {
               await api.acceptTransfer(transferId);
@@ -554,12 +604,14 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           api={api}
           events={events}
           assignments={assignments}
+          onEventsChanged={refreshAfterAction}
           refreshAssignments={refreshAssignments}
           assignmentError={assignmentError}
           onSignIn={identity => {
             if (current.current !== session || signal.aborted || session.expectedId || sessionIdentity) return;
             replaceSession(identity);
             announceChange();
+            if (marketSlug && identity.role === "FAN") setActiveView("marketplace");
           }}
           t={t}
           health={health}

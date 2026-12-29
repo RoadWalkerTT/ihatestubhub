@@ -40,7 +40,10 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
       currency: event.currency.toUpperCase(),
       priceFromMinor: Math.min(...event.tiers.map(tier => tier.faceValueCents)),
       decimals: getCurrencySpec(event.currency).decimals,
-      entry: event.lotteryStatus === "DRAWN" ? "waitlist" as const : "lottery" as const,
+      ...(event.venueTimeZone ? { venueTimeZone: event.venueTimeZone } : {}),
+      entry: event.allocationMode === "DIRECT" ? "direct" as const :
+        event.freeAdmission && event.lotteryStatus === "DRAWN" ? "results" as const :
+        event.lotteryStatus === "DRAWN" ? "waitlist" as const : "lottery" as const,
       artwork: Object.hasOwn(eventArtwork, event.slug) ? eventArtwork[event.slug] : null
     }));
 }

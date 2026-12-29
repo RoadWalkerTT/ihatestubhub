@@ -4,6 +4,8 @@ One phone or tablet per lane can read a FairPass QR in the web browser. The gues
 
 **For online entry, wait for “Ticket admitted and signed receipt issued” with the correct gate and seat.** Reading a QR or seeing “Verified locally. Entry pending.” does not record admission.
 
+For the [free event rehearsal](FREE_EVENTS.md), use different profiles for the organizer, fan and assigned operator. Check the correct event and gate on each scan. A direct pass is available on issuance. A lottery win must first be claimed in the wallet. Both produce a rotating code, and neither can be transferred.
+
 ## Rehearse with sample tickets
 
 1. Follow the [local quickstart](../README.md#quickstart-zero-docker-local-development) with the default theme, mock payments, demo seeding and sandbox mode. Use a disposable in-memory database.

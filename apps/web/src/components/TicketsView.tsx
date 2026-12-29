@@ -36,6 +36,7 @@ interface TicketsViewProps {
   onChangeSubMode: (mode: TicketsSubMode) => void;
   events: EventRecord[];
   myTickets: TicketRecord[];
+  preferredEventId?: string;
   demo: boolean;
   wallet: Wallet | null;
   onClaim: Claim;
@@ -49,6 +50,7 @@ interface TicketsViewProps {
   onListTicket: (ticketId: string, requestedPriceCents?: number) => Promise<{ ok: boolean; error?: string }>;
   onWithdrawListing: (listingId: string) => void;
   onInitiateTransfer: (ticketId: string, toEmail: string) => Promise<boolean>;
+  onCancelTransfer: (transferId: string) => void;
   onAcceptTransfer: (transferId: string) => void;
 }
 
@@ -58,6 +60,7 @@ export function TicketsView({
   onChangeSubMode,
   events,
   myTickets,
+  preferredEventId,
   demo,
   wallet,
   onClaim,
@@ -71,6 +74,7 @@ export function TicketsView({
   onListTicket,
   onWithdrawListing,
   onInitiateTransfer,
+  onCancelTransfer,
   onAcceptTransfer
 }: TicketsViewProps) {
   const { features, site } = useSite();
@@ -86,7 +90,9 @@ export function TicketsView({
   );
 
   // Gameday Pass pager & dynamic QR state
-  const [passIndex, setPassIndex] = useState(0);
+  const [passIndex, setPassIndex] = useState(() =>
+    Math.max(0, activeTickets.findIndex(ticket => ticket.eventId === preferredEventId))
+  );
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Manage Tickets selection & search state
@@ -154,7 +160,10 @@ export function TicketsView({
     TRANSFER_PENDING: t.transferPending, MATCHING_LOCKED: t.held,
     EXPIRED: t.expired, RESERVED: t.held, CHECKED_IN: t.checkedIn, REVOKED: t.revoked
   };
-  const activeById = new Map(activeTickets.map((ticket) => [ticket.id, ticket]));
+  const outgoing = new Map(wallet?.outgoingTransfers?.map(row => [row.ticketId, row.id]));
+  const activeById = new Map(activeTickets
+    .filter(ticket => eventMap.has(ticket.eventId) && !eventMap.get(ticket.eventId)?.freeAdmission)
+    .map(ticket => [ticket.id, ticket]));
   const selected = selectedIds.filter((id) => activeById.has(id));
   const [reviewIds, setReviewIds] = useState<string[]>([]);
 
@@ -327,7 +336,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  issueFairPass={issueFairPass} onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
+                  issueFairPass={issueFairPass} onIssued={onPassTokenIssued} onSell={features.marketplace && !currentPassEvent.freeAdmission ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -340,6 +349,7 @@ export function TicketsView({
                     }}
                   >
                     {new Date(currentPassEvent.startsAt).toLocaleDateString(t.intlLocale, {
+                      timeZone: currentPassEvent.venueTimeZone ?? undefined,
                       weekday: "short",
                       month: "long",
                       day: "numeric",
@@ -359,6 +369,8 @@ export function TicketsView({
                     <span className="pass-meta-label">{t.metaShowtime}</span>
                     <strong>
                       {new Date(currentPassEvent.startsAt).toLocaleTimeString(t.intlLocale, {
+                        timeZone: currentPassEvent.venueTimeZone ?? undefined,
+                        timeZoneName: currentPassEvent.venueTimeZone ? "shortOffset" : undefined,
                         hour: "2-digit",
                         minute: "2-digit"
                       })}
@@ -445,6 +457,7 @@ export function TicketsView({
                     <div>
                       <div style={{ fontSize: 12, opacity: 0.8 }}>
                         {new Date(event.startsAt).toLocaleDateString(t.intlLocale, {
+                          timeZone: event.venueTimeZone ?? undefined,
                           weekday: "short",
                           month: "short",
                           day: "numeric",
@@ -473,6 +486,7 @@ export function TicketsView({
 
                   {!isCollapsed &&
                     items.map((tkt) => {
+                      const pending = tkt.status === "TRANSFER_PENDING" && outgoing.get(tkt.id);
                       const isActive = tkt.status === "ACTIVE";
                       const isSelected = isActive && selectedIds.includes(tkt.id);
                       const openListing = allListings.find(
@@ -490,7 +504,8 @@ export function TicketsView({
                             <input
                               type="checkbox"
                               className="ticket-checkbox"
-                              disabled={!isActive}
+                              aria-label={event.name + " · " + tkt.seatLabel}
+                              disabled={!activeById.has(tkt.id)}
                               checked={isSelected}
                               onChange={() => toggleSelectTicket(tkt.id)}
                             />
@@ -532,7 +547,7 @@ export function TicketsView({
                           </div>
 
                           <div className="row-wrap">
-                            {isActive && (
+                            {isActive && !event.freeAdmission && (
                               <>
                                 {features.marketplace && (
                                   <button
@@ -554,6 +569,10 @@ export function TicketsView({
                                 </button>
                               </>
                             )}
+                            {pending && <button type="button" className="pill-btn white sm" disabled={busy}
+                              onClick={() => onCancelTransfer(pending)}>
+                              {t.cancelTransfer}
+                            </button>}
                             {openListing && (
                               <button
                                 type="button"
@@ -573,8 +592,7 @@ export function TicketsView({
             })
           )}
 
-          {/* Fixed Bottom Action Prompt (Directly modeled on Screenshot #5!) */}
-          <div className="manage-sticky-bar">
+          {activeById.size > 0 && <div className="manage-sticky-bar">
             <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>
               {selected.length > 0
                 ? `${selected.length} ${t.ticketsSelectedSuffix}`
@@ -600,7 +618,7 @@ export function TicketsView({
                 {t.transferFriendBtn}
               </button>
             </div>
-          </div>
+          </div>}
         </div>
       )}
 

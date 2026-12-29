@@ -1,6 +1,7 @@
 "use client";
 
 import { EmailSignIn, requestEmailCode, type EmailChallenge } from "./EmailSignIn";
+import { FreeEvents } from "./FreeEvents";
 import { MyAssignments, StaffManager } from "./StaffAccess";
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
@@ -14,6 +15,7 @@ interface AccountViewProps {
   api: Api;
   events: EventRecord[];
   assignments: GateAssignment[];
+  onEventsChanged: () => Promise<void>;
   refreshAssignments: () => Promise<void>;
   assignmentError: boolean;
   onSignIn: (identity: IdentityRecord) => void;
@@ -39,6 +41,7 @@ export function AccountView({
   api,
   events,
   assignments,
+  onEventsChanged,
   refreshAssignments,
   assignmentError,
   onSignIn,
@@ -246,6 +249,9 @@ export function AccountView({
           <MyAssignments {...access} assignments={assignments} failed={assignmentError} />
         )}
       </div>
+      {features.marketplace && features.wallet && sessionIdentity?.role === "ORGANIZER_ADMIN" && (
+        <FreeEvents api={api} t={t} busy={busy} onChanged={onEventsChanged} />
+      )}
       {features.venueOps && sessionIdentity?.role === "ORGANIZER_ADMIN" && (
         <StaffManager {...access} canInvite={demo || !!health?.emailSignInEnabled} />
       )}

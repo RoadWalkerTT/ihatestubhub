@@ -93,6 +93,8 @@ export interface UiStrings {
   listed: string;
   transferred: string;
   transferPending: string;
+  cancelTransfer: string;
+  transferCancelled: string;
   held: string;
   actionFailed: string;
   label: string;
@@ -286,6 +288,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     actionFailed: "Action failed",
     held: "Reserved",
     transferPending: "Transfer pending",
+    cancelTransfer: "Cancel transfer",
+    transferCancelled: "Transfer cancelled. Your ticket is available again.",
     transferred: "Transferred",
     listed: "Listed",
     active: "Active",
@@ -552,6 +556,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     actionFailed: "操作失敗",
     held: "保留中",
     transferPending: "轉讓中",
+    cancelTransfer: "取消轉讓",
+    transferCancelled: "已取消轉讓，門票已恢復。",
     transferred: "已轉讓",
     listed: "已上架",
     active: "有效",
@@ -818,6 +824,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     actionFailed: "Échec de l’opération",
     held: "Réservé",
     transferPending: "Transfert en cours",
+    cancelTransfer: "Annuler le transfert",
+    transferCancelled: "Transfert annulé. Votre billet est à nouveau disponible.",
     transferred: "Transféré",
     listed: "En vente",
     active: "Actif",
@@ -1084,6 +1092,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     actionFailed: "Aktion fehlgeschlagen",
     held: "Reserviert",
     transferPending: "Übertragung ausstehend",
+    cancelTransfer: "Übertragung abbrechen",
+    transferCancelled: "Die Übertragung wurde abgebrochen. Dein Ticket ist wieder verfügbar.",
     transferred: "Übertragen",
     listed: "Angeboten",
     active: "Aktiv",
@@ -1350,6 +1360,8 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     actionFailed: "操作に失敗しました",
     held: "予約中",
     transferPending: "譲渡手続き中",
+    cancelTransfer: "譲渡を取り消す",
+    transferCancelled: "譲渡を取り消しました。チケットを再度利用できます。",
     transferred: "譲渡済み",
     listed: "出品中",
     active: "有効",

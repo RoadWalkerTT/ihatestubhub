@@ -1,5 +1,8 @@
 "use client";
 
+import { FreePoster } from "./FreePoster";
+import { freeCopy } from "@/lib/freeCopy";
+import { FreeAdmission, type FreeActions } from "./FreeAdmission";
 import { PosterArt, useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
 import { calculateResaleBreakdown, createLotteryCommitment } from "@ihatestubhub/core";
@@ -19,6 +22,7 @@ import {
 } from "./Icons";
 
 interface MarketplaceViewProps {
+  free: FreeActions;
   t: UiStrings;
   events: EventRecord[];
   selectedSlug: string | null;
@@ -52,6 +56,7 @@ function matchesRegion(code: string, region: RegionFilter): boolean {
 }
 
 export function MarketplaceView({
+  free,
   t,
   events,
   selectedSlug,
@@ -65,6 +70,7 @@ export function MarketplaceView({
   onGoHome
 }: MarketplaceViewProps) {
   const { features } = useSite();
+  const freeText = freeCopy(t);
   const [searchQuery, setSearchQuery] = useState("");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("ALL");
 
@@ -84,10 +90,11 @@ export function MarketplaceView({
     if (selectedSlug) window.scrollTo({ top: 0, behavior: "instant" });
   }, [selectedSlug, step]);
 
+  const freeOnly = events.length > 0 && events.every(event => event.freeAdmission);
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
-      if (!matchesRegion(ev.policyConfig.jurisdictionCode, regionFilter)) return false;
+      if (!freeOnly && !matchesRegion(ev.policyConfig.jurisdictionCode, regionFilter)) return false;
       if (!q) return true;
       return (
         ev.name.toLowerCase().includes(q) ||
@@ -96,7 +103,7 @@ export function MarketplaceView({
         ev.currency.toLowerCase().includes(q)
       );
     });
-  }, [events, searchQuery, regionFilter]);
+  }, [events, searchQuery, regionFilter, freeOnly]);
 
   function openEventSelection(ev: EventRecord) {
     setChosenTierId(ev.tiers[0]?.id ?? "");
@@ -110,6 +117,10 @@ export function MarketplaceView({
   // 4-STEP TICKET SELECTION FLOW (Matches Screenshot #4!)
   // ========================================================
   if (loading) return <div className="page-container" role="status">{t.loadingEvents}</div>;
+  if (selectedEvent?.freeAdmission) {
+    return <FreeAdmission key={selectedEvent.id} event={selectedEvent} t={t} identity={sessionIdentity}
+      busy={busy} actions={free} back={() => onSelectEventForFlow(null)} view={onGoToTickets} />;
+  }
   if (selectedEvent) {
     const activeTier =
       selectedEvent.tiers.find((tier) => tier.id === chosenTierId) ?? selectedEvent.tiers[0]!;
@@ -513,8 +524,8 @@ export function MarketplaceView({
     <div>
       <section className="market-hero">
         <div className="market-hero-inner">
-          <h1 className="market-hero-title">{t.marketHeroTitle}</h1>
-          <p className="market-hero-sub">{t.marketHeroSub}</p>
+          <h1 className="market-hero-title">{freeOnly ? freeText.title : t.marketHeroTitle}</h1>
+          <p className="market-hero-sub">{freeOnly ? freeText.rules : t.marketHeroSub}</p>
 
           <div className="market-search-bar">
             <div className="market-search-input-wrap">
@@ -531,7 +542,7 @@ export function MarketplaceView({
             </span>
           </div>
 
-          <div className="region-chips" role="group" aria-label={t.regionFilter}>
+          {!freeOnly && <div className="region-chips" role="group" aria-label={t.regionFilter}>
             {regions.map((r) => (
               <button
                 key={r.key}
@@ -542,7 +553,7 @@ export function MarketplaceView({
                 {r.label}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       </section>
 
@@ -550,12 +561,14 @@ export function MarketplaceView({
         {selectedSlug && <p role="status" className="toast-banner err">{t.eventUnavailable}</p>}
         <div className="section-heading">
           <span>{t.featuredEventsTitle}</span>
-          <span className="tag-pill green">{t.trust1Title}</span>
+          {!freeOnly && <span className="tag-pill green">{t.trust1Title}</span>}
         </div>
 
+        {!filteredEvents.length && !selectedSlug && <p role="status">{t.noEvents}</p>}
         <div className="featured-grid">
           {filteredEvents.map((ev) => {
-            const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
+            if (ev.freeAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => openEventSelection(ev)} />;
+              const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
             const scalperEst = Math.round(
               (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000
             );

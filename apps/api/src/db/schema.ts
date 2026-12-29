@@ -58,6 +58,11 @@ export const events = pgTable("events", {
   venueName: text("venue_name").notNull(),
   city: text("city").notNull(),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  draftRequestKey: text("draft_request_key").unique("event_draft_request"),
+  freeAdmission: boolean("free_admission").notNull().default(false),
+  publicationStatus: text("publication_status").$type<"DRAFT" | "PUBLISHED">().notNull().default("PUBLISHED"),
+  allocationMode: text("allocation_mode").$type<"DIRECT" | "LOTTERY">().notNull().default("LOTTERY"),
+  venueTimeZone: text("venue_time_zone"),
   currency: text("currency").notNull().default("USD"),
   policyConfig: jsonb("policy_config").$type<PolicyConfig>().notNull(),
   ed25519PublicKeyHex: text("ed25519_public_key_hex").notNull(),
@@ -215,7 +220,9 @@ export const ticketTransfers = pgTable("ticket_transfers", {
   status: text("status").notNull().default("PENDING"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
+}, t => [
+  index("pending_transfer_expiry").on(t.expiresAt, t.id).where(sql`${t.status} = 'PENDING'`)
+]);
 
 export const gateCheckins = pgTable("gate_checkins", {
   id: text("id").primaryKey(),

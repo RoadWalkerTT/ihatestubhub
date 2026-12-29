@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import {
   createLotteryCommitment,
   generateEventKeyPair,
@@ -36,6 +36,33 @@ interface PrimarySelection {
   tierId: string;
   identityId: string;
   quantity: number;
+}
+
+interface EventInput {
+  slug: string;
+  name: string;
+  venueName: string;
+  city: string;
+  startsAt: Date;
+  currency?: string;
+  policyConfig: Partial<PolicyConfig>;
+  externalIssuerWebhookUrl?: string;
+  tiers: Array<{ name: string; faceValueCents: number; totalCapacity: number }>;
+}
+
+interface FreeEventSettings {
+  requestId?: string;
+  actorId: string;
+  venueTimeZone: string;
+  allocationMode: "DIRECT" | "LOTTERY";
+}
+
+export class FreeEventConflict extends Error {}
+
+function checkAllocation(event: typeof events.$inferSelect, mode: FreeEventSettings["allocationMode"]) {
+  if (event.publicationStatus !== "PUBLISHED" || event.allocationMode !== mode ||
+      (event.freeAdmission && event.startsAt.getTime() <= Date.now()))
+    throw new FreeEventConflict();
 }
 
 export class TicketingService {
@@ -82,17 +109,28 @@ export class TicketingService {
     return this.db.select().from(identities).orderBy(desc(identities.createdAt));
   }
 
-  async createEvent(input: {
-    slug: string;
-    name: string;
-    venueName: string;
-    city: string;
-    startsAt: Date;
-    currency?: string;
-    policyConfig: Partial<PolicyConfig>;
-    externalIssuerWebhookUrl?: string;
-    tiers: Array<{ name: string; faceValueCents: number; totalCapacity: number }>;
-  }) {
+  async createEvent(input: EventInput) {
+    return this.persistEvent(input);
+  }
+
+  async createFreeDraft(input: {
+    name: string; venueName: string; city: string; startsAt: Date; capacity: number; currency?: string;
+  } & FreeEventSettings) {
+    const { actorId, allocationMode, venueTimeZone } = input;
+    if (!(input.startsAt.getTime() > Date.now())) throw new FreeEventConflict();
+    const { event, tiers } = await this.persistEvent({
+      slug: "free-" + crypto.randomUUID(), name: input.name, venueName: input.venueName,
+      city: input.city, startsAt: input.startsAt, currency: input.currency,
+      tiers: [{ name: "General", faceValueCents: 0, totalCapacity: input.capacity }],
+      policyConfig: {
+        jurisdictionCode: "FREE", identityVerificationLevel: "EMAIL_ONLY", maxTicketsPerIdentity: 1,
+        transferMode: "DISABLED", maxTransferHops: 0
+      }
+    }, { actorId, allocationMode, venueTimeZone, requestId: input.requestId });
+    return { ...event, tiers, lotteryEntryCount: 0 };
+  }
+
+  private async persistEvent(input: EventInput, guided?: FreeEventSettings) {
     const policy = PolicyConfigSchema.parse(input.policyConfig);
     const compliance = validatePolicyForJurisdiction(policy);
     if (!compliance.compliant) {
@@ -105,6 +143,23 @@ export class TicketingService {
     const eventId = uid("evt");
 
     return this.db.transaction(async tx => {
+      // A retry from the same form (including a lost response) may only
+      // recover that organizer's identical draft, never create a second one.
+      const draftRequestKey = guided?.requestId ? guided.actorId + ":" + guided.requestId : null;
+      if (draftRequestKey && guided) {
+        await tx.select({ id: identities.id }).from(identities)
+          .where(eq(identities.id, guided.actorId)).for("update");
+        const [existing] = await tx.select().from(events).where(eq(events.draftRequestKey, draftRequestKey));
+        if (existing) {
+          const tiers = await tx.select().from(ticketTiers).where(eq(ticketTiers.eventId, existing.id));
+          if (existing.publicationStatus !== "DRAFT" || existing.name !== input.name ||
+              existing.city !== input.city || existing.venueName !== input.venueName ||
+              existing.startsAt.getTime() !== input.startsAt.getTime() ||
+              existing.venueTimeZone !== guided.venueTimeZone || existing.allocationMode !== guided.allocationMode ||
+              tiers[0]?.totalCapacity !== input.tiers[0]?.totalCapacity) throw new FreeEventConflict();
+          return { event: this.sanitizeEvent(existing), tiers, complianceWarnings: compliance.warnings };
+        }
+      }
       const [createdEvent] = await tx
         .insert(events)
         .values({
@@ -114,6 +169,11 @@ export class TicketingService {
           venueName: input.venueName,
           city: input.city,
           startsAt: input.startsAt,
+          publicationStatus: guided ? "DRAFT" : "PUBLISHED",
+          draftRequestKey,
+          freeAdmission: !!guided,
+          allocationMode: guided?.allocationMode ?? "LOTTERY",
+          venueTimeZone: guided?.venueTimeZone ?? null,
           currency: input.currency ?? "USD",
           policyConfig: policy,
           ed25519PublicKeyHex: keys.publicKeyHex,
@@ -145,8 +205,8 @@ export class TicketingService {
         id: uid("aud"),
         eventId,
         ticketId: null,
-        actorIdentityId: null,
-        action: "EVENT_CREATED",
+        actorIdentityId: guided?.actorId ?? null,
+        action: guided ? "FREE_EVENT_DRAFT_CREATED" : "EVENT_CREATED",
         metadata: {
           jurisdictionCode: policy.jurisdictionCode,
           transferMode: policy.transferMode,
@@ -163,14 +223,40 @@ export class TicketingService {
     });
   }
 
-  async listEvents() {
-    const allEvents = await this.db.select().from(events).orderBy(events.startsAt);
+  async publishFreeEvent(eventId: string, actorId: string) {
+    return this.db.transaction(async tx => {
+      const [event] = await tx.select().from(events).where(eq(events.id, eventId)).for("update");
+      if (!event || !event.freeAdmission || !event.venueTimeZone || event.publicationStatus !== "DRAFT" ||
+          event.startsAt.getTime() <= Date.now()) throw new FreeEventConflict();
+      const tiers = await tx.select().from(ticketTiers).where(eq(ticketTiers.eventId, eventId));
+      if (tiers.length !== 1 || tiers[0]!.faceValueCents !== 0) throw new FreeEventConflict();
+      const [published] = await tx.update(events).set({ publicationStatus: "PUBLISHED" })
+        .where(eq(events.id, eventId)).returning();
+      await tx.insert(ticketAuditEvents).values({
+        id: uid("aud"), eventId, actorIdentityId: actorId, ticketId: null,
+        action: "FREE_EVENT_PUBLISHED", metadata: { allocationMode: event.allocationMode }
+      });
+      return { ...this.sanitizeEvent(published!), tiers, lotteryEntryCount: 0 };
+    });
+  }
+
+  async isPublished(eventId: string) {
+    const [event] = await this.db.select({ id: events.id }).from(events)
+      .where(and(eq(events.id, eventId), eq(events.publicationStatus, "PUBLISHED")));
+    return !!event;
+  }
+
+  async listEvents(scope: "public" | "organizer" = "public") {
+    const allEvents = await this.db.select().from(events)
+      .where(scope === "public" ? eq(events.publicationStatus, "PUBLISHED") : eq(events.freeAdmission, true))
+      .orderBy(events.startsAt);
     const allTiers = await this.db.select().from(ticketTiers);
     // The catalog needs totals only. Avoid loading every fan's entry for
     // each public event list or embedded widget.
     const counts = await this.db
       .select({ eventId: lotteryEntries.eventId, total: sql<number>`count(*)::int` })
       .from(lotteryEntries)
+      .where(ne(lotteryEntries.status, "WITHDRAWN"))
       .groupBy(lotteryEntries.eventId);
     const entryCounts = new Map(counts.map(row => [row.eventId, row.total]));
 
@@ -203,6 +289,7 @@ export class TicketingService {
   }) {
     // The draw takes an exclusive lock before reading entrants and inventory.
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId)).for("share");
+    if (ev) checkAllocation(ev, "LOTTERY");
     if (!ev || ev.lotteryStatus !== "OPEN") {
       throw new Error("Lottery registration window is already closed for this event.");
     }
@@ -210,7 +297,9 @@ export class TicketingService {
     const [ident] = await this.db
       .select()
       .from(identities)
-      .where(eq(identities.id, input.identityId));
+      .where(eq(identities.id, input.identityId)).for("share");
+    // Wait for account erasure before accepting an entry or checking its deadline.
+    if (ev.freeAdmission) checkAllocation(ev, "LOTTERY");
     if (!ident) throw new Error("Identity not found.");
     if (ident.role !== "FAN" || ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
 
@@ -239,6 +328,7 @@ export class TicketingService {
       .from(ticketTiers)
       .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId)));
     if (!tier) throw new Error("Ticket tier not found for event.");
+    if (ev.freeAdmission && tier.faceValueCents !== 0) throw new FreeEventConflict();
 
     const existing = await this.db
       .select()
@@ -266,31 +356,43 @@ export class TicketingService {
     return entry!;
   }
 
-  async runLotteryDraw(input: { eventId: string; publicBeacon: string }) {
+  async runLotteryDraw(input: { eventId: string; publicBeacon: string; actorId?: string }) {
     return this.db.transaction(tx =>
       new TicketingService(tx, this.paymentAdapter, this.identityAdapter).draw(input)
     );
   }
 
-  private async draw(input: { eventId: string; publicBeacon: string }) {
+  private async draw(input: { eventId: string; publicBeacon: string; actorId?: string }) {
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId)).for("update");
+    if (ev) checkAllocation(ev, "LOTTERY");
     if (!ev || ev.lotteryStatus !== "OPEN") {
       throw new Error("Lottery has already been drawn.");
     }
 
+    // Serialize the draw with erasure. Take fan locks before tier locks, in
+    // the same order as issuance, and keep them until winners are committed.
+    const eligible = ev.freeAdmission ? await this.db.select({
+      id: lotteryEntries.id, tierId: lotteryEntries.tierId, identityId: lotteryEntries.identityId,
+      requestedQuantity: lotteryEntries.requestedQuantity
+    }).from(lotteryEntries).innerJoin(identities, eq(identities.id, lotteryEntries.identityId))
+      .where(and(eq(lotteryEntries.eventId, ev.id), eq(lotteryEntries.status, "PENDING"),
+        eq(identities.role, "FAN"), eq(identities.isBanned, false)))
+      .orderBy(identities.id).for("share", { of: identities }) : null;
     const tiers = await this.db
       .select()
       .from(ticketTiers)
       .where(eq(ticketTiers.eventId, input.eventId)).for("update");
+    if (ev.freeAdmission) checkAllocation(ev, "LOTTERY");
 
     const proofs = [];
 
     for (const tier of tiers) {
-      const entries = await this.db
+      const entries = eligible ? eligible.filter(entry => entry.tierId === tier.id) : await this.db
         .select()
         .from(lotteryEntries)
         .where(and(eq(lotteryEntries.eventId, input.eventId), eq(lotteryEntries.tierId, tier.id)));
 
+      if (ev.freeAdmission && (tier.faceValueCents !== 0 || !entries.length)) throw new FreeEventConflict();
       const availableCapacity = Math.max(0, tier.totalCapacity - tier.allocatedCount);
       const proof = runVerifiableLotteryDraw({
         secretSeedHex: ev.lotterySecretSeedHex,
@@ -314,14 +416,15 @@ export class TicketingService {
           .where(eq(lotteryEntries.id, winner.entryId));
       }
 
-      // Non-winners are automatically seeded into the deterministic FIFO waitlist
+      // Only exchange-enabled legacy events seed the FIFO waitlist.
       let pos = 1;
       for (const wl of proof.waitlistOrder) {
         await this.db
           .update(lotteryEntries)
-          .set({ status: "WAITLISTED", allocatedQuantity: 0 })
+          .set({ status: ev.freeAdmission ? "NOT_SELECTED" : "WAITLISTED", allocatedQuantity: 0 })
           .where(eq(lotteryEntries.id, wl.entryId));
 
+        if (ev.freeAdmission) continue;
         await this.db.insert(waitlistEntries).values({
           id: uid("wl"),
           eventId: input.eventId,
@@ -352,7 +455,7 @@ export class TicketingService {
       id: uid("aud"),
       eventId: input.eventId,
       ticketId: null,
-      actorIdentityId: null,
+      actorIdentityId: input.actorId ?? null,
       action: "LOTTERY_DRAWN",
       metadata: {
         commitmentHash: ev.lotteryCommitmentHash,
@@ -361,7 +464,7 @@ export class TicketingService {
         tierProofSummaries: proofs.map((p) => ({
           tierId: p.tierId,
           winners: p.proof.winners.length,
-          waitlisted: p.proof.waitlistOrder.length,
+          ...(ev.freeAdmission ? { notSelected: p.proof.waitlistOrder.length } : { waitlisted: p.proof.waitlistOrder.length }),
           allocatedSeats: p.proof.totalAllocatedSeats
         }))
       }
@@ -390,6 +493,14 @@ export class TicketingService {
     });
   }
 
+  async claimFreeDirect(input: Omit<PrimarySelection, "quantity">) {
+    return this.db.transaction(tx =>
+      new TicketingService(tx, this.paymentAdapter, this.identityAdapter).issueLocked(
+        { ...input, quantity: 1 }, undefined, true
+      )
+    );
+  }
+
   // Internal inventory issuance for seeds and rehearsals. An arbitrary entry ID
   // must never turn this into a claim for seats already reserved by a draw.
   async issuePrimaryOrder(input: PrimarySelection & { paidAtOverride?: Date }) {
@@ -400,7 +511,7 @@ export class TicketingService {
     );
   }
 
-  private async issueLocked(input: PrimarySelection & { paidAtOverride?: Date }, lotteryEntryId?: string) {
+  private async issueLocked(input: PrimarySelection & { paidAtOverride?: Date }, lotteryEntryId?: string, freeDirect = false) {
     if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new Error("Invalid ticket quantity.");
     // Lock the buyer across tiers, then the tier across buyers. The subsequent
     // count sees tickets committed by the previous lock holder at READ COMMITTED.
@@ -412,6 +523,17 @@ export class TicketingService {
     const [tier] = await this.db.select().from(ticketTiers)
       .where(and(eq(ticketTiers.id, input.tierId), eq(ticketTiers.eventId, input.eventId))).for("update");
     if (!tier) throw new Error("Tier not found.");
+    // Check the deadline after both potentially blocking locks. A scan, erasure
+    // or status change must never reopen the same account's original entitlement.
+    if (freeDirect || ev.freeAdmission) {
+      checkAllocation(ev, lotteryEntryId ? "LOTTERY" : "DIRECT");
+      if (!ev.freeAdmission || (!lotteryEntryId && !freeDirect) || tier.faceValueCents !== 0 ||
+          input.quantity !== 1 || (freeDirect && tier.allocatedCount >= tier.totalCapacity))
+        throw new FreeEventConflict();
+      const [previous] = await this.db.select({ id: orders.id }).from(orders)
+        .where(and(eq(orders.eventId, ev.id), eq(orders.identityId, buyer.id), eq(orders.orderType, "PRIMARY"))).limit(1);
+      if (previous) throw new FreeEventConflict();
+    }
     if (lotteryEntryId ? ev.lotteryStatus !== "DRAWN" || tier.allocatedCount < input.quantity
       : tier.allocatedCount + input.quantity > tier.totalCapacity)
       throw new Error("Insufficient ticket inventory.");
@@ -584,6 +706,10 @@ export class TicketingService {
       venueName: ev.venueName,
       city: ev.city,
       startsAt: ev.startsAt,
+      publicationStatus: ev.publicationStatus,
+      freeAdmission: ev.freeAdmission,
+      allocationMode: ev.allocationMode,
+      venueTimeZone: ev.venueTimeZone,
       currency: ev.currency,
       policyConfig: ev.policyConfig,
       ed25519PublicKeyHex: ev.ed25519PublicKeyHex,

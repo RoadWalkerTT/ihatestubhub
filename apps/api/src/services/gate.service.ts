@@ -36,9 +36,10 @@ export class GateService {
     }
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.publicationStatus !== "PUBLISHED") throw new Error("Event not found.");
 
-    const revealed = isCredentialRevealed(
+    // Guided free events make the rotating credential available on issuance.
+    const revealed = ev.freeAdmission || isCredentialRevealed(
       ev.startsAt,
       ev.policyConfig.credentialRevealHoursBeforeStart,
       now
@@ -80,7 +81,7 @@ export class GateService {
    */
   async getOfflineGateBundle(eventId: string) {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!ev) throw new Error("Event not found.");
+    if (!ev || ev.publicationStatus !== "PUBLISHED") throw new Error("Event not found.");
 
     const eventTickets = await this.db.select().from(tickets).where(eq(tickets.eventId, eventId));
     const checkins = await this.db
@@ -117,7 +118,7 @@ export class GateService {
 
   private async getEvent(eventId: string) {
     const [event] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!event) throw new Error("Event not found.");
+    if (!event || event.publicationStatus !== "PUBLISHED") throw new Error("Event not found.");
     return event;
   }
 

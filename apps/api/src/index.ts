@@ -69,8 +69,14 @@ async function main() {
     });
   }
 
-  // Background maintenance worker: recycles expired 15-min manual waitlist holds & releases due post-event refunds
+  // Keep transfer recovery independent from payment and waitlist failures.
   const maintenanceTimer = setInterval(async () => {
+    try {
+      const { expiredCount } = await services.exchange.expireStaleTransfers();
+      if (expiredCount > 0) console.log(`[ihatestubhub-worker] expiredTransfers=${expiredCount}`);
+    } catch {
+      console.error("[ihatestubhub-worker] transfer recovery failed.");
+    }
     try {
       const expired = await services.exchange.expireStaleOffers();
       const settled = await services.exchange.processDueSettlements();

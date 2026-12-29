@@ -1,0 +1,28 @@
+.wrap { width: min(100% - 32px, 560px); margin: 24px auto 72px; }
+.ticket { margin-top: 16px; overflow: hidden; border-radius: 20px; box-shadow: 0 6px 20px #101e4914; background: white; overflow-wrap: anywhere; }
+.ticket header { background: var(--navy-900); color: white; padding: clamp(20px,5vw,32px); }
+.ticket h1 { font-size: clamp(25px,4vw,36px); margin: 16px 0 6px; line-height: 1.15; }
+.body { padding: clamp(20px,5vw,32px); display: grid; gap: 16px; color: var(--navy-900); }
+.body dl { display: grid; grid-template-columns: 1fr auto; gap: 14px; margin: 0; padding-bottom: 20px; border-bottom: 1px dashed #a9b4cb; }
+.body dt { font-size: 13px; color: var(--text-secondary); }
+.body dd { font-weight: 750; margin: 4px 0 0; }
+.body p { font-size: 14px; line-height: 1.5; margin: 0; color: var(--text-secondary); }
+.body strong { padding: 14px; border-radius: 10px; background: var(--navy-50); line-height: 1.5; }
+.body button { white-space: normal; min-height: 44px; height: auto; }
+
+.poster.direct { background: linear-gradient(118deg,#064445,#047562); }
+.poster.lottery { background: linear-gradient(118deg,#202c69,#5047ab); }
+.poster { color: #fff; overflow-wrap: anywhere; }
+.poster :global(.poster-art-col) { justify-content: center; position: relative; }
+.poster :global(.poster-art-col)::after {
+  content: ""; position: absolute; top: 9px; bottom: 9px; right: 0;
+  border-right: 2px dashed #ffffff52;
+}
+.poster :global(.poster-footer) { flex-wrap: wrap; }
+.poster :global(.poster-cta) { white-space: normal; color: var(--navy-950); background: var(--gold-500); }
+.calendar { display: grid; text-align: center; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
+.calendar strong { font-size: clamp(36px, 6vw, 60px); line-height: 1.15; letter-spacing: -.04em; }
+@media (max-width: 480px) {
+  .poster :global(.poster-info-col) { padding: 14px; }
+  .poster :global(.poster-cta) { padding: 6px 10px; }
+}

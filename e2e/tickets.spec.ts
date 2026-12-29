@@ -219,6 +219,9 @@ test("every selected transfer is reviewed with a fresh recipient", async ({ page
   }
   await expect(dialog).toHaveCount(0);
   await expect(seats.filter({ hasText: "Transfer pending" })).toHaveCount(2);
+  await seats.getByRole("button", { name: "Cancel transfer" }).first().click();
+  await expect(seats.filter({ hasText: "Transfer pending" })).toHaveCount(1);
+  await expect(seats.getByRole("checkbox", { disabled: false })).toHaveCount(1);
 });
 
 test("live QR renews before expiry, hides after failed refresh, and downloads a working offline pass", async ({ page }, info) => {

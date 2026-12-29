@@ -27,13 +27,13 @@ export function Retry({ label }: { label: string }) {
   return <button type="button" onClick={() => window.location.reload()}>{label}</button>;
 }
 
-export function EventDate({ startsAt, locale }: { startsAt: string; locale: string }) {
+export function EventDate({ startsAt, locale, venueTimeZone }: { startsAt: string; locale: string; venueTimeZone?: string }) {
   // The static fallback is unambiguous. After hydration match the visitor's
   // local time in the full marketplace, including dates crossing midnight.
   const [local, setLocal] = useState(false);
   useEffect(() => setLocal(true), []);
   const date = new Date(startsAt);
-  const timeZone = local ? undefined : "UTC";
+  const timeZone = venueTimeZone ?? (local ? undefined : "UTC");
   return (
     <time dateTime={startsAt}>
       <span>{date.toLocaleString(locale, { month: "short", timeZone })}</span>

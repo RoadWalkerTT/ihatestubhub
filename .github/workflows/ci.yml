@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/p0-1-payment-isolation, codex/p0-2-email-staff-access]
+    branches: [main, codex/p0-1-payment-isolation, codex/p0-2-email-staff-access, codex/p0-3-free-events]
   pull_request:
     branches: [main]
 
@@ -48,13 +48,13 @@ jobs:
       - name: Run unit and PostgreSQL (PGlite) integration tests
         run: npm test
 
-      - name: Verify OTP, staff access and concurrent issuance on disposable PostgreSQL
+      - name: Verify OTP, staff access, admissions, transfers and issuance on disposable PostgreSQL
         run: npm run test:issuance:postgres
 
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium
 
-      - name: Exercise email sign-in, invitations, checkout, wallet and scanner
+      - name: Exercise sign-in, free events, invitations, checkout, wallet and scanner
         run: npm run test:e2e
 
   deployment:

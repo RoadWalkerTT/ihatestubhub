@@ -39,7 +39,8 @@ const { app, services } = createApp({
 
 await provisionFirstOrganizer(db, "organizer@example.invalid");
 const eventIds = [];
-for (const [slug, name] of [["first", "Other match"], ["second", "Assigned match"]]) {
+const fixtures = process.argv.includes("--empty") ? [] : [["first", "Other match"], ["second", "Assigned match"]];
+for (const [slug, name] of fixtures) {
   const { event } = await services.ticketing.createEvent({
     slug, name, venueName: "Test ground", city: "Test city",
     startsAt: new Date(Date.now() + (eventIds.length + 1) * 3600_000),

@@ -50,7 +50,7 @@ If no code arrives, check the address, inbox and spam folder. After the cooldown
 
 ## Invite, admit and revoke
 
-1. The organizer opens **Account**, selects an existing **Staff event**, enters **Staff email** and **Assigned gate**, then chooses **Send invitation**. Gate labels accept 1–40 ASCII letters, digits, underscores or hyphens. The server stores uppercase labels. Send a separate invitation for each gate.
+1. After [publishing a free event](FREE_EVENTS.md), the organizer opens **Account**, selects an existing **Staff event**, enters **Staff email** and **Assigned gate**, then chooses **Send invitation**. Gate labels accept 1–40 ASCII letters, digits, underscores or hyphens. The server stores uppercase labels. Send a separate invitation for each gate.
 2. The recipient signs in to the invited inbox and opens **Account → My gate assignments**. Review the event and gate, then **Accept invitation** within 48 hours. The invitation message itself grants no access. An existing fan keeps their role and wallet. A new invitee receives an email-only account.
 3. Open **Venue Ops** and select an assigned event and gate. Follow the [scanning guide](VENUE_SCANNING.md). A staff role alone grants no entry rights. A signed-in organizer has installation-wide access, including rosters, recipient addresses and telemetry. Use separate deployments for unrelated organizers.
 4. Reconcile queues before ending a shift. In **Account**, the organizer chooses **Revoke** and confirms. Pending and active assignments can be revoked. Accepted access continues until revocation or account erasure. Revoking one gate leaves other grants and the user's account intact.
@@ -74,4 +74,4 @@ A disconnected phone cannot receive a revocation or learn about another gate's a
 
 ## Local verification · 2026-12-29
 
-The local beta passed the build, typecheck, 200 tests including the privacy suite, 46 PostgreSQL checks and 21 Chromium scenarios with retries disabled. The PostgreSQL run repeats selected integration cases with a second database driver. The container rehearsal covered the web proxy, PostgreSQL and Redis dependency recovery. External delivery, live providers, hardware, a public deployment and remote CI for P0.2 remain unverified.
+The local beta passed the build, typecheck, 200 tests including the privacy suite, 46 PostgreSQL checks and 21 Chromium scenarios with retries disabled. The PostgreSQL run repeats selected integration cases with a second database driver. The container rehearsal covered the web proxy, PostgreSQL and Redis dependency recovery. GitHub Actions run 51 subsequently passed both jobs on the P0.2 branch. External delivery, live providers, hardware and a public deployment remain unverified.

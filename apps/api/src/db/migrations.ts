@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Preserve existing public lottery events. Neither a zero price nor a time
+-- zone alone authorizes the free admission workflow.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS draft_request_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS event_draft_request ON events(draft_request_key);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS free_admission BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS publication_status TEXT NOT NULL DEFAULT 'PUBLISHED'
+  CHECK (publication_status IN ('DRAFT', 'PUBLISHED'));
+ALTER TABLE events ADD COLUMN IF NOT EXISTS allocation_mode TEXT NOT NULL DEFAULT 'LOTTERY'
+  CHECK (allocation_mode IN ('DIRECT', 'LOTTERY'));
+ALTER TABLE events ADD COLUMN IF NOT EXISTS venue_time_zone TEXT;
+
 CREATE TABLE IF NOT EXISTS staff_assignments (
   id TEXT PRIMARY KEY,
   identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
@@ -203,6 +214,7 @@ CREATE TABLE IF NOT EXISTS pending_settlements (
 CREATE INDEX IF NOT EXISTS tickets_owner_created_idx ON tickets (owner_identity_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS listings_seller_status_idx ON exchange_listings (seller_identity_id, status);
 CREATE INDEX IF NOT EXISTS listings_offer_idx ON exchange_listings (locked_by_waitlist_id);
+CREATE INDEX IF NOT EXISTS pending_transfer_expiry ON ticket_transfers (expires_at, id) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS transfers_email_status_idx ON ticket_transfers (to_email, status);
 CREATE INDEX IF NOT EXISTS lottery_fan_idx ON lottery_entries (identity_id);
 CREATE INDEX IF NOT EXISTS waitlist_fan_status_idx ON waitlist_entries (identity_id, status);
