@@ -20,12 +20,13 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
   });
 
   async function setup(webhookSecret = "whsec_test_secret", defaultCurrency?: SupportedCurrency) {
-    const dbHandle = await createDatabase();
+    const dbHandle = await createDatabase({ sandbox: true });
     handles.push(dbHandle);
     const paymentAdapter = new MockPaymentAdapter();
     const identityAdapter = new DefaultIdentityAdapter("phase2-pepper");
     const { app, services } = createApp({
       db: dbHandle.db,
+      demoSandboxMode: true,
       paymentAdapter,
       identityAdapter,
       webhookSecret,

@@ -79,19 +79,20 @@ export function VenueOpsView({
   onNotify
 }: VenueOpsViewProps) {
   const { features } = useSite();
-  const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "GATE_STAFF" ? "scanner" : "analytics");
+  const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "ORGANIZER_ADMIN" ? "analytics" : "scanner");
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [cameraActive, setCameraActive] = useState(false);
   const [gateId, setGateId] = useState("GATE-1");
   const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
+  const gateKey = staff ? "fairfirst.gateId.v2:" + sessionIdentity.id : null;
   const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
   useEffect(() => {
     try {
-      setGateId(localStorage.getItem("fairfirst.gateId") || "GATE-1");
+      if (gateKey) setGateId(sessionStorage.getItem(gateKey) || "GATE-1");
     } catch {
       // The gate label can still be used for this session.
     }
-  }, []);
+  }, [gateKey]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const cameraCallbacks = useRef({ onChangeScannerToken, onNotify });
   useEffect(() => {
@@ -191,6 +192,7 @@ export function VenueOpsView({
         <div className="segmented-control">
           <button
             type="button"
+            disabled={!staff}
             className={`seg-btn ${opsTab === "analytics" ? "active" : ""}`}
             onClick={() => { setCameraActive(false); setOpsTab("analytics"); }}
           >
@@ -247,7 +249,7 @@ export function VenueOpsView({
                     setGateId(e.target.value);
                     onChangeScannerToken("");
                     try {
-                      localStorage.setItem("fairfirst.gateId", e.target.value.trim());
+                      if (gateKey) sessionStorage.setItem(gateKey, e.target.value.trim());
                     } catch {
                       // Storage can be unavailable on a managed device.
                     }

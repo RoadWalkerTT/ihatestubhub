@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
   authSessions,
   identities,
   ticketAuditEvents,
-  tickets
+  tickets,
+  ticketTransfers,
+  waitlistEntries
 } from "../db/schema.js";
 
 function uid(prefix: string): string {
@@ -26,41 +28,43 @@ export class PrivacyService {
 
   async eraseIdentityGdpr(input: { identityId: string; now?: Date }) {
     const now = input.now ?? new Date();
-    const [ident] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, input.identityId));
-    if (!ident) throw new Error("Identity not found.");
-
-    // Block erasure if fan holds unsettled active tickets (must return to pool or attend first)
-    const liveTickets = await this.db
-      .select({ id: tickets.id, status: tickets.status })
-      .from(tickets)
-      .where(
-        and(
-          eq(tickets.ownerIdentityId, ident.id),
-          inArray(tickets.status, [
-            "RESERVED",
-            "ACTIVE",
-            "LISTED_IN_POOL",
-            "MATCHING_LOCKED",
-            "TRANSFER_PENDING"
-          ])
-        )
-      );
-
-    if (liveTickets.length > 0) {
-      throw new Error(
-        `GDPR erasure deferred: account still holds ${liveTickets.length} active/unsettled ticket(s). Return them to the exchange pool or complete attendance first.`
-      );
-    }
-
     const anonToken = crypto.randomBytes(12).toString("hex");
     const scrubbedEmail = `erased+${anonToken}@anonymized.invalid`;
     const scrubbedPhoneHash = crypto.randomBytes(32).toString("hex");
     const scrubbedDedupHash = crypto.randomBytes(32).toString("hex");
 
     await this.db.transaction(async (tx) => {
+      const [ident] = await tx.select().from(identities)
+        .where(eq(identities.id, input.identityId)).for("update");
+      if (!ident || ident.isBanned) throw new Error("Identity not found.");
+
+      // Stop queued auto-buys, but never abandon an in-flight payment or active ticket.
+      await tx.update(waitlistEntries).set({ status: "CANCELLED" })
+        .where(and(eq(waitlistEntries.identityId, ident.id), eq(waitlistEntries.status, "WAITING")));
+      const [offer] = await tx.select({ id: waitlistEntries.id }).from(waitlistEntries)
+        .where(and(eq(waitlistEntries.identityId, ident.id), eq(waitlistEntries.status, "OFFERED")))
+        .limit(1);
+      const [ticket] = await tx.select({ id: tickets.id }).from(tickets)
+        .where(and(eq(tickets.ownerIdentityId, ident.id), inArray(tickets.status, [
+          "RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"
+        ]))).limit(1);
+      if (ticket || offer) throw new Error("GDPR erasure deferred: outstanding tickets or offers.");
+
+      await tx.update(waitlistEntries).set({ autoBuySetupIntentId: null })
+        .where(eq(waitlistEntries.identityId, ident.id));
+
+      // Never let someone registering the same address inherit a previous invitation.
+      const cancelled = await tx.update(ticketTransfers)
+        .set({ status: "CANCELLED", toEmail: scrubbedEmail })
+        .where(and(eq(ticketTransfers.toEmail, ident.email), eq(ticketTransfers.status, "PENDING")))
+        .returning();
+      if (cancelled.length) {
+        await tx.update(tickets)
+          .set({ status: "ACTIVE", credentialVersion: sql`${tickets.credentialVersion} + 1`, updatedAt: now })
+          .where(and(inArray(tickets.id, cancelled.map(t => t.ticketId)), eq(tickets.status, "TRANSFER_PENDING")));
+      }
+      await tx.update(ticketTransfers).set({ toEmail: scrubbedEmail }).where(eq(ticketTransfers.toEmail, ident.email));
+
       await tx
         .update(identities)
         .set({
@@ -100,7 +104,7 @@ export class PrivacyService {
 
     return {
       erased: true,
-      identityId: ident.id,
+      identityId: input.identityId,
       legalBasis: "GDPR Art. 17 (PII scrubbed; immutable financial audit ledger pseudonymized per Art. 17(3)(b))"
     };
   }

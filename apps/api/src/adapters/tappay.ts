@@ -1,39 +1,27 @@
-import crypto from "node:crypto";
-import { estimateGatewayFeeCents, getCurrencySpec } from "@ihatestubhub/core";
-import type {
-  ChargeResult,
-  FallbackPayoutResult,
-  PaymentAdapter,
-  RefundResult
-} from "./payment.js";
+import { assertRefundInput, PaymentUnconfirmed, RefundOnlyAdapter, type RefundInput, type RefundResult } from "./payment.js";
 
 export interface TapPayConfig {
   partnerKey: string;
   merchantId: string;
   sandbox?: boolean;
-  /** Optional card token registry for zero-escrow off-session waitlist auto-buy */
+  /** Legacy callback. A stored token alone cannot confirm capture. */
   resolveCardToken?: (setupIntentId: string) => Promise<{ cardKey: string; cardToken: string }>;
   fetchImpl?: typeof fetch;
 }
 
 interface TapPayApiResponse {
   status: number;
-  msg?: string;
-  rec_trade_id?: string;
   bank_transaction_id?: string;
 }
 
-/**
- * Taiwan Regional Payment Adapter implementing TapPay Direct Pay / Pay-by-Token / Refund API.
- * Designed for Taiwan livehouses, concert venues, and sports teams complying with
- * Taiwan's Cultural Creative Industries Development Act §10-1 (文創法實名原價防黃牛).
- */
-export class TapPayPaymentAdapter implements PaymentAdapter {
+/** TapPay supports native refunds. Checkout lacks a verified credential and capture flow. */
+export class TapPayPaymentAdapter extends RefundOnlyAdapter {
   readonly providerName = "tappay";
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;
 
   constructor(private readonly config: TapPayConfig) {
+    super();
     this.baseUrl =
       config.sandbox !== false
         ? "https://sandbox.tappaysdk.com/tpc"
@@ -41,10 +29,10 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
     this.fetchFn = config.fetchImpl ?? fetch;
   }
 
-  private async postJson<T extends TapPayApiResponse>(
+  private async postJson(
     path: string,
     payload: Record<string, unknown>
-  ): Promise<T> {
+  ): Promise<TapPayApiResponse> {
     const res = await this.fetchFn(`${this.baseUrl}${path}`, {
       method: "POST",
       headers: {
@@ -58,111 +46,22 @@ export class TapPayPaymentAdapter implements PaymentAdapter {
       })
     });
 
-    const data = (await res.json()) as T;
-    if (!res.ok || data.status !== 0) {
-      throw new Error(`TapPay API error (${data.status ?? res.status}): ${data.msg ?? "Unknown"}`);
-    }
+    const data = (await res.json()) as TapPayApiResponse;
+    if (!res.ok || data.status !== 0) throw new PaymentUnconfirmed();
     return data;
   }
 
-  async createPrimaryCharge(input: {
-    amountCents: number;
-    currency: string;
-    identityId: string;
-    eventId: string;
-    idempotencyKey: string;
-  }): Promise<ChargeResult> {
-    const spec = getCurrencySpec(input.currency);
-    const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
-    const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-prime", {
-      prime: `prime_${input.idempotencyKey}`,
-      amount,
-      currency: input.currency,
-      order_number: input.idempotencyKey,
-      details: `FairTicket Primary Issuance (${input.eventId})`,
-      three_domain_secure: true,
-      remember: true,
-      cardholder: {
-        name: input.identityId
-      }
-    });
-
-    return {
-      paymentIntentId: data.rec_trade_id ?? `tp_${crypto.randomBytes(6).toString("hex")}`,
-      paidAt: new Date(),
-      // Typical Taiwan acquiring fee ~2.2% (220 bps), 0 fixed
-      gatewayFeeCents: estimateGatewayFeeCents(input.amountCents, 220, 0)
-    };
-  }
-
-  async createWaitlistSetupIntent(input: {
-    identityId: string;
-    eventId: string;
-  }): Promise<{ setupIntentId: string }> {
-    // Represents a TapPay card-binding token (zero funds captured or held in escrow)
-    return {
-      setupIntentId: `tp_bind_${input.identityId}_${crypto.randomBytes(6).toString("hex")}`
-    };
-  }
-
-  async chargeOffSession(input: {
-    setupIntentId: string;
-    amountCents: number;
-    currency: string;
-    identityId: string;
-    eventId: string;
-    idempotencyKey: string;
-  }): Promise<ChargeResult> {
-    const creds = this.config.resolveCardToken
-      ? await this.config.resolveCardToken(input.setupIntentId)
-      : { cardKey: `key_${input.setupIntentId}`, cardToken: `tok_${input.setupIntentId}` };
-
-    const spec = getCurrencySpec(input.currency);
-    const amount = spec.decimals === 0 ? input.amountCents : input.amountCents / 100;
-    const data = await this.postJson<TapPayApiResponse>("/payment/pay-by-token", {
-      card_key: creds.cardKey,
-      card_token: creds.cardToken,
-      amount,
-      currency: input.currency,
-      order_number: input.idempotencyKey,
-      details: `FairTicket Face-Value Reissue (${input.eventId})`
-    });
-
-    return {
-      paymentIntentId: data.rec_trade_id ?? `tp_reissue_${crypto.randomBytes(6).toString("hex")}`,
-      paidAt: new Date(),
-      gatewayFeeCents: estimateGatewayFeeCents(input.amountCents, 220, 0)
-    };
-  }
-
-  async refundOriginalCharge(input: {
-    originalPaymentIntentId: string;
-    amountCents: number;
-    idempotencyKey: string;
-  }): Promise<RefundResult> {
-    const amount = input.amountCents;
-    const data = await this.postJson<TapPayApiResponse>("/transaction/refund", {
+  async refundOriginalCharge(input: RefundInput): Promise<RefundResult> {
+    assertRefundInput(input);
+    if (input.currency.toUpperCase() !== "TWD") throw new PaymentUnconfirmed();
+    const data = await this.postJson("/transaction/refund", {
       rec_trade_id: input.originalPaymentIntentId,
-      amount,
+      amount: input.amountCents,
       bank_refund_id: input.idempotencyKey.slice(0, 32)
-    });
+    }).catch(() => { throw new PaymentUnconfirmed(); });
 
-    return {
-      refundId: data.bank_transaction_id ?? `tp_ref_${crypto.randomBytes(6).toString("hex")}`,
-      amountCents: input.amountCents
-    };
-  }
-
-  async issueFallbackPayout(input: {
-    identityId: string;
-    amountCents: number;
-    currency: string;
-    reason: string;
-  }): Promise<FallbackPayoutResult> {
-    return {
-      payoutId: `tp_credit_${crypto.randomBytes(6).toString("hex")}`,
-      method: "ORGANIZER_STORE_CREDIT",
-      amountCents: input.amountCents
-    };
+    const refundId = data.bank_transaction_id;
+    if (typeof refundId !== "string" || !refundId || /\s/.test(refundId)) throw new PaymentUnconfirmed();
+    return { refundId, amountCents: input.amountCents };
   }
 }

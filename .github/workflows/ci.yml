@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/p0-1-payment-isolation]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -13,13 +16,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -36,11 +39,17 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
+      - name: Check packaged services and browser assets
+        run: npm run security:artifacts
+
       - name: Run strict TypeScript typecheck
         run: npm run typecheck
 
       - name: Run unit and PostgreSQL (PGlite) integration tests
         run: npm test
+
+      - name: Verify concurrent issuance on disposable PostgreSQL
+        run: npm run test:issuance:postgres
 
       - name: Install Chromium for web regression tests
         run: npx playwright install --with-deps chromium
@@ -51,16 +60,14 @@ jobs:
   deployment:
     name: Local cloud deployment checks
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.12.2"
           terraform_wrapper: false

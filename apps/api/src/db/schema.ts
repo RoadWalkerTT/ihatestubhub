@@ -116,7 +116,7 @@ export const orders = pgTable("orders", {
   paymentIntentId: text("payment_intent_id").notNull(),
   paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
   status: text("status").notNull().default("PAID")
-});
+}, t => [uniqueIndex("order_payment_once").on(t.paymentProvider, t.paymentIntentId)]);
 
 export const tickets = pgTable("tickets", {
   id: text("id").primaryKey(),

@@ -9,9 +9,10 @@ import {
   formatCents,
   minorUnitsToMajorString,
   parseMajorInputToMinorUnits,
+  type Api,
   type EventRecord,
   type ExchangeListingRecord,
-  type IdentityRecord,
+  type DemoPersona,
   type TicketRecord,
   type Wallet,
   type TransferRecord
@@ -40,9 +41,10 @@ interface TicketsViewProps {
   onClaim: Claim;
   allListings: ExchangeListingRecord[];
   incomingTransfers: TransferRecord[];
-  identityMap: Map<string, IdentityRecord>;
+  identityMap: Map<string, DemoPersona>;
   busy: boolean;
   onBrowseMarketplace: () => void;
+  issueFairPass: Api["issueFairPass"];
   onPassTokenIssued: (token: string, eventId: string) => void;
   onListTicket: (ticketId: string, requestedPriceCents?: number) => Promise<{ ok: boolean; error?: string }>;
   onWithdrawListing: (listingId: string) => void;
@@ -64,6 +66,7 @@ export function TicketsView({
   identityMap,
   busy,
   onBrowseMarketplace,
+  issueFairPass,
   onPassTokenIssued,
   onListTicket,
   onWithdrawListing,
@@ -324,7 +327,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
+                  issueFairPass={issueFairPass} onIssued={onPassTokenIssued} onSell={features.marketplace ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -371,12 +374,12 @@ export function TicketsView({
                       )}
                     </strong>
                   </div>
-                  <div className="pass-meta-row">
+                  {currentPassTicket.orderId && <div className="pass-meta-row">
                     <span className="pass-meta-label">{t.metaOrderNo}</span>
                     <span className="mono" style={{ fontSize: 12 }}>
                       {currentPassTicket.orderId}
                     </span>
-                  </div>
+                  </div>}
                 </div>
               </div>
             </div>
@@ -509,10 +512,10 @@ export function TicketsView({
                                 </span>
                               </div>
                               <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 3 }}>
-                                {tierName} · {t.metaSeat} <strong>{tkt.seatLabel}</strong> ·{" "}
-                                <span className="mono" style={{ fontSize: 12 }}>
-                                  {t.metaOrderNo} {tkt.orderId}
-                                </span>
+                                {tierName} · {t.metaSeat} <strong>{tkt.seatLabel}</strong>
+                                {tkt.orderId && <span className="mono" style={{ fontSize: 12 }}>
+                                  {" · "}{t.metaOrderNo} {tkt.orderId}
+                                </span>}
                               </div>
                               <div
                                 style={{

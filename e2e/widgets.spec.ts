@@ -77,6 +77,7 @@ test("SDK reads the anonymous catalog, supports single-event and button layouts 
     sdk.mount("main", { event: slug, locale: "ja", title: "Live" });
     return event;
   }, tokyo);
+  if (!result) throw new Error("Expected one catalog event.");
   expect(result).toMatchObject({
     slug: tokyo, entry: "lottery", priceFromMinor: 8800, currency: "JPY", decimals: 0,
     url: tickets + "/?event=" + tokyo + "&locale=ja"

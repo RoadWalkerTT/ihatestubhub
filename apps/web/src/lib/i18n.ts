@@ -24,6 +24,9 @@ export interface UiStrings {
   navigation: string;
   language: string;
   guest: string;
+  signOut: string;
+  demoSignIn: string;
+  sessionUnknown: string;
   ready: string;
   regionFilter: string;
   waitlist: string;
@@ -303,6 +306,9 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     regionFilter: "Filter by region",
     ready: "Ready",
     guest: "Guest",
+    signOut: "Sign out",
+    demoSignIn: "Sign in to demo",
+    sessionUnknown: "Session unconfirmed. Try signing out again.",
     language: "Language",
     navigation: "Navigation",
     ticketPlural: "tickets",
@@ -543,6 +549,9 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     regionFilter: "依地區篩選",
     ready: "就緒",
     guest: "訪客",
+    signOut: "登出",
+    demoSignIn: "登入示範帳戶",
+    sessionUnknown: "無法確認登入狀態，請再次嘗試登出。",
     language: "語言",
     navigation: "導覽",
     ticketPlural: "張票",
@@ -783,6 +792,9 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     regionFilter: "Filtrer par région",
     ready: "Prêt",
     guest: "Invité",
+    signOut: "Se déconnecter",
+    demoSignIn: "Se connecter à la démo",
+    sessionUnknown: "Session non confirmée. Réessayez de vous déconnecter.",
     language: "Langue",
     navigation: "Navigation",
     ticketPlural: "billets",
@@ -1023,6 +1035,9 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     regionFilter: "Nach Region filtern",
     ready: "Bereit",
     guest: "Gast",
+    signOut: "Abmelden",
+    demoSignIn: "Bei der Demo anmelden",
+    sessionUnknown: "Sitzung unbestätigt. Bitte erneut abmelden.",
     language: "Sprache",
     navigation: "Navigation",
     ticketPlural: "Tickets",
@@ -1263,6 +1278,9 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     regionFilter: "地域で絞り込む",
     ready: "準備完了",
     guest: "ゲスト",
+    signOut: "ログアウト",
+    demoSignIn: "デモにログイン",
+    sessionUnknown: "セッションを確認できません。もう一度ログアウトしてください。",
     language: "言語",
     navigation: "ナビゲーション",
     ticketPlural: "枚",

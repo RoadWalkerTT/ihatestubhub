@@ -2,17 +2,18 @@
 
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
-import { API_BASE, formatCents, type HealthStatus, type IdentityRecord } from "@/lib/api";
+import { API_BASE, formatCents, type DemoPersona, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
 
 interface AccountViewProps {
   t: UiStrings;
   health: HealthStatus | null;
-  identities: IdentityRecord[];
+  identities: DemoPersona[];
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
-  resetting: boolean;
+  retrySignOut: boolean;
+  onSignOut: () => void;
   onSwitchIdentity: (email: string) => void;
   onRegisterFan: (payload: {
     displayName: string;
@@ -30,17 +31,19 @@ export function AccountView({
   identities,
   sessionIdentity,
   busy,
-  resetting,
+  retrySignOut,
+  onSignOut,
   onSwitchIdentity,
   onRegisterFan,
   onGdprErase,
   onResetSandbox
 }: AccountViewProps) {
   const { site } = useSite();
+  const [demoEmail, setDemoEmail] = useState("");
   const [showRegister, setShowRegister] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("+14158829901");
+  const [phone, setPhone] = useState("");
   const [govId, setGovId] = useState("");
 
   const visibleIdentities = identities.filter((i) => !i.email.endsWith("@anonymized.invalid"));
@@ -56,60 +59,67 @@ export function AccountView({
             </div>
             <div>
               <div className="display" style={{ fontSize: 20, fontWeight: 800 }}>
-                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? t.guest}
+                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? (retrySignOut ? t.sessionUnknown : t.guest)}
               </div>
-              <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
-                {t.memberIdPrefix} #{sessionIdentity?.id.slice(-8) ?? "--------"} ·{" "}
-                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity?.role === "ORGANIZER_ADMIN" ? t.admin : sessionIdentity?.role === "GATE_STAFF" ? t.staff : t.fan}</strong>
-              </div>
+              {sessionIdentity && <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
+                {t.memberIdPrefix} #{sessionIdentity.id.slice(-8)} ·{" "}
+                <strong style={{ color: "var(--gold-400)" }}>{sessionIdentity.role === "ORGANIZER_ADMIN" ? t.admin : sessionIdentity.role === "GATE_STAFF" ? t.staff : t.fan}</strong>
+              </div>}
             </div>
           </div>
 
           <div>
-            <div className="account-row">
-              <div>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
-                  {t.emailLabel}
+            {sessionIdentity && <div>
+              <div className="account-row">
+                <div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
+                    {t.emailLabel}
+                  </div>
+                  <div style={{ fontWeight: 600, marginTop: 2 }}>
+                    {sessionIdentity.email}
+                  </div>
                 </div>
-                <div style={{ fontWeight: 600, marginTop: 2 }}>
-                  {sessionIdentity?.email ?? "—"}
-                </div>
+                <span className="verified-check">
+                  <CheckCircleIcon size={16} />
+                  <span>{t.verifiedLabel}</span>
+                </span>
               </div>
-              <span className="verified-check">
-                <CheckCircleIcon size={16} />
-                <span>{t.verifiedLabel}</span>
-              </span>
-            </div>
 
-            <div className="account-row">
-              <div>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
-                  {t.phoneLabel}
+              <div className="account-row">
+                <div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
+                    {t.phoneLabel}
+                  </div>
+                  <div style={{ fontWeight: 600, marginTop: 2 }}>{t.carrier}</div>
                 </div>
-                <div style={{ fontWeight: 600, marginTop: 2 }}>{sessionIdentity ? t.carrier : "—"}</div>
+                <span className="verified-check">
+                  <CheckCircleIcon size={16} />
+                  <span>{t.verifiedLabel}</span>
+                </span>
               </div>
-              <span className="verified-check">
-                <CheckCircleIcon size={16} />
-                <span>{t.verifiedLabel}</span>
-              </span>
-            </div>
 
-            <div className="account-row">
-              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
-              <span className="tag-pill navy">{verificationLabel(sessionIdentity?.verificationLevel, t)}</span>
-            </div>
+              <div className="account-row">
+                <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
+                <span className="tag-pill navy">{verificationLabel(sessionIdentity.verificationLevel, t)}</span>
+              </div>
 
-            <div className="account-row">
-              <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.passkeyLabel}</span>
-              <span className={`tag-pill ${sessionIdentity?.passkeyRegistered ? "green" : "gold"}`}>
-                {sessionIdentity?.passkeyRegistered ? `Ed25519 · ${t.verifiedLabel}` : `OTP · ${t.ready}`}
-              </span>
-            </div>
-
+              <div className="account-row">
+                <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.passkeyLabel}</span>
+                <span className={`tag-pill ${sessionIdentity.passkeyRegistered ? "green" : "gold"}`}>
+                  {sessionIdentity.passkeyRegistered ? `Ed25519 · ${t.verifiedLabel}` : `OTP · ${t.ready}`}
+                </span>
+              </div>
+            </div>}
             <div style={{ padding: "16px 22px 20px" }} className="stack-sm">
+              {(sessionIdentity || retrySignOut) && (
+                <button type="button" className="pill-btn white full sm" disabled={busy} onClick={onSignOut}>
+                  {t.signOut}
+                </button>
+              )}
               <button
                 type="button"
                 className="pill-btn navy full sm"
+                disabled={busy}
                 onClick={() => setShowRegister(true)}
               >
                 {t.registerNewFanBtn}
@@ -131,7 +141,7 @@ export function AccountView({
         </div>
 
         {/* CARD 2: MANAGE PAYMENTS (Matches Fans First Screenshot #6 Bottom Card!) */}
-        <div className="navy-cap-card">
+        {sessionIdentity && <div className="navy-cap-card">
           <div className="navy-cap-header">
             <span>{t.managePaymentsTitle}</span>
             <WalletIcon size={20} />
@@ -150,7 +160,7 @@ export function AccountView({
                 {t.walletCreditLabel}
               </span>
               <strong style={{ color: "var(--green-600)", fontSize: 16 }}>
-                {formatCents(sessionIdentity?.storeCreditCents ?? 0, site.currency, t.intlLocale)}
+                {formatCents(sessionIdentity.storeCreditCents, site.currency, t.intlLocale)}
               </strong>
             </div>
 
@@ -176,7 +186,7 @@ export function AccountView({
               </span>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* LIVE DEMO PERSONA & SANDBOX SWITCHER */}
@@ -190,6 +200,23 @@ export function AccountView({
 
         <div className="card-padded stack-md">
           <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{t.sandboxSwitcherDesc}</p>
+
+          {!sessionIdentity && !retrySignOut && (
+            <form className="row-wrap" onSubmit={event => {
+              event.preventDefault();
+              if (busy || !demoEmail.trim()) return;
+              onSwitchIdentity(demoEmail.trim());
+              setDemoEmail("");
+            }}>
+              <input type="email" autoComplete="off" required maxLength={254}
+                aria-label={t.registerEmailPlaceholder} placeholder={t.registerEmailPlaceholder}
+                className="field-input" style={{ flex: 1, minWidth: 160 }}
+                value={demoEmail} disabled={busy} onChange={event => setDemoEmail(event.target.value)} />
+              <button type="submit" className="pill-btn navy sm" disabled={busy || !demoEmail.trim()}>
+                {t.demoSignIn}
+              </button>
+            </form>
+          )}
 
           <div className="row-wrap">
             {visibleIdentities.map((id) => {
@@ -223,7 +250,7 @@ export function AccountView({
               <button
                 type="button"
                 className="pill-btn gold sm"
-                disabled={busy || resetting}
+                disabled={busy}
                 onClick={onResetSandbox}
               >
                 {t.resetSandboxBtn}

@@ -6,6 +6,15 @@ import { TicketingService } from "./services/ticketing.service.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
 import { MockPaymentAdapter } from "./adapters/payment.js";
 
+export const DEMO_PERSONAS = {
+  organizer: "organizer@bananas.example",
+  gate: "gate@grayson.example",
+  alice: "alice.chen@fans.example",
+  bob: "bob.lin@fans.example",
+  carol: "carol.wu@fans.example",
+  dave: "dave.huang@fans.example"
+};
+
 // Keep the deletion and every seed write on the same transaction, including nested
 // exchange reservations. A failed seed must leave the previous demo usable.
 export async function resetDemoSandbox(
@@ -44,7 +53,7 @@ export async function seedDemoData(services: {
   if (existing.length > 0) return;
 
   await services.ticketing.registerIdentity({
-    email: "organizer@bananas.example",
+    email: DEMO_PERSONAS.organizer,
     displayName: "Jesse Cole Ops (Organizer Admin)",
     phoneNumber: "+14158820001",
     govIdToken: "US-ADMIN-001",
@@ -53,7 +62,7 @@ export async function seedDemoData(services: {
   });
 
   await services.ticketing.registerIdentity({
-    email: "gate@grayson.example",
+    email: DEMO_PERSONAS.gate,
     displayName: "Turnstile Gate Staff (Global Ops)",
     phoneNumber: "+14158820002",
     govIdToken: "US-GATE-001",
@@ -62,7 +71,7 @@ export async function seedDemoData(services: {
   });
 
   const alice = await services.ticketing.registerIdentity({
-    email: "alice.chen@fans.example",
+    email: DEMO_PERSONAS.alice,
     displayName: "Alice Chen (Verified Fan)",
     phoneNumber: "+14158821001",
     govIdToken: "DEMO-ID-001",
@@ -71,7 +80,7 @@ export async function seedDemoData(services: {
   });
 
   const bob = await services.ticketing.registerIdentity({
-    email: "bob.lin@fans.example",
+    email: DEMO_PERSONAS.bob,
     displayName: "Bob Lin (Season Family)",
     phoneNumber: "+33612345678",
     govIdToken: "EU-FR-998811",
@@ -80,7 +89,7 @@ export async function seedDemoData(services: {
   });
 
   const carol = await services.ticketing.registerIdentity({
-    email: "carol.wu@fans.example",
+    email: DEMO_PERSONAS.carol,
     displayName: "Carol Wu (Waitlist Fan)",
     phoneNumber: "+447700900123",
     govIdToken: "UK-GB-445566",
@@ -89,7 +98,7 @@ export async function seedDemoData(services: {
   });
 
   const dave = await services.ticketing.registerIdentity({
-    email: "dave.huang@fans.example",
+    email: DEMO_PERSONAS.dave,
     displayName: "Dave Huang (Verified Fan)",
     phoneNumber: "+819012345678",
     passkeyRegistered: false,
@@ -132,7 +141,7 @@ export async function seedDemoData(services: {
   const claimedTicketIds: Array<{ ticketId: string; ownerId: string }> = [];
   for (const ent of entriesAfterDraw) {
     if (ent.status === "WON") {
-      const claim = await services.ticketing.claimLotteryWin({ lotteryEntryId: ent.id });
+      const claim = await services.ticketing.claimLotteryWin({ lotteryEntryId: ent.id, identityId: ent.identityId });
       for (const t of claim.tickets) {
         claimedTicketIds.push({ ticketId: t.id, ownerId: t.ownerIdentityId });
       }

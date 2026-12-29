@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { InMemoryDistributedLock } from "../adapters/cache.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
-import { MockPaymentAdapter } from "../adapters/payment.js";
+import { ChargeDeclined, MockPaymentAdapter, PaymentUnconfirmed } from "../adapters/payment.js";
 import { TapPayPaymentAdapter } from "../adapters/tappay.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 
@@ -15,7 +15,7 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
     }
   });
 
-  it("executes TapPay Taiwan direct pay, zero-escrow pay-by-token, and refund flows", async () => {
+  it("rejects unverified TapPay charges before payment requests and keeps native TWD refunds", async () => {
     const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -38,61 +38,47 @@ describe("Phase 3 Ecosystem Suite (TapPay Taiwan Adapter, Distributed Lock, Open
       fetchImpl: mockFetch
     });
 
-    const primary = await tappay.createPrimaryCharge({
-      amountCents: 3600, // TWD 3,600 (0-decimal ISO-4217 currency)
+    const input = {
+      amountCents: 3600,
       currency: "TWD",
       identityId: "ident_tw_1",
       eventId: "evt_taipei",
       idempotencyKey: "ord_tw_001"
-    });
-    expect(primary.paymentIntentId).toBe("TP202612200001");
-    expect(requests[0]?.url).toContain("/payment/pay-by-prime");
-    expect(requests[0]?.body.amount).toBe(3600);
-    expect(requests[0]?.body.three_domain_secure).toBe(true);
-
-    const setup = await tappay.createWaitlistSetupIntent({
-      identityId: "ident_tw_2",
-      eventId: "evt_taipei"
-    });
-    expect(setup.setupIntentId).toContain("tp_bind_");
-
-    const reissue = await tappay.chargeOffSession({
-      setupIntentId: setup.setupIntentId,
-      amountCents: 3600,
-      currency: "TWD",
-      identityId: "ident_tw_2",
-      eventId: "evt_taipei",
-      idempotencyKey: "reissue_tw_001"
-    });
-    expect(reissue.paymentIntentId).toBe("TP202612200001");
-    expect(requests[1]?.url).toContain("/payment/pay-by-token");
+    };
+    await expect(tappay.createPrimaryCharge(input)).rejects.toThrow(ChargeDeclined);
+    await expect(tappay.createWaitlistSetupIntent(input)).rejects.toThrow(ChargeDeclined);
+    await expect(tappay.chargeOffSession({ ...input, setupIntentId: "unbound" })).rejects.toThrow(ChargeDeclined);
+    await expect(tappay.issueFallbackPayout({ ...input, reason: "fixture" })).rejects.toThrow(PaymentUnconfirmed);
+    expect(requests).toHaveLength(0);
 
     const refund = await tappay.refundOriginalCharge({
-      originalPaymentIntentId: primary.paymentIntentId,
+      originalPaymentIntentId: "TP202612200001",
+      currency: "TWD",
       amountCents: 3600,
       idempotencyKey: "ref_tw_001"
     });
     expect(refund.refundId).toBe("REF202612200001");
-    expect(requests[2]?.url).toContain("/transaction/refund");
+    expect(requests[0]?.url).toContain("/transaction/refund");
+    expect(requests[0]?.body).toMatchObject({
+      rec_trade_id: "TP202612200001", amount: 3600, bank_refund_id: "ref_tw_001"
+    });
   });
 
-  it("throws descriptive errors when TapPay returns non-zero status code", async () => {
+  it.each([
+    { status: 421, msg: "Declined", bank_transaction_id: "failed" },
+    { status: 0 }
+  ])("rejects TapPay refusal or missing refund confirmation %#", async (body) => {
     const failingTapPay = new TapPayPaymentAdapter({
-      partnerKey: "bad_key",
+      partnerKey: "fixture",
       merchantId: "merchant_tw",
-      fetchImpl: async () =>
-        new Response(JSON.stringify({ status: 421, msg: "Card declined by issuer" }), { status: 200 })
+      fetchImpl: async () => Response.json(body)
     });
-
-    await expect(
-      failingTapPay.createPrimaryCharge({
-        amountCents: 100000,
-        currency: "TWD",
-        identityId: "ident_1",
-        eventId: "evt_1",
-        idempotencyKey: "ord_fail"
-      })
-    ).rejects.toThrow(/TapPay API error \(421\): Card declined/);
+    await expect(failingTapPay.refundOriginalCharge({
+      originalPaymentIntentId: "TP202612200001",
+      currency: "TWD",
+      amountCents: 3600,
+      idempotencyKey: "ref_fail"
+    })).rejects.toThrow(PaymentUnconfirmed);
   });
 
   it("serializes overlapping critical sections via DistributedLock", async () => {

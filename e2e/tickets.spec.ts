@@ -69,6 +69,74 @@ test("wallet loads without event fan-out, shows zero inventory and limits resale
   expect(calls.filter((url) => /\/(exchange|transfers|tickets|telemetry|bundle)$/.test(url))).toEqual([]);
 });
 
+test("switch and sign-out revoke sessions, clear other tabs and reject a late wallet", async ({
+  page, context, playwright, baseURL
+}) => {
+  const loginResponse = page.waitForResponse("**/auth/otp/verify");
+  await home(page);
+  expect("sessionToken" in await (await loginResponse).json()).toBe(false);
+  const oldSession = await playwright.request.newContext({ baseURL, storageState: await context.storageState() });
+
+  const other = await context.newPage();
+  await other.route("https://fonts.**/*", route => route.fulfill({ body: "", contentType: "text/css" }));
+  await home(other);
+  await navigate(other, "Tickets");
+  await expect(other.locator(".qr-security-box img")).toBeVisible();
+  await page.bringToFront();
+
+  // Delay processing after the network has already completed. Cancelling fetch
+  // alone won't stop this response from resuming under the next identity.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.url.endsWith("/api/wallet")) {
+        window.fetch = original;
+        const data = await response.json();
+        response.json = async () => {
+          document.body.dataset.walletPending = "true";
+          await new Promise<void>(resolve => window.addEventListener("release-wallet", () => resolve(), { once: true }));
+          return data;
+        };
+      }
+      return response;
+    };
+  });
+  await navigate(page, "Account");
+  await expect(page.locator("body")).toHaveAttribute("data-wallet-pending", "true");
+  const nextWallet = page.waitForResponse("**/api/wallet");
+  await page.getByRole("button", { name: /Bob Lin/ }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Bob");
+  const wallet: Wallet = await (await nextWallet).json();
+  const count = wallet.tickets.filter(ticket => ticket.status === "ACTIVE").length;
+  const label = count ? "Tickets (" + count + ")" : "Tickets";
+  const ticketsNav = page.locator(".nav-links").getByRole("button", { name: /^Tickets/ });
+  await expect(ticketsNav).toHaveText(label);
+  await page.evaluate(() => window.dispatchEvent(new Event("release-wallet")));
+  expect((await oldSession.get(api + "/wallet")).status()).toBe(401);
+  await oldSession.dispose();
+  await expect(ticketsNav).toHaveText(label);
+  await expect(other.locator(".qr-security-box img")).toHaveCount(0);
+  await expect(other.getByText("No active tickets yet")).toBeVisible();
+  await other.close();
+
+  const bob = await playwright.request.newContext({ baseURL, storageState: await context.storageState() });
+  const logout = page.waitForResponse("**/auth/logout");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await logout).ok()).toBe(true);
+  await expect(page.locator(".profile-hero-cap")).toContainText("Guest");
+  await expect(ticketsNav).toHaveText("Tickets");
+  expect((await bob.get(api + "/wallet")).status()).toBe(401);
+  await bob.dispose();
+  expect((await (await page.request.get(api + "/auth/session")).json()).identity === null).toBe(true);
+  await page.reload();
+  await navigate(page, "Account");
+  await expect(page.getByRole("button", { name: /Alice Chen/ })).toBeEnabled();
+  await expect(page.locator(".profile-hero-cap")).toContainText("Guest");
+  await page.getByRole("button", { name: /Alice Chen/ }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Alice");
+});
+
 test("primary lottery has no resale fees and a winner can claim three tickets", async ({ page, request }) => {
   await home(page);
   await navigate(page, "Marketplace");
@@ -235,6 +303,10 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
     const res = await page.request.post(api + "/tickets/" + seat.id + "/fairpass", { data: { bypassDelayForDemo: true } });
     tokens.push({ event: seat.eventId, token: (await res.json()).token, id: seat.id });
   }
+  // A pre-upgrade scan cannot be attributed to either operator.
+  await page.evaluate(eventId => localStorage.setItem("fairfirst.gate.v1", JSON.stringify([{
+    eventId, token: "legacy-synthetic-scan", ticketId: "legacy-seat", gateId: "OLD", scannedAtUnixSec: 1
+  }])), first);
   const scanner = async () => {
     await navigate(page, "Venue Ops");
     await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
@@ -258,6 +330,7 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
     await input.fill(pass.token);
     await verify.click();
     await queue.click();
+    await expect(input).toHaveValue("");
     await expect(queue).toBeDisabled();
   }
   await page.reload();
@@ -267,15 +340,19 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
   await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
   await select.selectOption(first);
   const batch = tokens.filter((x) => x.event === first);
+  if (!batch[0] || batch.length !== 2) throw new Error("Expected two offline scans for the first event.");
+  const syncedId = batch[0].id;
   await page.route("**/gate/sync-batch", (route) => route.fulfill({
     json: { syncedCount: 1, rejectedCount: 1, conflictCount: 0, results: [
-      { status: "SYNCED", ticketId: batch[0].id }, { status: "REJECTED", reasonCode: "TOKEN_EXPIRED" }
+      { status: "SYNCED", ticketId: syncedId }, { status: "REJECTED", reasonCode: "TOKEN_EXPIRED" }
     ] }
   }));
   const submitted = page.waitForRequest("**/gate/sync-batch");
   await page.getByText("Sync 2 Offline Scans").click();
   expect((await submitted).postDataJSON().scans.every((scan: { gateId: string }) => scan.gateId === "EAST-02")).toBe(true);
-  expect((await submitted).postDataJSON().scans.map((s: { token: string }) => s.token)).toEqual(batch.map((s) => s.token));
+  const sent = (await submitted).postDataJSON().scans;
+  expect(sent.length).toBe(batch.length);
+  expect(sent.every((s: { token: string }, index: number) => s.token === batch[index]?.token)).toBe(true);
   await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
   await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
   await select.selectOption(second);
@@ -287,6 +364,21 @@ test("scanner invalidates edits, restores queues per event and retains rejected 
   await expect(page.getByText("Checked in: 1")).toBeVisible();
   await select.selectOption(first);
   await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
+
+  await input.fill("discard-this-draft");
+  await page.getByRole("button", { name: "Organizer", exact: true }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Jesse");
+  await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
+  await expect(page.getByText("Ed25519 public key")).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.getByLabel("Gate ID")).toHaveValue("GATE-1");
+  await expect(page.locator(".ops-grid-2").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sync .* Offline Scans/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Gate staff", exact: true }).click();
+  await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
+  await expect(page.getByText("Sync 1 Offline Scans")).toBeVisible();
+  await expect(page.locator(".ops-grid-2").getByRole("alert")).toContainText("TOKEN_EXPIRED");
+  expect(await page.evaluate(() => localStorage.getItem("fairfirst.gate.v1")?.includes("legacy-synthetic-scan"))).toBe(true);
 });
 
 test("mobile checkout localizes region, quantity, status and controls in all five languages", async ({ page }, info) => {
@@ -296,7 +388,7 @@ test("mobile checkout localizes region, quantity, status and controls in all fiv
   for (const [locale, region, ticket, lottery] of [
     ["fr", "Japon", "billet", "Tirage au sort"], ["de", "Japan", "Ticket", "Verlosung"],
     ["ja", "日本", "枚", "抽選"], ["zh-TW", "日本", "張票", "抽籤"], ["en", "Japan", "ticket", "Lottery"]
-  ]) {
+  ] as const) {
     await page.locator(".lang-select").selectOption(locale);
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
     await expect(page.locator(".region-chips")).toContainText(region);
@@ -335,21 +427,24 @@ test("fallback camera decodes a genuine FairPass QR without a native detector", 
   await page.getByText("Gate Scanner (Staff)", { exact: true }).click();
   const input = page.locator("textarea");
   const token = await input.inputValue();
-  expect(token).toMatch(/^FP1\./);
+  expect(token.startsWith("FP1.")).toBe(true);
   await input.fill("");
   await page.getByRole("button", { name: "Start Camera" }).click();
-  await expect(input).toHaveValue(token);
-  await page.getByRole("button", { name: /1. Offline Verify/ }).click();
-  await expect(page.getByText(/Verified locally\. Entry pending/)).toBeVisible();
+  await expect.poll(async () => await input.inputValue() === token).toBe(true);
+  const verify = page.getByRole("button", { name: /1. Offline Verify/ });
+  await expect(verify).toBeDisabled();
+  await expect(page.getByText("Ed25519 public key")).toHaveCount(0);
   const commit = page.getByRole("button", { name: /Commit Entry/ });
   await expect(commit).toBeDisabled();
   await expect(page.getByRole("button", { name: "Queue Offline" })).toBeDisabled();
   await page.getByRole("button", { name: "Gate staff", exact: true }).click();
   await expect(page.locator(".nav-avatar-btn")).toContainText("Turnstile");
-  await page.getByLabel("Gate ID").fill("NORTH-03");
   await expect(input).toHaveValue("");
+  await page.getByLabel("Gate ID").fill("NORTH-03");
   await page.getByRole("button", { name: "Start Camera" }).click();
-  await expect(input).toHaveValue(token);
+  await expect.poll(async () => await input.inputValue() === token).toBe(true);
+  await verify.click();
+  await expect(page.getByText(/Verified locally\. Entry pending/)).toBeVisible();
   const recorded = page.waitForResponse("**/gate/checkin");
   await commit.click();
   expect(await (await recorded).json()).toMatchObject({ admitted: true, receipt: { gateId: "NORTH-03" } });

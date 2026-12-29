@@ -130,7 +130,7 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     const loserId = draw.tierProofs[0]!.proof.waitlistOrder[0]!.identityId;
     const winnerEntryId = draw.tierProofs[0]!.proof.winners[0]!.entryId;
 
-    const claim = await services.ticketing.claimLotteryWin({ lotteryEntryId: winnerEntryId });
+    const claim = await services.ticketing.claimLotteryWin({ lotteryEntryId: winnerEntryId, identityId: winnerId });
     const originalTicket = claim.tickets[0]!;
     expect(originalTicket.faceValueCents).toBe(5000);
 
@@ -211,8 +211,8 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
       token: buyerPass.token,
       gateId: "GATE-01"
     });
-    expect(gateAdmit.admitted).toBe(true);
-    expect(gateAdmit.receipt?.signatureHex).toHaveLength(128);
+    if (!gateAdmit.admitted) throw new Error("Expected the reissued ticket to be admitted.");
+    expect(gateAdmit.receipt.signatureHex).toHaveLength(128);
 
     // Re-scanning the same ticket MUST be blocked (anti pass-back)
     const doubleScan = await services.gate.checkInAtGate({
@@ -390,7 +390,11 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     const bananaEvent = eventsJson.events.find((e) => e.slug === "banana-ball-savannah-2026");
     expect(bananaEvent).toBeDefined();
 
-    const telRes = await app.request(`/api/events/${bananaEvent!.id}/telemetry`);
+    const staff = (await services.ticketing.listIdentities()).find(i => i.role === "GATE_STAFF")!;
+    const session = await services.auth.mintSession(staff.id);
+    const telRes = await app.request(`/api/events/${bananaEvent!.id}/telemetry`, {
+      headers: { authorization: "Bearer " + session.sessionToken }
+    });
     expect(telRes.status).toBe(200);
     const telJson = (await telRes.json()) as {
       metrics: { faceValueResalesCompleted: number; platformProfitCents: number };

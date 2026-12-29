@@ -44,7 +44,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-fairticket}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local .env file}@postgres:5432/${POSTGRES_DB:-fairticket}
       REDIS_URL: redis://redis:6379
       PAYMENT_PROVIDER: mock
-      SEED_DEMO_DATA: "true"
+      SEED_DEMO_DATA: "false"
     ports:
       - "127.0.0.1:4000:4000"
 

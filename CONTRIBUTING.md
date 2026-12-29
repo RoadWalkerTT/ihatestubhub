@@ -8,14 +8,14 @@ Before proposing features or submitting pull requests, ensure your changes uphol
 
 1. **No Scalper Markup:** Resale pricing must never exceed 100% of original paid face value (`resalePriceCapBps <= 10000`). Pull requests introducing dynamic surge resale, auction markups, or speculative pricing will not be merged.
 2. **Zero Platform Profit Commission:** `platformProfitCents` must remain `0`. Fee handling may only cover verifiable third-party payment gateway costs (`ORGANIZER_ABSORBS`, `AT_COST_PASSTHROUGH`, or `SPLIT_AT_COST`).
-3. **Zero Escrow Pools:** Never introduce designs that hold pooled buyer deposits on the platform's balance sheet. Use pre-authorized payment methods (`SetupIntent`) and atomic Refund-and-Reissue.
+3. **Zero Escrow Pools:** Never introduce designs that hold pooled buyer deposits on the platform's balance sheet. Require confirmed payment before the atomic ticket swap. Record the seller obligation in that transaction and attempt settlement after commit.
 4. **Integer-Cent Financial Math:** All monetary values must be stored and calculated as integer cents (smallest currency unit). Floating-point money arithmetic is forbidden.
 5. **Privacy-by-Default Identity:** Never persist raw government ID documents or plaintext phone numbers inside the application database. Store only irreversible salted hashes and external KYC provider references.
 6. **Jurisdiction Honesty:** Transfer restrictions must remain configurable per event via `PolicyConfig` and respect statutory transferability protections where applicable.
 
 ## Local Development Workflow
 
-Prerequisites: Node.js 22+ and npm 10+. No Docker daemon is required for local development or integration testing (embedded PGlite PostgreSQL is used automatically when `DATABASE_URL` is unset).
+Prerequisites: Node.js 22+ and npm 10+. The default test suite runs on embedded PGlite. The additional `npm run test:issuance:postgres` and `npm run test:containers` checks require local Docker. See [P0.1 verification](docs/PAYMENT_SAFETY.md#reproduce-locally).
 
 ## Git privacy
 
@@ -61,7 +61,7 @@ Every behavioral change must include automated tests:
 
 - Follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
 - Keep pull requests focused on a single concern.
-- Run `npm run build && npm run typecheck && npm test` locally before pushing.
+- Run `npm run build && npm run security:artifacts && npm run typecheck && npm test` locally before pushing.
 - Complete the checklist in `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ## License Agreement

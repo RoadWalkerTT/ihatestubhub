@@ -4,15 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SiteContext, SiteFooter } from "./Site";
 import { type SiteConfig, verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
-  api,
-  setSessionToken,
+  createApi,
+  type Api,
+  type DemoPersona,
   type EventRecord,
   type Wallet,
   type HealthStatus,
   type IdentityRecord,
   type OfflineGateBundle,
-  type TelemetryResponse,
-  getSessionToken
+  type TelemetryResponse
 } from "@/lib/api";
 import { marketEvents } from "@/lib/catalog";
 import { LOCALES, type LocaleKey } from "@/lib/i18n";
@@ -24,6 +24,31 @@ import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { VenueOpsView } from "./VenueOpsView";
+
+function createSession(identity: IdentityRecord | null, expectedId = identity?.id) {
+  const controller = new AbortController();
+  return { identity, expectedId, controller, api: createApi(expectedId, controller) };
+}
+
+// Only an invalidation marker is shared across tabs. Never save a token or an
+// account identifier here. A deliberate sign-out must survive a page reload.
+const sessionKey = "fairfirst.session.v1";
+function sessionMarker() {
+  try {
+    return localStorage.getItem(sessionKey);
+  } catch {
+    return "unavailable";
+  }
+}
+
+function announceChange() {
+  try {
+    const revision = Number(sessionMarker()?.split(":")[1] ?? 0) + 1;
+    localStorage.setItem(sessionKey, "changed:" + revision);
+  } catch {
+    // With storage disabled, automatic sandbox login stays off.
+  }
+}
 
 export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   config: SiteConfig;
@@ -42,8 +67,12 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>("");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [identities, setIdentities] = useState<IdentityRecord[]>([]);
-  const [sessionIdentity, setSessionIdentity] = useState<IdentityRecord | null>(null);
+  const [identities, setIdentities] = useState<DemoPersona[]>([]);
+  const [session, setSession] = useState(() => createSession(null));
+  const current = useRef(session);
+  const { api, identity: sessionIdentity, controller: { signal } } = session;
+  const operatorId = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN"
+    ? sessionIdentity.id : null;
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -56,41 +85,99 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const [scannerToken, setScannerToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
-  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(opsSelectedEventId);
+  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(operatorId, opsSelectedEventId, signal);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [busy, setBusy] = useState(true);
 
   const identityMap = useMemo(() => {
-    const map = new Map<string, IdentityRecord>();
+    const map = new Map<string, DemoPersona>();
     for (const id of identities) map.set(id.id, id);
     return map;
   }, [identities]);
 
-  const authenticateWithOtp = useCallback(async (email: string) => {
-    const challenge = await api.requestOtp(email);
-    if (!challenge.devPreviewCode) {
-      throw new Error(strings.current.otpRequired);
-    }
-    const verified = await api.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
-    setSessionToken(verified.sessionToken);
+  const replaceSession = useCallback((identity: IdentityRecord | null, expectedId?: string) => {
+    const previous = current.current;
+    const next = createSession(identity, expectedId);
+    current.current = next;
+    previous.controller.abort();
+    setSession(next);
     walletRequest.current++;
+    opsRequest.current++;
     setWallet(null);
-    setSessionIdentity(verified.identity);
+    setTicketsSubMode("pass");
+    setScannerToken("");
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+    setGateBundleState(null);
+    setTelemetry(null);
+    setNotice(null);
+    setBusy(false);
+    return next;
+  }, []);
+
+  const authenticateWithOtp = useCallback(async (client: Api, email: string, demo = true) => {
+    const challenge = await client.requestOtp(email);
+    if (!challenge.devPreviewCode) throw new Error(demo ? strings.current.actionFailed : strings.current.otpRequired);
+    const verified = await client.verifyOtp(challenge.challengeId, challenge.devPreviewCode);
     return verified.identity;
   }, []);
+
+  // Hide the previous account immediately. Only the in-flight transition can
+  // install its result, including when the user switches back to the same ID.
+  const changeAccount = useCallback(async (action: (client: Api) => Promise<{
+    identity: IdentityRecord | null; message?: string;
+  }>, options?: { resetSandbox: true }) => {
+    const previousId = current.current.expectedId;
+    const pending = replaceSession(null, options?.resetSandbox ? undefined : previousId);
+    setBusy(true);
+    try {
+      const { identity, message } = await action(pending.api);
+      if (pending !== current.current) return false;
+      replaceSession(identity);
+      announceChange();
+      if (message) setNotice({ type: "ok", text: message });
+      return true;
+    } catch (err) {
+      if (pending !== current.current) return false;
+      // A rejected operation need not have changed the cookie. Restore only
+      // the same account, freshly confirmed by the server. If offline, keep
+      // the expected ID solely for a guarded sign-out retry, never its data.
+      let restored: IdentityRecord | null = null;
+      let retryId: string | undefined;
+      if (previousId) {
+        try {
+          const checked = await createApi(previousId, pending.controller).session();
+          if (checked.identity?.id === previousId) restored = checked.identity;
+        } catch {
+          retryId = previousId;
+        }
+      }
+      if (pending !== current.current || pending.controller.signal.aborted) return false;
+      replaceSession(restored, retryId);
+      setNotice({ type: "err", text: err instanceof Error ? err.message : strings.current.actionFailed });
+      return false;
+    }
+  }, [replaceSession]);
+
+  function switchIdentity(email: string) {
+    void changeAccount(async client => {
+      const identity = await authenticateWithOtp(client, email);
+      return { identity, message: t.msgSwitchedRole + " · " + identity.displayName.split("(")[0]?.trim() };
+    });
+  }
 
   const refreshWallet = useCallback(async () => {
     const requestId = ++walletRequest.current;
     const next = await api.getWallet();
-    if (requestId === walletRequest.current) setWallet(next);
-  }, []);
+    if (!signal.aborted && requestId === walletRequest.current) setWallet(next);
+  }, [api, signal]);
 
-  const loadBootstrap = useCallback(async () => {
+  const loadBootstrap = useCallback(async (client: Api) => {
     const [healthRes, idRes, evRes] = await Promise.all([
-      api.getHealth(), api.listIdentities(), api.listEvents()
+      client.getHealth(), client.listIdentities(), client.listEvents()
     ]);
+    if (client !== current.current.api) return;
     setHealth(healthRes);
     setIdentities(idRes.identities);
     setEvents(evRes.events);
@@ -98,37 +185,65 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     setOpsSelectedEventId((prev) =>
       evRes.events.some((e) => e.id === prev) ? prev : evRes.events[0]?.id ?? ""
     );
-    return idRes.identities;
+    // Only the disposable demo directory supplies this persona.
+    return idRes.identities.find(i => i.email === "alice.chen@fans.example");
   }, []);
 
   const loadOpsData = useCallback(async (eventId: string) => {
     if (!eventId) return;
     const requestId = ++opsRequest.current;
     const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), api.getTelemetry(eventId)]);
-    if (requestId !== opsRequest.current) return;
+    if (signal.aborted || requestId !== opsRequest.current) return;
     setGateBundleState(bundle);
     setTelemetry(metrics);
-  }, []);
+  }, [api, signal]);
 
   useEffect(() => {
     let cancelled = false;
+    const initial = current.current;
+    const marker = sessionMarker();
     void (async () => {
-      const [idList, session] = await Promise.all([loadBootstrap(), api.session()]);
-      if (cancelled) return;
-      if (session.identity) {
-        setSessionIdentity(session.identity);
+      const [defaultFan, restored] = await Promise.all([
+        loadBootstrap(initial.api), initial.api.session()
+      ]);
+      if (cancelled || initial !== current.current) return;
+      if (restored.identity) {
+        replaceSession(restored.identity);
+      } else if (defaultFan && marker === null) {
+        await changeAccount(async client => ({ identity: await authenticateWithOtp(client, defaultFan.email) }));
       } else {
-        const defaultFan = idList.find((i) => i.email === "alice.chen@fans.example");
-        if (defaultFan) await authenticateWithOtp(defaultFan.email);
+        setBusy(false);
       }
     })().catch((err: Error) => {
-      if (!cancelled) {
+      if (!cancelled && initial === current.current) {
+        setBusy(false);
         setLoadingEvents(false);
         setNotice({ type: "err", text: err.message });
       }
     });
     return () => { cancelled = true; };
-  }, [loadBootstrap, authenticateWithOtp]);
+  }, [loadBootstrap, authenticateWithOtp, replaceSession, changeAccount]);
+
+  useEffect(() => {
+    function invalidate() {
+      if (current.current !== session) return;
+      const guest = replaceSession(null);
+      // Another tab can change accounts before the public catalog has loaded.
+      if (loadingEvents) void loadBootstrap(guest.api).catch(() => {
+        if (current.current === guest) setLoadingEvents(false);
+      });
+    }
+    function otherTab(event: StorageEvent) {
+      if (event.key === sessionKey || event.key === null) invalidate();
+    }
+    if (signal.aborted) return invalidate();
+    signal.addEventListener("abort", invalidate);
+    window.addEventListener("storage", otherTab);
+    return () => {
+      signal.removeEventListener("abort", invalidate);
+      window.removeEventListener("storage", otherTab);
+    };
+  }, [session, signal, replaceSession, loadingEvents, loadBootstrap]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -151,8 +266,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   useEffect(() => {
     if (!features.wallet || !sessionIdentity) return;
     const refresh = () => {
-      if (document.hidden) return;
-      void refreshWallet().catch((err: Error) => setNotice({ type: "err", text: err.message }));
+      if (document.hidden || signal.aborted) return;
+      void refreshWallet().catch((err: Error) => {
+        if (!signal.aborted) setNotice({ type: "err", text: err.message });
+      });
     };
     refresh();
     if (activeView !== "tickets") return;
@@ -162,90 +279,66 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet, features.wallet]);
+  }, [sessionIdentity, activeView, ticketsSubMode, refreshWallet, features.wallet, signal]);
 
-  const venueAccess = health?.demoSandboxMode || sessionIdentity?.role === "GATE_STAFF" ||
-    sessionIdentity?.role === "ORGANIZER_ADMIN";
-  const activeDetailEventId = venueAccess && activeView === "ops" ? opsSelectedEventId : "";
+  const activeDetailEventId = operatorId && activeView === "ops" ? opsSelectedEventId : "";
   useEffect(() => {
     if (activeDetailEventId) {
-      void loadOpsData(activeDetailEventId).catch((err: Error) => setNotice({ type: "err", text: err.message }));
+      void loadOpsData(activeDetailEventId).catch((err: Error) => {
+        if (!signal.aborted) setNotice({ type: "err", text: err.message });
+      });
     }
-  }, [activeDetailEventId, loadOpsData]);
+  }, [activeDetailEventId, loadOpsData, signal]);
 
   function changeScannerToken(token: string) {
+    if (signal.aborted) return;
     setNotice(null);
     setScannerToken(token);
     setOfflineResult(null);
     setOnlineReceipt(null);
   }
 
-  async function refreshAfterAction(refresh = true) {
+  async function refreshAfterAction() {
     // A refresh failure must never invite a second charge for an action that succeeded.
     try {
       await Promise.all([
-        loadBootstrap(),
-        features.wallet && refresh && (sessionIdentity || getSessionToken()) ? refreshWallet() : null,
+        loadBootstrap(api),
+        features.wallet && sessionIdentity ? refreshWallet() : null,
         activeDetailEventId ? loadOpsData(activeDetailEventId) : null
       ]);
     } catch {
-      setNotice({ type: "err", text: t.refreshFailed });
+      if (!signal.aborted) setNotice({ type: "err", text: t.refreshFailed });
     }
   }
 
-  async function runAction(fn: () => Promise<string>, refresh = true): Promise<boolean> {
+  async function runAction(fn: () => Promise<string>): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       const msg = await fn();
+      if (signal.aborted) return false;
       setNotice({ type: "ok", text: msg });
-      await refreshAfterAction(refresh);
-      return true;
+      await refreshAfterAction();
+      return !signal.aborted;
     } catch (err) {
+      if (signal.aborted) return false;
       setNotice({
         type: "err",
         text: err instanceof Error ? err.message : t.actionFailed
       });
       return false;
     } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleResetSandbox() {
-    setResetting(true);
-    setNotice(null);
-    try {
-      await api.resetDemoSandbox();
-      setSessionToken(null);
-      walletRequest.current++;
-      setSessionIdentity(null);
-      setScannerToken("");
-      setOfflineResult(null);
-      setOnlineReceipt(null);
-      setWallet(null);
-      setMarketSlug(null);
-      const freshIds = await loadBootstrap();
-      const defaultFan = freshIds.find((i) => i.email === "alice.chen@fans.example") ?? freshIds[0];
-      if (defaultFan) await authenticateWithOtp(defaultFan.email);
-      setNotice({ type: "ok", text: t.msgSandboxReset });
-    } catch (err) {
-      setNotice({
-        type: "err",
-        text: err instanceof Error ? err.message : t.actionFailed
-      });
-    } finally {
-      setResetting(false);
+      if (!signal.aborted) setBusy(false);
     }
   }
 
   const handlePassTokenIssued = useCallback((token: string, eventId: string) => {
-    if (!health?.demoSandboxMode) return;
+    if (signal.aborted || !health?.demoSandboxMode) return;
     setScannerToken(token);
     setOpsSelectedEventId(eventId);
     setOfflineResult(null);
     setOnlineReceipt(null);
-  }, [health?.demoSandboxMode]);
+  }, [health?.demoSandboxMode, signal]);
 
   const visibleEvents = useMemo(() => marketEvents(events, features), [events, features]);
   const myTickets = wallet?.tickets ?? [];
@@ -303,6 +396,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
       {features.marketplace && activeView === "marketplace" && (
         <MarketplaceView
+          key={sessionIdentity?.id ?? "guest"}
           t={t}
           events={visibleEvents}
           selectedSlug={marketSlug}
@@ -342,6 +436,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
       {features.wallet && activeView === "tickets" && (
         <TicketsView
+          key={sessionIdentity?.id ?? "guest"}
           t={t}
           subMode={ticketsSubMode}
           onChangeSubMode={setTicketsSubMode}
@@ -362,6 +457,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             setMarketSlug(null);
             setActiveView("marketplace");
           }}
+          issueFairPass={api.issueFairPass}
           onPassTokenIssued={handlePassTokenIssued}
           onListTicket={async (ticketId, requestedPriceCents) => {
             setBusy(true);
@@ -377,12 +473,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
               await refreshAfterAction();
               return { ok: true };
             } catch (err) {
+              if (signal.aborted) return { ok: false };
               const msg = err instanceof Error && err.message.startsWith("Anti-scalping violation")
                 ? t.aboveCap : err instanceof Error ? err.message : t.actionFailed;
               setNotice({ type: "err", text: msg });
               return { ok: false, error: msg };
             } finally {
-              setBusy(false);
+              if (!signal.aborted) setBusy(false);
             }
           }}
           onWithdrawListing={(listingId) =>
@@ -394,7 +491,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           onInitiateTransfer={(ticketId, toEmail) =>
             runAction(async () => {
               await api.initiateTransfer(ticketId, toEmail);
-              return `${t.msgTransferSent} (${toEmail})`;
+              return t.msgTransferSent;
             })
           }
           onAcceptTransfer={(transferId) =>
@@ -408,41 +505,40 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
       {activeView === "account" && (
         <AccountView
+          key={sessionIdentity?.id ?? "guest"}
           t={t}
           health={health}
           identities={identities}
           sessionIdentity={sessionIdentity}
           busy={busy}
-          resetting={resetting}
-          onSwitchIdentity={(email) =>
-            void runAction(async () => {
-              const ident = await authenticateWithOtp(email);
-              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()}`;
-            })
-          }
-          onRegisterFan={(payload) =>
-            runAction(async () => {
-              const res = await api.registerIdentity({ ...payload, passkeyRegistered: true });
-              await authenticateWithOtp(res.identity.email);
-              return `${t.msgFanRegistered}: ${res.identity.displayName}`;
-            })
-          }
-          onGdprErase={() =>
-            void runAction(async () => {
-              const res = await api.gdprEraseMe();
-              setSessionToken(null);
-              walletRequest.current++;
-              setWallet(null);
-              setSessionIdentity(null);
-              return res.legalBasis;
-            }, false)
-          }
-          onResetSandbox={() => void handleResetSandbox()}
+          retrySignOut={!sessionIdentity && !busy && !!session.expectedId}
+          onSwitchIdentity={switchIdentity}
+          onSignOut={() => void changeAccount(async client => {
+            await client.logout();
+            return { identity: null };
+          })}
+          onRegisterFan={payload => changeAccount(async client => {
+            const res = await client.registerIdentity(payload);
+            const identity = await authenticateWithOtp(client, res.identity.email, !!health?.demoSandboxMode || identities.length > 0);
+            return { identity, message: t.msgFanRegistered };
+          })}
+          onGdprErase={() => void changeAccount(async client => {
+            const res = await client.gdprEraseMe();
+            setIdentities(list => list.filter(persona => persona.id !== res.identityId));
+            return { identity: null, message: res.legalBasis };
+          })}
+          onResetSandbox={() => void changeAccount(async client => {
+            await client.resetDemoSandbox();
+            const defaultFan = await loadBootstrap(client);
+            const identity = defaultFan ? await authenticateWithOtp(client, defaultFan.email) : null;
+            return { identity, message: t.msgSandboxReset };
+          }, { resetSandbox: true })}
         />
       )}
 
       {features.venueOps && activeView === "ops" && (
         <VenueOpsView
+          key={sessionIdentity?.id ?? "guest"}
           t={t}
           events={events}
           selectedEventId={opsSelectedEventId}
@@ -460,13 +556,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           offlineQueue={offlineQueue}
           storageError={storageError}
           busy={busy}
-          demo={health?.demoSandboxMode === true}
-          onSwitchRoleEmail={(email) =>
-            void runAction(async () => {
-              const ident = await authenticateWithOtp(email);
-              return `${t.msgSwitchedRole}: ${ident.displayName.split("(")[0]?.trim()}`;
-            })
-          }
+          demo={!!sessionIdentity && health?.demoSandboxMode === true}
+          onSwitchRoleEmail={switchIdentity}
           onOfflineVerify={() => {
             setNotice(null);
             setOnlineReceipt(null);
@@ -484,18 +575,21 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             });
             setOfflineResult(res);
           }}
-          onQueueOfflineScan={(gateId) => {
-            if (!offlineResult?.valid || !offlineResult.payload) return;
+          onQueueOfflineScan={async (gateId) => {
+            if (!operatorId || !offlineResult?.valid || !offlineResult.payload) return;
             const now = Math.floor(Date.now() / 1000);
             if (!gateBundle || now >= offlineResult.payload.exp) {
               setOfflineResult(null);
               setNotice({ type: "err", text: t.passExpired });
               return;
             }
-            const saved = enqueue({
+            setBusy(true);
+            const saved = await enqueue({
               eventId: gateBundle.eventId, token: scannerToken.trim(),
               gateId, scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
             });
+            if (signal.aborted) return;
+            setBusy(false);
             setOfflineResult(null);
             if (!saved) {
               setNotice({ type: "err", text: t.queueStorageError });
@@ -519,7 +613,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             });
           }}
           onSyncOfflineQueue={() => {
-            if (!opsSelectedEventId || offlineQueue.length === 0) return;
+            if (!operatorId || !opsSelectedEventId || offlineQueue.length === 0) return;
             void runAction(async () => {
               const res = await api.syncOfflineGateBatch(
                 opsSelectedEventId,
@@ -529,7 +623,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
                   scannedAtUnixSec
                 }))
               );
-              if (!reconcile(offlineQueue, res.results)) throw new Error(t.queueStorageError);
+              if (!await reconcile(offlineQueue, res.results)) throw new Error(t.queueStorageError);
               if (res.syncedCount !== offlineQueue.length) {
                 throw new Error(`${t.scanRetained} (${offlineQueue.length - res.syncedCount})`);
               }
@@ -554,7 +648,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
               return t.msgLotteryDrawn;
             })
           }
-          onNotify={(type, text) => setNotice({ type, text })}
+          onNotify={(type, text) => { if (!signal.aborted) setNotice({ type, text }); }}
         />
       )}
       <SiteFooter />

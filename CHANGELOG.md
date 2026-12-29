@@ -4,6 +4,14 @@ All notable changes to `ihatestubhub` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### P0.1 beta
+- Verify charge evidence before issuing paid tickets and bind a payment reference to one order. Commit claims, inventory, tickets and audit together. Hold ambiguous exchanges for reconciliation and release seller refunds after the swap commits.
+- Scope ticket, transfer and exchange responses to the signed-in account. Rotate sessions, reject stale requests and separate offline scans by operator and event.
+- Limit the beta server to disposable mock payments and provider test configuration. Disable persistent demo seeding and unverified checkout paths. See [payment and account safety](docs/PAYMENT_SAFETY.md) for database checks and current limitations.
+- Package the compiled API, core and bridge. Check package contents and public web files, pin workflow actions and run the issuance regressions against a disposable PostgreSQL server.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

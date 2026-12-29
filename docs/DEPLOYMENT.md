@@ -70,13 +70,10 @@ Services:
 
 ## Production Go-Live Checklist
 
-Before accepting live fan payments for a real event:
+**Beta release gate** — Keep live sales closed. The server accepts provider test settings only. These steps prepare a private rehearsal. They cannot enable a complete paid checkout in this version.
 
-1. Set `NODE_ENV=production` on `@ihatestubhub/api` (disables `devPreviewCode` in OTP responses and requires an external SMS/Email OTP delivery integration).
-2. Set `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false` and configure a strong 32-byte `IDENTITY_PEPPER`.
-3. Provision managed PostgreSQL 16+ (`DATABASE_URL`) and Redis 7+ (`REDIS_URL`).
-4. Configure your payment provider:
-   - **Global / US / EU:** `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` pointing Stripe Webhooks at `POST /webhooks/stripe`.
-   - **Taiwan (文創法 §10-1):** `PAYMENT_PROVIDER=tappay`, `TAPPAY_PARTNER_KEY`, `TAPPAY_MERCHANT_ID`, `TAPPAY_SANDBOX=false`.
-5. Validate every event's `PolicyConfig.jurisdictionCode` against local law (`US-NY`, `US-CO`, `US-IL`, `US-VA`, `US-CT`, `US-UT` require `DIRECT_TRANSFER_ALLOWED`).
-6. Provision individual gate staff accounts, integrate sign-in, enable camera access over HTTPS and [rehearse venue scanning](VENUE_SCANNING.md). Test duplicate entry, loss of connectivity and queue reconciliation on the actual devices.
+1. Use `NODE_ENV=production`, `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false`. Keep service secrets in private storage. Production email delivery is pending.
+2. Prepare PostgreSQL 16+ and Redis 7+. Before starting against existing data, review the [payment reference check](PAYMENT_SAFETY.md#inventory-and-settlement). Compose and Fly start without seed data.
+3. Keep `PAYMENT_PROVIDER=mock` for an infrastructure check. Simulated charges are disabled on persistent installations. Use only disposable in-memory demos for walkthroughs.
+4. Before any paid pilot, verify customer and staff sign-in, hosted test checkout, webhook replay, refunds and dispute handling in a dedicated provider sandbox. Check each event policy with the organizer.
+5. Assign staff to events and gates, then [rehearse scanning](VENUE_SCANNING.md), duplicate entry, network loss and recovery on actual devices.

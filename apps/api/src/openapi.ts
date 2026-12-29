@@ -12,10 +12,11 @@ export const OPENAPI_SPEC = {
       url: "https://www.apache.org/licenses/LICENSE-2.0"
     },
     description:
-      "Closed-loop verified lottery, zero-escrow atomic Refund-and-Reissue face-value exchange, jurisdiction-aware policy enforcement, and Open FairPass Ed25519 offline gate verification."
+      "For an active account, send X-Expected-Identity-Id to reject a changed session with HTTP 401. Use X-Session-Mode cookie on sign-in to suppress bearer tokens in JSON. Closed-loop verified lottery, confirmed payment and atomic ticket exchange with post-commit settlement, jurisdiction-aware policy enforcement, and Open FairPass Ed25519 offline gate verification."
   },
   components: {
     securitySchemes: {
+      cookieAuth: { type: "apiKey", in: "cookie", name: "fth_session" },
       bearerAuth: {
         type: "http",
         scheme: "bearer",
@@ -39,8 +40,26 @@ export const OPENAPI_SPEC = {
     "/api/auth/session": {
       get: { summary: "Current session identity, or null for a guest" }
     },
+    "/api/auth/logout": {
+      post: { summary: "Revoke the current session and clear its cookie" }
+    },
     "/api/wallet": {
-      get: { summary: "Signed-in fan’s tickets, listings, incoming transfers, draws and manual offers" }
+      get: {
+        summary: "Signed-in fan’s tickets, listings, incoming transfers, draws and manual offers",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+      }
+    },
+    "/api/tickets": {
+      get: { summary: "List only the current account’s tickets", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
+    },
+    "/api/events/{eventId}/lottery": {
+      get: { summary: "List only the current account’s lottery entries", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
+    },
+    "/api/events/{eventId}/exchange": {
+      get: { summary: "List only the current account’s listings and waitlist positions", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
+    },
+    "/api/events/{eventId}/transfers": {
+      get: { summary: "List sent transfers and unexpired incoming invitations", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
     },
     "/api/demo/reset": {
       post: {
@@ -51,12 +70,12 @@ export const OPENAPI_SPEC = {
       post: { summary: "Request time-limited 6-digit OTP verification challenge" }
     },
     "/api/auth/otp/verify": {
-      post: { summary: "Verify OTP and mint HttpOnly cookie + Bearer session token" }
+      post: { summary: "Verify OTP and replace the current browser session" }
     },
     "/api/auth/passkey/register": {
       post: {
         summary: "Bind an Ed25519 Passkey public key to the authenticated identity",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/auth/passkey/challenge": {
@@ -68,105 +87,113 @@ export const OPENAPI_SPEC = {
     "/api/auth/me": {
       get: {
         summary: "Return authenticated verified identity and RBAC role",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/identities": {
-      get: { summary: "Local demo identities. Empty outside the sandbox in production." },
+      get: { summary: "Synthetic demo identities, empty outside isolated demos." },
       post: { summary: "Register verified fan identity (VoIP blocked, salted hash dedup)" }
     },
     "/api/events": {
       get: { summary: "List events, tiers, policy configs, and Commit-Reveal hashes" },
       post: {
         summary: "Create event with jurisdiction-validated policy config (ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/lottery/entries": {
       post: {
         summary: "Submit verified fan entry into Commit-Reveal lottery",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/lottery/draw": {
       post: {
         summary: "Execute deterministic verifiable lottery draw and reveal seed (ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/lottery/{entryId}/claim": {
       post: {
         summary: "Pay face value and mint primary tickets for a winning lottery allocation",
-        security: [{ bearerAuth: [] }]
+        responses: {
+          "201": { description: "Payment confirmed and tickets issued" },
+          "409": { description: "Payment not confirmed. Check payment status before retrying." }
+        },
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/exchange/listings": {
       post: {
         summary: "Return ACTIVE ticket to Face-Value Exchange Pool (rejects markup > 100%)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/exchange/listings/{listingId}/withdraw": {
       post: {
         summary: "Withdraw unsold ticket from pool and increment credential version",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/waitlist": {
       post: {
         summary: "Join or upgrade the FIFO waitlist for one seat (requestedQuantity must be 1)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/waitlist/{entryId}/claim": {
       post: {
         summary: "Complete manual checkout for a 15-minute locked FIFO waitlist offer",
-        security: [{ bearerAuth: [] }]
+        responses: {
+          "200": { description: "Payment confirmed and tickets issued" },
+          "409": { description: "Payment not confirmed. Check payment status before retrying." }
+        },
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/transfers": {
       post: {
         summary: "Initiate US-compliant controlled direct transfer (48h exact-email claim)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/transfers/{transferId}/accept": {
       post: {
         summary: "Accept controlled transfer with matching verified email",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/tickets/{ticketId}/fairpass": {
       post: {
         summary: "Issue short-TTL Ed25519 Open FairPass credential (enforces delayed reveal)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/gate/bundle": {
-      get: { summary: "Staff event verification bundle and revocation list", security: [{ bearerAuth: [] }] }
+      get: { summary: "Staff event verification bundle and revocation list", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
     },
     "/api/events/{eventId}/gate/checkin": {
       post: {
         summary: "Verify FairPass and commit gate check-in with signed receipt (GATE_STAFF or ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/gate/sync-batch": {
       post: {
         summary: "Reconcile batched offline gate scans and audit cross-gate collisions (GATE_STAFF or ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/admin/jobs/expire-offers": {
       post: {
         summary: "Recycle stale 15-minute manual waitlist holds (ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/admin/jobs/release-settlements": {
       post: {
         summary: "Release undisputed post-event deferred seller settlements (ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/webhooks/stripe": {
@@ -175,11 +202,11 @@ export const OPENAPI_SPEC = {
     "/api/privacy/gdpr-erase": {
       post: {
         summary: "Execute EU/UK GDPR Article 17 identity pseudonymization while preserving immutable financial audit trail per Art. 17(3)(b)",
-        security: [{ bearerAuth: [] }]
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
     "/api/events/{eventId}/telemetry": {
-      get: { summary: "Venue telemetry and audit ledger for staff", security: [{ bearerAuth: [] }] }
+      get: { summary: "Venue telemetry and audit ledger for staff", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
     }
   }
 } as const;

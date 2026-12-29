@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { ed25519 } from "@noble/curves/ed25519";
 import { hexToBytes } from "@noble/hashes/utils";
-import type { AppDb } from "../db/client.js";
+import { isSandboxDatabase, type AppDb } from "../db/client.js";
 import { authChallenges, authSessions, identities } from "../db/schema.js";
 
 export type UserRole = "FAN" | "ORGANIZER_ADMIN" | "GATE_STAFF";
@@ -23,31 +23,24 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 }
 
 export class AuthService {
-  private readonly isProduction: boolean;
   private readonly allowSandboxOtpPreview: boolean;
 
   constructor(
     private readonly db: AppDb,
-    options?: { isProduction?: boolean; allowSandboxOtpPreview?: boolean }
+    options?: { allowSandboxOtpPreview?: boolean }
   ) {
-    this.isProduction = options?.isProduction ?? process.env.NODE_ENV === "production";
-    this.allowSandboxOtpPreview =
-      options?.allowSandboxOtpPreview ?? process.env.DEMO_SANDBOX_MODE === "true";
+    this.allowSandboxOtpPreview = options?.allowSandboxOtpPreview === true && isSandboxDatabase(db);
   }
 
   async requestOtp(email: string, now = new Date()) {
     const normalized = email.trim().toLowerCase();
     const [ident] = await this.db.select().from(identities).where(eq(identities.email, normalized));
-    if (!ident) {
-      throw new Error("Identity not found for this email. Register a verified identity first.");
-    }
-    if (ident.isBanned) {
-      throw new Error("Identity is suspended by anti-scalping risk controls.");
-    }
-
-    const otpCode = String(crypto.randomInt(100000, 999999));
+    const otpCode = String(crypto.randomInt(100000, 1000000));
     const challengeId = uid("chl");
     const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+
+    // Keep the public response indistinguishable for unknown or suspended accounts.
+    if (!ident || ident.isBanned) return { challengeId, expiresAt, devPreviewCode: undefined };
 
     await this.db.insert(authChallenges).values({
       id: challengeId,
@@ -60,12 +53,11 @@ export class AuthService {
     return {
       challengeId,
       expiresAt,
-      // Expose OTP preview ONLY in non-production dev/test OR explicit DEMO_SANDBOX_MODE=true
-      devPreviewCode: !this.isProduction || this.allowSandboxOtpPreview ? otpCode : undefined
+      devPreviewCode: this.allowSandboxOtpPreview ? otpCode : undefined
     };
   }
 
-  async verifyOtp(input: { challengeId: string; code: string; now?: Date }) {
+  async verifyOtp(input: { challengeId: string; code: string; now?: Date; replaceToken?: string }) {
     const now = input.now ?? new Date();
     const [challenge] = await this.db
       .select()
@@ -81,7 +73,7 @@ export class AuthService {
     if (!challenge) {
       throw new Error("Invalid or already consumed OTP challenge.");
     }
-    if (challenge.expiresAt.getTime() < now.getTime()) {
+    if (challenge.expiresAt.getTime() <= now.getTime()) {
       throw new Error("OTP challenge has expired.");
     }
 
@@ -91,12 +83,7 @@ export class AuthService {
       throw new Error("Invalid OTP verification code.");
     }
 
-    await this.db
-      .update(authChallenges)
-      .set({ consumedAt: now })
-      .where(eq(authChallenges.id, challenge.id));
-
-    return this.mintSession(challenge.identityId, now);
+    return this.completeLogin(challenge.id, now, input.replaceToken);
   }
 
   async registerPasskey(input: { identityId: string; publicKeyHex: string }) {
@@ -118,14 +105,13 @@ export class AuthService {
   async requestPasskeyChallenge(email: string, now = new Date()) {
     const normalized = email.trim().toLowerCase();
     const [ident] = await this.db.select().from(identities).where(eq(identities.email, normalized));
-    if (!ident || !ident.passkeyPublicKeyHex) {
-      throw new Error("No registered Passkey found for this email.");
-    }
-    if (ident.isBanned) throw new Error("Identity is banned.");
-
     const nonceHex = crypto.randomBytes(32).toString("hex");
     const challengeId = uid("pkc");
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+
+    if (!ident?.passkeyPublicKeyHex || ident.isBanned) {
+      return { challengeId, challengeHex: nonceHex, expiresAt };
+    }
 
     await this.db.insert(authChallenges).values({
       id: challengeId,
@@ -138,7 +124,7 @@ export class AuthService {
     return { challengeId, challengeHex: nonceHex, expiresAt };
   }
 
-  async verifyPasskeyLogin(input: { challengeId: string; signatureHex: string; now?: Date }) {
+  async verifyPasskeyLogin(input: { challengeId: string; signatureHex: string; now?: Date; replaceToken?: string }) {
     const now = input.now ?? new Date();
     const [challenge] = await this.db
       .select()
@@ -152,7 +138,7 @@ export class AuthService {
       );
 
     if (!challenge) throw new Error("Invalid or already used Passkey challenge.");
-    if (challenge.expiresAt.getTime() < now.getTime()) {
+    if (challenge.expiresAt.getTime() <= now.getTime()) {
       throw new Error("Passkey challenge expired.");
     }
 
@@ -177,12 +163,27 @@ export class AuthService {
 
     if (!valid) throw new Error("Passkey cryptographic signature verification failed.");
 
-    await this.db
-      .update(authChallenges)
-      .set({ consumedAt: now })
-      .where(eq(authChallenges.id, challenge.id));
+    return this.completeLogin(challenge.id, now, input.replaceToken);
+  }
 
-    return this.mintSession(ident.id, now);
+  // Consume once, retire the previous browser session and mint its replacement together.
+  // A concurrent logout, account switch or replay must not set another session cookie.
+  private completeLogin(challengeId: string, now: Date, replaceToken?: string) {
+    return this.db.transaction(async (tx) => {
+      const [challenge] = await tx.update(authChallenges).set({ consumedAt: now })
+        .where(and(eq(authChallenges.id, challengeId), isNull(authChallenges.consumedAt),
+          gt(authChallenges.expiresAt, now))).returning();
+      if (!challenge) throw new Error("Challenge expired or already used.");
+
+      if (replaceToken) {
+        const [previous] = await tx.update(authSessions).set({ revokedAt: now })
+          .where(and(eq(authSessions.tokenHash, sha256Hex(replaceToken)), isNull(authSessions.revokedAt),
+            gt(authSessions.expiresAt, now))).returning();
+        if (!previous) throw new Error("Session changed. Sign in again.");
+      }
+
+      return new AuthService(tx).mintSession(challenge.identityId, now);
+    });
   }
 
   async mintSession(identityId: string, now = new Date()) {
@@ -210,22 +211,13 @@ export class AuthService {
   }
 
   async resolveSession(rawToken: string, now = new Date()) {
-    const tokenHash = sha256Hex(rawToken);
     const [session] = await this.db
-      .select()
+      .select({ sessionId: authSessions.id, identity: identities })
       .from(authSessions)
-      .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)));
-
-    if (!session) return null;
-    if (session.expiresAt.getTime() < now.getTime()) return null;
-
-    const [ident] = await this.db
-      .select()
-      .from(identities)
-      .where(eq(identities.id, session.identityId));
-    if (!ident || ident.isBanned) return null;
-
-    return { sessionId: session.id, identity: ident };
+      .innerJoin(identities, eq(identities.id, authSessions.identityId))
+      .where(and(eq(authSessions.tokenHash, sha256Hex(rawToken)), isNull(authSessions.revokedAt),
+        gt(authSessions.expiresAt, now), eq(identities.isBanned, false)));
+    return session ?? null;
   }
 
   async revokeSession(rawToken: string, now = new Date()) {

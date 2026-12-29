@@ -11,7 +11,7 @@ One phone or tablet per lane can read a FairPass QR in the web browser. The gues
 3. Select the same **Active Event** on the scanner. Enter a unique **Gate ID** such as `NORTH-03`. Scan and commit as described below.
 4. Present the same current pass again. Expect a duplicate denial. Repeat with another ticket and the wrong event. Expect a denial without a receipt. Use fresh sample tickets for the outage drill.
 
-The sandbox role buttons and preview codes are for local demonstrations only. Keep them off public networks.
+Select **Gate staff** before loading the verification bundle. A demo fan can try the camera, but cannot download gate data, verify offline, submit scans or view analytics. The sandbox role buttons and preview codes are for demonstrations only. Keep them off public networks.
 
 ## Prepare company devices
 
@@ -42,7 +42,9 @@ The sandbox role buttons and preview codes are for local demonstrations only. Ke
 
 1. Keep the prepared tab open on the same event. Reloading the page offline may leave the scanner without its verification data. The device only knows about revocations and check-ins available at its last refresh and its own queue.
 2. Capture the QR and tap **1. Offline Verify**. On success, tap **Queue Offline** before the pass expires. Wait for the saved confirmation before following the venue's provisional entry policy. Stop if storage fails.
-3. Reconnect each device, confirm the staff session and select **Sync … Offline Scans** for each affected event. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
+3. Reconnect each device, sign back in with the **same operator account** and select **Sync … Offline Scans** for each affected event. Accepted records leave the queue. Rejected or duplicate records stay on the device for supervisor review.
 4. Reconcile retained records and attendance with the supervisor before retiring the device. Queues contain pass data in browser storage. Protect the device, avoid sharing profiles and keep pass values out of chat, logs and support tickets. Do not clear storage while any records need review.
+
+The application separates IndexedDB queues by operator and filters them by event. Sign-out clears the scanner view and leaves unsynced records on the device. Older records without an operator stay untouched and cannot be synced automatically. Keep them for private supervisor review. Browser storage is readable by someone with access to the profile. Use a dedicated profile per operator.
 
 The [roadmap](../ROADMAP.md) tracks staff onboarding, event-specific access, physical device trials and offline reconciliation.

@@ -5,41 +5,38 @@ import {
   type RevocationListBundle
 } from "@ihatestubhub/core";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || "/api-proxy";
+// Keep the browser on the first-party proxy. The session cookie stays HttpOnly.
+export const API_BASE = "/api-proxy";
 
-let activeSessionToken: string | null = null;
-
-export function setSessionToken(token: string | null) {
-  activeSessionToken = token;
-}
-
-export function getSessionToken(): string | null {
-  return activeSessionToken;
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export function createApi(expectedIdentityId: string | undefined, controller: AbortController) {
+  const { signal } = controller;
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    ...((init?.headers as Record<string, string>) ?? {})
+    "x-session-mode": "cookie"
   };
-  if (activeSessionToken) {
-    headers.authorization = `Bearer ${activeSessionToken}`;
-  }
+  // A different tab can change the cookie between rendering and submitting.
+  // This is a consistency check only. The server still authenticates the cookie.
+  if (expectedIdentityId) headers["x-expected-identity-id"] = expectedIdentityId;
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-    cache: "no-store"
-  });
-  const data = (await res.json()) as T & { error?: string; reasonCode?: string; reasonMessage?: string };
-  if (!res.ok) {
-    if (data.reasonCode) throw new Error([data.reasonCode, data.reasonMessage].filter(Boolean).join(" · "));
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    signal.throwIfAborted();
+    const res = await fetch(API_BASE + path, {
+      ...init, headers, signal, credentials: "same-origin", cache: "no-store"
+    });
+    if (res.status === 401 && expectedIdentityId) controller.abort();
+    signal.throwIfAborted();
+    const data = (await res.json()) as T & { error?: string; reasonCode?: string; reasonMessage?: string };
+    signal.throwIfAborted();
+    if (!res.ok) {
+      if (data.reasonCode) throw new Error([data.reasonCode, data.reasonMessage].filter(Boolean).join(" · "));
+      throw new Error(data.error ?? `Request failed (${res.status})`);
+    }
+    return data;
   }
-  return data;
+  return endpoints(request);
 }
+
+export type Api = ReturnType<typeof createApi>;
 
 export interface HealthStatus {
   status: string;
@@ -61,8 +58,9 @@ export interface IdentityRecord {
   verificationLevel: string;
   passkeyRegistered: boolean;
   storeCreditCents: number;
-  riskScore?: number;
 }
+
+export type DemoPersona = Pick<IdentityRecord, "id" | "email" | "displayName" | "role">;
 
 export interface TicketTierRecord {
   id: string;
@@ -105,14 +103,13 @@ export interface TicketRecord {
   id: string;
   eventId: string;
   tierId: string;
-  orderId: string;
+  orderId: string | null;
   ownerIdentityId: string;
   seatLabel: string;
   faceValueCents: number;
   status: string;
   credentialVersion: number;
   transferCount: number;
-  parentTicketId: string | null;
 }
 
 export interface ExchangeListingRecord {
@@ -124,7 +121,6 @@ export interface ExchangeListingRecord {
   listedPriceCents: number;
   status: string;
   settlementRoute: string | null;
-  settlementRefId: string | null;
 }
 
 export interface WaitlistEntryRecord {
@@ -133,7 +129,7 @@ export interface WaitlistEntryRecord {
   tierId: string;
   identityId: string;
   requestedQuantity: number;
-  autoBuySetupIntentId: string | null;
+  autoBuy: boolean;
   status: string;
   fifoPosition: number;
 }
@@ -143,7 +139,6 @@ export interface TransferRecord {
   ticketId: string;
   seatLabel: string;
   fromIdentityId: string;
-  toEmail: string;
   status: string;
   expiresAt: string;
 }
@@ -192,7 +187,7 @@ export interface TelemetryResponse {
   }>;
 }
 
-export const api = {
+const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>) => ({
   // --- Live Backend Health & Sandbox Reset ---
   getHealth: () => request<HealthStatus>("/health"),
   resetDemoSandbox: () =>
@@ -214,7 +209,7 @@ export const api = {
       }
     ),
   verifyOtp: (challengeId: string, code: string) =>
-    request<{ sessionToken: string; expiresAt: string; identity: IdentityRecord }>(
+    request<{ expiresAt: string; identity: IdentityRecord }>(
       "/api/auth/otp/verify",
       {
         method: "POST",
@@ -224,13 +219,12 @@ export const api = {
   logout: () => request<{ loggedOut: boolean }>("/api/auth/logout", { method: "POST" }),
 
   // --- Identities & Events ---
-  listIdentities: () => request<{ identities: IdentityRecord[] }>("/api/identities"),
+  listIdentities: () => request<{ identities: DemoPersona[] }>("/api/identities"),
   registerIdentity: (payload: {
     email: string;
     displayName: string;
     phoneNumber: string;
     govIdToken?: string;
-    passkeyRegistered?: boolean;
   }) =>
     request<{ identity: IdentityRecord }>("/api/identities", {
       method: "POST",
@@ -256,10 +250,9 @@ export const api = {
     request<{ tickets: TicketRecord[] }>(`/api/lottery/${entryId}/claim`, {
       method: "POST"
     }),
-  listTickets: (eventId?: string, ownerIdentityId?: string) => {
+  listTickets: (eventId?: string) => {
     const params = new URLSearchParams();
     if (eventId) params.set("eventId", eventId);
-    if (ownerIdentityId) params.set("ownerIdentityId", ownerIdentityId);
     const qs = params.toString();
     return request<{ tickets: TicketRecord[] }>(`/api/tickets${qs ? `?${qs}` : ""}`);
   },
@@ -306,7 +299,7 @@ export const api = {
       body: JSON.stringify({ ticketId, toEmail })
     }),
   acceptTransfer: (transferId: string) =>
-    request<{ revokedTicketId: string; newTicket: TicketRecord }>(
+    request<{ newTicket: TicketRecord }>(
       `/api/transfers/${transferId}/accept`,
       {
         method: "POST",
@@ -371,7 +364,7 @@ export const api = {
     }),
   getTelemetry: (eventId: string) =>
     request<TelemetryResponse>(`/api/events/${eventId}/telemetry`)
-};
+});
 
 export function formatCents(
   amountMinorUnits: number,

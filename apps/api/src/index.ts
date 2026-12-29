@@ -1,40 +1,13 @@
 import { parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
-import { AdyenPaymentAdapter } from "./adapters/adyen.js";
+import { createPaymentAdapter } from "./adapters/configured-payment.js";
 import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "./adapters/identity.js";
-import { MockPaymentAdapter, StripePaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
-import { TapPayPaymentAdapter } from "./adapters/tappay.js";
+import { MockPaymentAdapter } from "./adapters/payment.js";
 import { createDatabase } from "./db/client.js";
 import { seedDemoData } from "./seed.js";
-
-function createPaymentAdapter(): PaymentAdapter {
-  const provider = process.env.PAYMENT_PROVIDER ?? "mock";
-  if (provider === "stripe" && process.env.STRIPE_SECRET_KEY) {
-    return new StripePaymentAdapter(process.env.STRIPE_SECRET_KEY);
-  }
-  if (provider === "adyen" && process.env.ADYEN_API_KEY && process.env.ADYEN_MERCHANT_ACCOUNT) {
-    return new AdyenPaymentAdapter({
-      apiKey: process.env.ADYEN_API_KEY,
-      merchantAccount: process.env.ADYEN_MERCHANT_ACCOUNT,
-      environment: process.env.ADYEN_ENVIRONMENT === "live" ? "live" : "test",
-      liveUrlPrefix: process.env.ADYEN_LIVE_URL_PREFIX
-    });
-  }
-  if (provider === "tappay" && process.env.TAPPAY_PARTNER_KEY && process.env.TAPPAY_MERCHANT_ID) {
-    return new TapPayPaymentAdapter({
-      partnerKey: process.env.TAPPAY_PARTNER_KEY,
-      merchantId: process.env.TAPPAY_MERCHANT_ID,
-      sandbox: process.env.TAPPAY_SANDBOX !== "false"
-    });
-  }
-  if (provider !== "mock") {
-    throw new Error("Unsupported or incomplete payment provider configuration.");
-  }
-  return new MockPaymentAdapter();
-}
 
 async function main() {
   const { site } = parseSiteConfig(process.env.SITE_CONFIG_JSON);
@@ -51,14 +24,22 @@ async function main() {
       throw new Error("Cloud deployments require DATABASE_URL and REDIS_URL.");
     }
   }
+  const localDemo = process.env.NODE_ENV !== "production" && !databaseUrl && !pgliteDataDir &&
+    process.env.DEMO_SANDBOX_MODE === undefined && process.env.SEED_DEMO_DATA !== "false" &&
+    (process.env.PAYMENT_PROVIDER ?? "mock") === "mock";
+  const isolatedDemo = localDemo || demoSandboxMode;
+  const paymentAdapter = createPaymentAdapter(process.env, isolatedDemo);
+  if ((demoSandboxMode && !(paymentAdapter instanceof MockPaymentAdapter)) ||
+      (process.env.SEED_DEMO_DATA === "true" && !isolatedDemo)) {
+    throw new Error("Demo data requires an isolated in-memory database and mock payments.");
+  }
   const dbHandle = await createDatabase({
-    sandbox: demoSandboxMode,
+    sandbox: isolatedDemo,
     databaseUrl,
     pgliteDataDir: databaseUrl ? undefined : pgliteDataDir
   });
 
   const coordinator = createCoordinator(process.env.REDIS_URL || undefined);
-  const paymentAdapter = createPaymentAdapter();
   const identityAdapter = new DefaultIdentityAdapter();
   const externalIssuerAdapter = new WebhookExternalIssuerAdapter();
 
@@ -73,14 +54,11 @@ async function main() {
     dbDriver: dbHandle.driver,
     coordinatorDriver: coordinator.driver,
     pingCoordinator: coordinator.ping,
-    demoSandboxMode
+    demoSandboxMode,
+    localDemoSignIn: localDemo
   });
 
-  const localDemo = !databaseUrl && !pgliteDataDir && process.env.NODE_ENV !== "production";
-  const shouldSeed = process.env.SEED_DEMO_DATA === undefined
-    ? demoSandboxMode || localDemo
-    : process.env.SEED_DEMO_DATA === "true";
-  if (shouldSeed) {
+  if (isolatedDemo && process.env.SEED_DEMO_DATA !== "false") {
     await seedDemoData({
       ticketing: services.ticketing,
       exchange: services.exchange
@@ -97,8 +75,8 @@ async function main() {
           `[ihatestubhub-worker] expiredOffers=${expired.expiredCount} rematched=${expired.rematchedCount} releasedSettlements=${settled.releasedCount}`
         );
       }
-    } catch (err) {
-      console.error("[ihatestubhub-worker] maintenance cycle failed.", process.env.NODE_ENV === "production" ? "" : err);
+    } catch {
+      console.error("[ihatestubhub-worker] maintenance cycle failed.");
     }
   }, 30_000);
 
@@ -120,8 +98,8 @@ async function main() {
   process.on("SIGTERM", shutdown);
 }
 
-main().catch((err) => {
+main().catch(() => {
   // Connection errors can include a credential-bearing URL.
-  console.error("Failed to start API server.", process.env.NODE_ENV === "production" ? "" : err);
+  console.error("Failed to start API server. Check database, payment and demo configuration.");
   process.exit(1);
 });

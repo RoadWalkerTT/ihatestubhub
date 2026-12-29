@@ -1,6 +1,6 @@
 # Product roadmap
 
-The next priority is a visual website editor. In parallel, venue tools need staff onboarding before a company can run its doors without developer help. Milestones describe the intended order. They have no committed delivery dates.
+The first goal is one small team running a free event on its own installation. All versions before 1.0 are beta. A local check validates only the current implementation. Public pilots, external provider checks and physical trials need fresh evidence before release.
 
 ## Available in v0.6.0
 
@@ -10,9 +10,18 @@ The next priority is a visual website editor. In parallel, venue tools need staf
 
 See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy, lotteries, exchange, global payment adapters and the mobile web wallet.
 
-## v0.7.0 · Visual editor and venue staff onboarding
+## v0.7 beta · Rebuild order
 
-**First delivery** — An organizer can import a valid `site.local.json`, change the logo, colors and homepage text, preview desktop and mobile layouts and export a file that passes `npm run site:check`. Existing configurations should round-trip without losing other settings.
+1. **P0.1 · Payment, issuance and account safety — local checks passed.** [Safety notes and reproduction steps](docs/PAYMENT_SAFETY.md) cover payment evidence, once-only issuance and transfers, settlement recovery, sign-out and stale requests. The [local verification record](docs/PAYMENT_SAFETY.md#local-verification--2026-12-29) covers PGlite, PostgreSQL, browser, privacy and package checks. Confirm the restricted CI workflow on the candidate commit before release. Live charging stays closed.
+2. **P0.2 · Sign-in and staff access — next.** Deliver a one-use code through a test mailbox first, then an authorized mail service. Support manual entry, expiry, resend limits, account recovery, invitations, event and gate assignments and revocation. Verify that separate staff accounts see only their assignments.
+3. **P0.3 · One free event.** Guide a team through creating and publishing an event, direct and lottery allocation, wallet access and admission. Test sales cutoffs in venue time, daylight saving changes, cancellation and expiry of transfers, and simultaneous transfer and entry.
+4. **P0.4 · Paid pilot.** Add a durable reservation and checkout status, hosted test payments, verified webhook recovery, late-payment handling, refunds, dispute closure and organizer reconciliation. Test duplicate delivery and restart before an independent provider sandbox trial. Require one paid order and the exact ticket count per confirmed purchase.
+5. **P0.5 · Venue rehearsal.** Bind queues to staff assignments, gates and devices. Verify credential refresh, camera permission recovery, disconnected duplicate scans, supervisor review and scanner retirement. Repeat on physical phones before any venue claim.
+6. **Self-hosting and usability.** Rehearse fresh installation, diagnostics, independent restore and operator handoff. Time first-time organizers publishing in 15 minutes and fans buying in 3 minutes. Record human trials separately from automation. Verify sustained API p95 below 500 ms for registration and checkout under documented load.
+
+### Website editor and venue staff onboarding
+
+**Editor milestone** — An organizer can import a valid `site.local.json`, change the logo, colors and homepage text, preview desktop and mobile layouts and export a file that passes `npm run site:check`. Existing configurations should round-trip without losing other settings.
 
 - Add theme presets, image uploads for logos and banners, drag-to-reorder homepage sections, navigation and footer editing.
 - Save drafts privately, review changes, publish a validated version and roll back to the last working site. Restrict publishing to authorized organizers.
@@ -27,7 +36,7 @@ Isolate each company's events, staff, tickets, media, payments and audit records
 
 ## v0.9.0 · Themes and integrations
 
-Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers. Test upgrades against older themes and widgets.
+Version the theme and extension interfaces. Add reusable themes, payment adapters, WordPress and Shopify integration examples and documented connections to other ticket issuers. Document compatibility for themes and widgets. Start release-to-release upgrade rehearsals after 1.0.
 
 ## v1.0.0 · Production readiness
 

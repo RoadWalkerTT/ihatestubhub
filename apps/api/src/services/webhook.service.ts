@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
   gateCheckins,
@@ -60,7 +60,7 @@ export function verifyStripeWebhookSignature(
   );
   const timestamp = Number(parts.t);
   const v1 = parts.v1;
-  if (!Number.isFinite(timestamp) || !v1) return false;
+  if (!Number.isFinite(timestamp) || !v1 || !/^[a-f0-9]{64}$/i.test(v1)) return false;
   if (Math.abs(nowUnixSec - timestamp) > toleranceSeconds) return false;
 
   const expected = crypto
@@ -79,7 +79,8 @@ export class WebhookService {
 
   constructor(
     private readonly db: AppDb,
-    webhookSecret?: string
+    webhookSecret?: string,
+    private readonly paymentProvider: "stripe" | "mock-psp" = "stripe"
   ) {
     const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
     if (!resolved) {
@@ -99,39 +100,45 @@ export class WebhookService {
     }
 
     const event = JSON.parse(rawBody) as StripeWebhookPayload;
-    const paymentIntentId = event.data.object.payment_intent ?? event.data.object.id;
+    if (event.type !== "charge.dispute.created") return { processed: true, action: event.type };
+    const paymentIntentId = event.data.object.payment_intent;
+    if (!event.id || typeof event.id !== "string" || !paymentIntentId || typeof paymentIntentId !== "string")
+      throw new Error("Missing dispute reference.");
 
-    if (event.type === "charge.dispute.created" && paymentIntentId) {
-      const [order] = await this.db
-        .select()
-        .from(orders)
-        .where(eq(orders.paymentIntentId, paymentIntentId));
-
-      if (!order) {
-        return { processed: true, action: "ORDER_NOT_FOUND" };
-      }
+    return this.db.transaction(async (tx) => {
+      // Serialize duplicate deliveries and keep risk, audit and payout state consistent.
+      const [order] = await tx.select().from(orders)
+        .where(and(eq(orders.paymentProvider, this.paymentProvider), eq(orders.paymentIntentId, paymentIntentId)))
+        .for("update");
+      if (!order) return { processed: true, action: "ORDER_NOT_FOUND" };
+      const [processed] = await tx.select({ id: ticketAuditEvents.id }).from(ticketAuditEvents).where(and(
+        eq(ticketAuditEvents.eventId, order.eventId),
+        eq(ticketAuditEvents.action, "CHARGEBACK_DISPUTE_OPENED"),
+        sql`${ticketAuditEvents.metadata}->>'webhookEventId' = ${event.id}`
+      )).limit(1);
+      if (processed) return { processed: true, action: "ALREADY_PROCESSED" };
 
       // 1. Freeze any delayed seller settlement tied to this disputed buyer order
-      const frozen = await this.db
+      const frozen = await tx
         .update(pendingSettlements)
         .set({ status: "FROZEN_DISPUTE" })
-        .where(eq(pendingSettlements.buyerOrderId, order.id))
+        .where(and(eq(pendingSettlements.buyerOrderId, order.id), eq(pendingSettlements.status, "HELD")))
         .returning();
 
       // 2. Increase buyer risk score to prevent repeat friendly fraud
-      await this.db
+      await tx
         .update(identities)
         .set({ riskScore: sql`${identities.riskScore} + 50` })
         .where(eq(identities.id, order.identityId));
 
       // 3. Gather signed Gate Check-In receipts for chargeback representment evidence
-      const orderTickets = await this.db
+      const orderTickets = await tx
         .select()
         .from(tickets)
         .where(eq(tickets.orderId, order.id));
       const representmentReceipts = [];
       for (const tkt of orderTickets) {
-        const [chk] = await this.db
+        const [chk] = await tx
           .select()
           .from(gateCheckins)
           .where(eq(gateCheckins.ticketId, tkt.id));
@@ -145,7 +152,7 @@ export class WebhookService {
         }
       }
 
-      await this.db.insert(ticketAuditEvents).values({
+      await tx.insert(ticketAuditEvents).values({
         id: uid("aud"),
         eventId: order.eventId,
         ticketId: orderTickets[0]?.id ?? null,
@@ -167,8 +174,6 @@ export class WebhookService {
         frozenSettlementCount: frozen.length,
         representmentEvidenceCount: representmentReceipts.length
       };
-    }
-
-    return { processed: true, action: event.type };
+    });
   }
 }

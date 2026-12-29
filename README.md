@@ -7,6 +7,8 @@
 
 Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
+> **Beta · P0.1** — Rehearse with synthetic accounts and mock payments in the isolated demo. The server rejects live payment configuration. Production email and hosted checkout are pending. Review [payment, ticket and account safety](./docs/PAYMENT_SAFETY.md) before running an existing database.
+
 ---
 
 ## Why This Project Exists
@@ -23,11 +25,13 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 
 1. **Zero Scalper Markup:** Resale prices are enforced at the database and domain-policy layer to never exceed 100% of original paid face value (`resalePriceCapBps <= 10000`).
 2. **Zero Platform Profit Fee:** The engine enforces `platformProfitCents = 0`. Organizers choose transparently between absorbing payment gateway costs (`ORGANIZER_ABSORBS`), passing exact gateway cost to the buyer (`AT_COST_PASSTHROUGH`), or splitting gateway cost (`SPLIT_AT_COST`).
-3. **Zero Escrow Liability:** Inspired by the lesson of Lyte's September 2024 insolvency, the engine never holds customer deposit pools. Waitlist matching relies on pre-authorized off-session payment methods (`SetupIntent`) paired with atomic **Refund-and-Reissue**.
+3. **No waitlist deposits.** The demo simulates authorized auto-buy. Only a confirmed payment can trigger a paid reissue. Seller settlement follows the ledger commit.
 4. **Honest Security Boundaries:** No single barcode trick stops determined scalpers (as proven by reverse-engineered TOTP key extractors like SecureMyPass). This system layers economics, verified lotteries, anonymous waitlist matching, delayed credential reveal, and revocable Ed25519 cryptography.
 5. **Jurisdiction Honesty:** Hardcoding blanket non-transferability violates state statutes in NY, CO, IL, VA, CT, and UT. Transfer rules are modeled as a jurisdiction-aware policy engine rather than illegal hardcoded locks.
 
-### Supported Countries, Laws, Currencies, & Payment Rails
+### Regional policy and payment adapter examples
+
+The adapter column describes design targets. Adyen and TapPay are limited to sandbox refund integrations. Stripe requires confirmed payment evidence. The beta has no hosted checkout flow.
 
 | Region / Country | Policy Preset | Currency | Payment Adapter | Statutory Rules Enforced |
 | :--- | :--- | :--- | :--- | :--- |
@@ -60,7 +64,7 @@ The barrier for independent sports teams, livehouses, indie concert promoters, a
 | :--- | :--- | :--- | :--- |
 | Primary allocation | Separate monopoly / FCFS bot race | FCFS checkout + waiting lists for expired orders | Commit-Reveal verifiable fair lottery + identity dedup |
 | Secondary price cap | Uncapped speculative markup | Plugin / manual workflows | Ledger-locked face value (`<= 100%` original paid price) |
-| Settlement model | P2P payout (KYC + 1099-K + high fees) | Manual cancel/refund | Atomic Refund-and-Reissue (< 170d native refund, >= 170d credit/payout fallback) |
+| Settlement model | P2P payout | Manual cancel/refund | Confirmed charge, atomic ticket swap and separately tracked refund or credit |
 | Anti-bot resale sniping | Open FCFS listing boards | N/A | Anonymous FIFO Waitlist Auto-Buy (`SetupIntent`) |
 | Credential security | Static or client-TOTP (extractable) | Static QR / PDF | Open FairPass: Delayed Reveal + short-TTL Ed25519 + Offline CRL |
 | License | Proprietary | AGPLv3 / GPLv3 | **Apache-2.0** (permissive commercial embedding) |
@@ -78,19 +82,21 @@ flowchart LR
     Gate["Offline Gate Scanner (Ed25519 + CRL)"] --> API
 
     API --> Lottery["Commit-Reveal Lottery"]
-    API --> Exchange["FIFO Waitlist + Atomic Refund-and-Reissue"]
+    API --> Exchange["FIFO waitlist and ticket swap"]
     API --> Policy["Jurisdiction Policy Engine"]
     API --> FairPass["Open FairPass Signer (Ed25519)"]
 
     Exchange --> DB[("PostgreSQL / PGlite ACID Ledger")]
-    Exchange --> PSP["Payment Adapter (Stripe / Mock)"]
+    Exchange --> PSP["Payment confirmation"]
+    Exchange --> Settlement["Settlement recorded with swap"]
+    Settlement --> Worker["Refund after commit"]
     Exchange -.-> Bridge["External Issuer Webhook Bridge"]
 ```
 
 ### Key Technical Mechanisms
 
-- **Atomic Refund-and-Reissue (`apps/api/src/services/exchange.service.ts`):** When a verified fan returns a ticket to the exchange pool, PostgreSQL `FOR UPDATE SKIP LOCKED` atomically pairs it with the earliest eligible FIFO waitlist fan, charges the buyer via the organizer's own merchant account, permanently revokes the seller's ticket credential, mints a fresh ticket linked via `parent_ticket_id`, and refunds the seller's original payment method (zero seller KYC onboarding and zero 1099-K reporting on zero-profit resales).
-- **180-Day Refund Cliff Protection (`packages/core/src/policy.ts`):** Original charges older than 170 days automatically route to organizer store credit or a pluggable payout adapter instead of failing against card-network 180-day refund limits.
+- **Exchange** — A row lock reserves one listing and offer. An uncertain charge stays locked for reconciliation. After confirmation, the ledger records both ticket changes, the order, the audit trail and the seller obligation in one transaction.
+- **Seller settlement** — The event policy selects the refund window. The simulator can issue credit for older orders. Live fallback payouts are disabled.
 - **Open FairPass Offline Verification (`packages/core/src/fairpass.ts`):** Web clients never receive long-lived TOTP secrets. Credentials stay locked until `N` hours before event start, then issue short-TTL Ed25519-signed `FP1.*` tokens verifiable 100% offline against the event public key and Certificate Revocation List (CRL), generating signed attendance receipts for chargeback defense.
 - **Zero-Dependency Local Execution:** Uses Drizzle ORM with dual-mode PostgreSQL (`node-postgres` when `DATABASE_URL` is configured, embedded `PGlite` WASM PostgreSQL otherwise) so contributors can build, test, and run the entire stack locally without Docker or external API keys.
 
@@ -157,7 +163,7 @@ Use a [drop-in event list](./examples/tickets.html), a single-event button or th
 
 See the [Google Cloud, AWS and Azure guide](./docs/MULTICLOUD.md) for Terraform and local tests.
 
-For local Compose, generate a database password once in the ignored `.env` file. If you already have a PostgreSQL volume, set its existing password in that file before starting.
+Local Compose uses an unseeded, persistent database. Use the in-memory demo above to rehearse a sale. Generate the Compose database password once in the ignored `.env` file. For an existing volume, supply its current password privately.
 
 ```bash
 (umask 077; grep -q '^POSTGRES_PASSWORD=.' .env 2>/dev/null || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env)
@@ -180,7 +186,7 @@ Use the sandbox **Gate staff** button to rehearse. Production requires provision
 | --- | --- |
 | v0.1–v0.5 | Ticket policy, lottery and exchange, browser QR scanning, international payments and the mobile web wallet |
 | v0.6.0 | Custom websites, embedded ticket widgets, browser SDK, gate receipts and locally tested cloud templates |
-| **v0.7.0 · Next** | **Visual site editor** with live previews, publishing and rollback, plus staff invitations, event permissions and offline conflict review |
+| **v0.7 beta** | Payment and account safety, sign-in and staff permissions, one free event, paid pilot, venue drills and site editing |
 | v0.8.0 | Isolated company workspaces, teams, custom domains and payments |
 | v0.9.0 | Reusable themes and integrations with commerce platforms and ticket issuers |
 | v1.0.0 | Live provider checks, load tests, security review and recovery drills |

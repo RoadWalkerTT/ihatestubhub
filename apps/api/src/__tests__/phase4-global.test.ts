@@ -3,7 +3,7 @@ import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { createApp } from "../app.js";
 import { AdyenPaymentAdapter } from "../adapters/adyen.js";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
-import { MockPaymentAdapter } from "../adapters/payment.js";
+import { ChargeDeclined, MockPaymentAdapter, PaymentUnconfirmed } from "../adapters/payment.js";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
 
 describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, EUR/GBP/JPY)", () => {
@@ -16,7 +16,7 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
     }
   });
 
-  it("executes European Adyen Checkout v71 charges with PSD2 SCA, ContAuth Auto-Buy, and EUR refund", async () => {
+  it("rejects unverified Adyen charges before payment requests and keeps native EUR refunds", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const mockFetch: typeof fetch = async (input, init) => {
       calls.push({
@@ -39,50 +39,55 @@ describe("Phase 4 Global Multi-Country Suite (Europe Adyen/PSD2, GDPR Art. 17, E
       fetchImpl: mockFetch
     });
 
-    const primary = await adyen.createPrimaryCharge({
-      amountCents: 5500, // EUR 55.00
+    const input = {
+      amountCents: 5500,
       currency: "EUR",
       identityId: "ident_eu_1",
       eventId: "evt_paris",
       idempotencyKey: "ord_eu_1"
-    });
-    expect(primary.paymentIntentId).toBe("ADYEN_PSP_998877");
-    expect(calls[0]?.url).toContain("checkout-test.adyen.com/v71/payments");
-    expect(
-      (calls[0]?.body.authenticationData as Record<string, unknown>)?.attemptAuthentication
-    ).toBe("always");
-    expect((calls[0]?.body.amount as Record<string, unknown>)?.currency).toBe("EUR");
-
-    const setup = await adyen.createWaitlistSetupIntent({
-      identityId: "ident_eu_2",
-      eventId: "evt_paris"
-    });
-    const reissue = await adyen.chargeOffSession({
-      setupIntentId: setup.setupIntentId,
-      amountCents: 5500,
-      currency: "EUR",
-      identityId: "ident_eu_2",
-      eventId: "evt_paris",
-      idempotencyKey: "reissue_eu_1"
-    });
-    expect(reissue.paymentIntentId).toBe("ADYEN_PSP_998877");
-    expect(calls[1]?.body.shopperInteraction).toBe("ContAuth");
+    };
+    await expect(adyen.createPrimaryCharge(input)).rejects.toThrow(ChargeDeclined);
+    await expect(adyen.createWaitlistSetupIntent(input)).rejects.toThrow(ChargeDeclined);
+    await expect(adyen.chargeOffSession({ ...input, setupIntentId: "unbound" })).rejects.toThrow(ChargeDeclined);
+    await expect(adyen.issueFallbackPayout({ ...input, reason: "fixture" })).rejects.toThrow(PaymentUnconfirmed);
+    expect(calls).toHaveLength(0);
 
     const refund = await adyen.refundOriginalCharge({
-      originalPaymentIntentId: primary.paymentIntentId,
+      originalPaymentIntentId: "ADYEN_PAYMENT",
       amountCents: 5500,
       currency: "EUR",
       idempotencyKey: "ref_eu_1"
     });
     expect(refund.refundId).toBe("ADYEN_PSP_998877");
-    expect(calls[2]?.url).toContain("/payments/ADYEN_PSP_998877/refunds");
+    expect(calls[0]?.url).toContain("checkout-test.adyen.com/v71/payments/ADYEN_PAYMENT/refunds");
+    expect(calls[0]?.body).toMatchObject({ amount: { currency: "EUR", value: 5500 }, reference: "ref_eu_1" });
+  });
+
+  it.each([
+    { resultCode: "Refused", pspReference: "failed" },
+    { resultCode: "Pending", pspReference: "pending" },
+    { pspReference: "unknown" },
+    { resultCode: "Authorised" }
+  ])("rejects Adyen refusal or missing refund confirmation %#", async (body) => {
+    const adyen = new AdyenPaymentAdapter({
+      apiKey: "fixture",
+      merchantAccount: "merchant_eu",
+      fetchImpl: async () => Response.json(body)
+    });
+    await expect(adyen.refundOriginalCharge({
+      originalPaymentIntentId: "ADYEN_PAYMENT",
+      amountCents: 5500,
+      currency: "EUR",
+      idempotencyKey: "ref_fail"
+    })).rejects.toThrow(PaymentUnconfirmed);
   });
 
   it("enforces GDPR Art. 17 right-to-erasure after ticket settlement while retaining immutable financial ledger", async () => {
-    const dbHandle = await createDatabase();
+    const dbHandle = await createDatabase({ sandbox: true });
     handles.push(dbHandle);
     const { app, services } = createApp({
       db: dbHandle.db,
+      demoSandboxMode: true,
       paymentAdapter: new MockPaymentAdapter(),
       identityAdapter: new DefaultIdentityAdapter("gdpr-test-pepper")
     });

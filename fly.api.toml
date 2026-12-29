@@ -10,7 +10,7 @@ primary_region = "nrt"
 [env]
   PORT = "4000"
   PAYMENT_PROVIDER = "mock"
-  SEED_DEMO_DATA = "true"
+  SEED_DEMO_DATA = "false"
 
 [http_service]
   internal_port = 4000

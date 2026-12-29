@@ -89,6 +89,9 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL DEFAULT 'PAID'
 );
 
+-- One confirmed payment cannot fund two orders, even across separate API processes.
+CREATE UNIQUE INDEX IF NOT EXISTS order_payment_once ON orders(payment_provider, payment_intent_id);
+
 CREATE TABLE IF NOT EXISTS tickets (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,

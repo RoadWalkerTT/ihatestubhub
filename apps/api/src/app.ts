@@ -1,6 +1,5 @@
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import { cors } from "hono/cors";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { POLICY_PRESETS, PolicyConfigSchema, type SupportedCurrency } from "@ihatestubhub/core";
@@ -8,7 +7,7 @@ import { isSandboxDatabase, type AppDb } from "./db/client.js";
 import type { DistributedLock, RateLimitMiddlewareProvider } from "./adapters/cache.js";
 import type { ExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
-import { MockPaymentAdapter, type PaymentAdapter } from "./adapters/payment.js";
+import { ChargeDeclined, MockPaymentAdapter, PaymentUnconfirmed, type PaymentAdapter } from "./adapters/payment.js";
 import { InMemoryRateLimiter } from "./middleware/rate-limit.js";
 import { OPENAPI_SPEC } from "./openapi.js";
 import { AnalyticsService } from "./services/analytics.service.js";
@@ -18,8 +17,10 @@ import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import { WebhookService } from "./services/webhook.service.js";
-import { readWallet } from "./services/wallet.js";
-import { resetDemoSandbox } from "./seed.js";
+import {
+  listingView, readEntries, readExchange, readOwnedTickets, readTransfers, readWallet, waitlistView
+} from "./services/wallet.js";
+import { DEMO_PERSONAS, resetDemoSandbox } from "./seed.js";
 
 export interface AppDependencies {
   db: AppDb;
@@ -34,6 +35,7 @@ export interface AppDependencies {
   coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
   demoSandboxMode?: boolean;
+  localDemoSignIn?: boolean;
 }
 
 class HttpError extends Error {
@@ -46,60 +48,82 @@ class HttpError extends Error {
 }
 
 export function createApp(deps: AppDependencies) {
-  const ticketing = new TicketingService(deps.db, deps.paymentAdapter, deps.identityAdapter);
+  const demoSandboxMode = deps.demoSandboxMode === true;
+  const disposableDemo = isSandboxDatabase(deps.db) && deps.paymentAdapter instanceof MockPaymentAdapter;
+  if (demoSandboxMode && !disposableDemo) {
+    throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
+  }
+  const production = process.env.NODE_ENV === "production";
+  // The zero-config local dev server can use seed personas without enabling reset.
+  const demoSignIn = demoSandboxMode || (deps.localDemoSignIn === true && !production && disposableDemo);
+  const paymentAdapter = production && !demoSandboxMode && deps.paymentAdapter instanceof MockPaymentAdapter
+    ? new MockPaymentAdapter({ disabled: true }) : deps.paymentAdapter;
+  const ticketing = new TicketingService(deps.db, paymentAdapter, deps.identityAdapter);
   const exchange = new ExchangeService(
     deps.db,
-    deps.paymentAdapter,
+    paymentAdapter,
     deps.externalIssuerAdapter,
     deps.distributedLock
   );
   const gate = new GateService(deps.db);
   const privacy = new PrivacyService(deps.db);
   const analytics = new AnalyticsService(deps.db);
-  const demoSandboxMode = deps.demoSandboxMode === true;
-  if (demoSandboxMode && (!isSandboxDatabase(deps.db) || !(deps.paymentAdapter instanceof MockPaymentAdapter))) {
-    throw new Error("Sandbox mode requires isolated sandbox storage and mock payments.");
-  }
-  const privateVenue = process.env.NODE_ENV === "production" && !demoSandboxMode;
-  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSandboxMode });
-  const webhooks = new WebhookService(deps.db, deps.webhookSecret);
+  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSignIn });
+  const webhooks = new WebhookService(deps.db, deps.webhookSecret,
+    paymentAdapter instanceof MockPaymentAdapter && (!production || demoSandboxMode) ? "mock-psp" : "stripe");
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
   const app = new Hono();
-  app.use(
-    "*",
-    cors({
-      origin: (origin) => origin || "*",
-      credentials: true
-    })
-  );
-
-  app.onError((err, c) => {
-    if (err instanceof HttpError) {
-      return c.json({ error: err.message }, err.statusCode);
+  // Browser traffic uses the same-origin web proxy. Never reflect arbitrary credentialed origins.
+  app.use("/api/*", async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    const origin = c.req.header("origin");
+    const site = c.req.header("sec-fetch-site");
+    if ((origin !== undefined && origin !== new URL(c.req.url).origin) ||
+        site === "cross-site" || site === "same-site") {
+      throw new HttpError(403, "Cross-origin requests are not allowed.");
     }
-    const message = err instanceof Error ? err.message : "Unexpected server error";
-    return c.json({ error: message }, 400);
+    await next();
   });
 
-  function extractToken(c: Context): string | null {
-    const authHeader = c.req.header("authorization");
-    if (authHeader?.toLowerCase().startsWith("bearer ")) {
-      return authHeader.slice(7).trim();
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: err.message }, err.statusCode);
+    if (err instanceof PaymentUnconfirmed) {
+      return c.json({ error: "Payment not confirmed. Check payment status before retrying." }, 409);
     }
-    return getCookie(c, "fth_session") ?? null;
+    if (err instanceof ChargeDeclined) return c.json({ error: "Payment declined or unavailable." }, 400);
+    if (err.message.startsWith("Delayed reveal lock active:")) {
+      return c.json({ error: "Delayed reveal lock active. Check the event's reveal window." }, 400);
+    }
+    if (err.message.startsWith("GDPR erasure deferred:")) {
+      return c.json({ error: "Erasure deferred until outstanding tickets or offers are settled." }, 400);
+    }
+    // Driver exceptions may contain SQL parameters, personal data or provider credentials.
+    return c.json({ error: "Request could not be completed." }, 400);
+  });
+
+  async function currentSession(c: Context) {
+    const cookie = getCookie(c, "fth_session");
+    const authorization = c.req.header("authorization");
+    const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    if (authorization !== undefined && (!bearer || (cookie && bearer !== cookie))) {
+      throw new HttpError(401, "Invalid or conflicting session credentials.");
+    }
+    const token = bearer ?? cookie;
+    const session = token ? await auth.resolveSession(token) : null;
+    // An old browser tab may now send a different account's shared HttpOnly cookie.
+    // The header can reject that session, never select or authorize another identity.
+    const expected = c.req.header("x-expected-identity-id");
+    if (expected !== undefined && expected !== session?.identity.id) {
+      throw new HttpError(401, "Session changed. Sign in again.");
+    }
+    return session ? { identity: session.identity, token } : null;
   }
 
   async function requireAuth(c: Context) {
-    const token = extractToken(c);
-    if (!token) {
-      throw new HttpError(401, "Authentication required. Sign in via OTP or Passkey first.");
-    }
-    const resolved = await auth.resolveSession(token);
-    if (!resolved) {
-      throw new HttpError(401, "Invalid or expired session token.");
-    }
-    return resolved.identity;
+    const session = await currentSession(c);
+    if (!session) throw new HttpError(401, "A valid session is required.");
+    return session.identity;
   }
 
   async function requireRole(c: Context, allowed: readonly UserRole[]) {
@@ -114,10 +138,10 @@ export function createApp(deps: AppDependencies) {
   }
 
   // Sliding-window anti-abuse rate limits
-  app.use(
-    "/api/auth/*",
-    rateLimiter.middleware({ keyPrefix: "auth", windowMs: 60_000, maxRequests: 60 })
-  );
+  // Sign-out must remain available even after repeated sign-in attempts.
+  for (const path of ["/api/auth/otp/*", "/api/auth/passkey/*"]) {
+    app.use(path, rateLimiter.middleware({ keyPrefix: "auth", windowMs: 60_000, maxRequests: 60 }));
+  }
   app.use(
     "/api/exchange/*",
     rateLimiter.middleware({ keyPrefix: "exchange", windowMs: 60_000, maxRequests: 60 })
@@ -201,31 +225,36 @@ export function createApp(deps: AppDependencies) {
   function setSessionCookie(c: Context, sessionToken: string) {
     setCookie(c, "fth_session", sessionToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: production,
       sameSite: "Lax",
       path: "/",
       maxAge: 7 * 24 * 60 * 60
     });
   }
 
+  function signIn(c: Context, session: Awaited<ReturnType<AuthService["mintSession"]>>) {
+    setSessionCookie(c, session.sessionToken);
+    const cookieOnly = c.req.header("x-session-mode") === "cookie" || c.req.header("sec-fetch-site");
+    return c.json({
+      sessionToken: cookieOnly ? undefined : session.sessionToken,
+      expiresAt: session.expiresAt,
+      identity: sanitizeIdentity(session.identity)
+    });
+  }
+
   // --- Authentication (OTP & Passkey Sessions) ---
   app.post("/api/auth/otp/request", async (c) => {
-    const body = z.object({ email: z.string().email() }).parse(await c.req.json());
+    const body = z.object({ email: z.string().max(254).email() }).parse(await c.req.json());
     const challenge = await auth.requestOtp(body.email);
     return c.json(challenge, 201);
   });
 
   app.post("/api/auth/otp/verify", async (c) => {
     const body = z
-      .object({ challengeId: z.string(), code: z.string().min(6) })
+      .object({ challengeId: z.string().max(64), code: z.string().regex(/^[0-9]{6}$/) })
       .parse(await c.req.json());
-    const session = await auth.verifyOtp(body);
-    setSessionCookie(c, session.sessionToken);
-    return c.json({
-      sessionToken: session.sessionToken,
-      expiresAt: session.expiresAt,
-      identity: sanitizeIdentity(session.identity)
-    });
+    const replaceToken = (await currentSession(c))?.token;
+    return signIn(c, await auth.verifyOtp({ ...body, replaceToken }));
   });
 
   app.post("/api/auth/passkey/register", async (c) => {
@@ -239,27 +268,21 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/auth/passkey/challenge", async (c) => {
-    const body = z.object({ email: z.string().email() }).parse(await c.req.json());
+    const body = z.object({ email: z.string().max(254).email() }).parse(await c.req.json());
     const challenge = await auth.requestPasskeyChallenge(body.email);
     return c.json(challenge, 201);
   });
 
   app.post("/api/auth/passkey/verify", async (c) => {
     const body = z
-      .object({ challengeId: z.string(), signatureHex: z.string().length(128) })
+      .object({ challengeId: z.string().max(64), signatureHex: z.string().regex(/^[0-9a-f]{128}$/i) })
       .parse(await c.req.json());
-    const session = await auth.verifyPasskeyLogin(body);
-    setSessionCookie(c, session.sessionToken);
-    return c.json({
-      sessionToken: session.sessionToken,
-      expiresAt: session.expiresAt,
-      identity: sanitizeIdentity(session.identity)
-    });
+    const replaceToken = (await currentSession(c))?.token;
+    return signIn(c, await auth.verifyPasskeyLogin({ ...body, replaceToken }));
   });
 
   app.get("/api/auth/session", async (c) => {
-    const token = extractToken(c);
-    const session = token ? await auth.resolveSession(token) : null;
+    const session = await currentSession(c);
     return c.json({ identity: session ? sanitizeIdentity(session.identity) : null });
   });
 
@@ -269,8 +292,8 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/auth/logout", async (c) => {
-    const token = extractToken(c);
-    if (token) await auth.revokeSession(token);
+    const session = await currentSession(c);
+    if (session?.token) await auth.revokeSession(session.token);
     deleteCookie(c, "fth_session", { path: "/" });
     return c.json({ loggedOut: true });
   });
@@ -278,21 +301,22 @@ export function createApp(deps: AppDependencies) {
   // --- Identities ---
   app.get("/api/identities", async (c) => {
     // This directory powers the local persona switcher. Never enumerate real accounts.
-    if (privateVenue) return c.json({ identities: [] });
+    if (!demoSignIn) return c.json({ identities: [] });
     const list = await ticketing.listIdentities();
+    const personas = Object.values(DEMO_PERSONAS);
     return c.json({
-      identities: list.map(sanitizeIdentity)
+      identities: list.filter(i => !i.isBanned && personas.includes(i.email))
+        .map(({ id, email, displayName, role }) => ({ id, email, displayName, role }))
     });
   });
 
   app.post("/api/identities", async (c) => {
     const body = z
       .object({
-        email: z.string().email(),
-        displayName: z.string().min(1),
-        phoneNumber: z.string().min(8),
-        govIdToken: z.string().optional(),
-        passkeyRegistered: z.boolean().optional()
+        email: z.string().max(254).email(),
+        displayName: z.string().trim().min(1).max(100),
+        phoneNumber: z.string().min(8).max(32),
+        govIdToken: z.string().max(256).optional()
       })
       .parse(await c.req.json());
 
@@ -336,7 +360,8 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/events/:eventId/lottery", async (c) => {
-    const entries = await ticketing.listLotteryEntries(c.req.param("eventId"));
+    const actor = await requireAuth(c);
+    const entries = await readEntries(deps.db, actor, c.req.param("eventId"));
     return c.json({ entries });
   });
 
@@ -365,7 +390,18 @@ export function createApp(deps: AppDependencies) {
       eventId: c.req.param("eventId"),
       publicBeacon: body.publicBeacon
     });
-    return c.json(result);
+    // Keep the entry order independently verifiable without revealing account IDs.
+    return c.json({
+      ...result,
+      tierProofs: result.tierProofs.map(({ proof, ...tier }) => ({
+        ...tier,
+        proof: {
+          ...proof,
+          winners: proof.winners.map(({ entryId, allocatedQuantity, rank }) => ({ entryId, allocatedQuantity, rank })),
+          waitlistOrder: proof.waitlistOrder.map(({ entryId, requestedQuantity }) => ({ entryId, requestedQuantity }))
+        }
+      }))
+    });
   });
 
   app.post("/api/lottery/:entryId/claim", async (c) => {
@@ -373,9 +409,13 @@ export function createApp(deps: AppDependencies) {
     const entryId = c.req.param("entryId");
     const result = await ticketing.claimLotteryWin({
       lotteryEntryId: entryId,
-      identityId: actor.role === "ORGANIZER_ADMIN" ? undefined : actor.id
+      identityId: actor.id
     });
-    return c.json(result, 201);
+    const { id, subtotalCents, serviceFeeCents, totalChargedCents, paidAt, status } = result.order;
+    return c.json({
+      order: { id, subtotalCents, serviceFeeCents, totalChargedCents, paidAt, status },
+      tickets: result.tickets
+    }, 201);
   });
 
   app.get("/api/wallet", async (c) => {
@@ -385,15 +425,19 @@ export function createApp(deps: AppDependencies) {
 
   // --- Tickets ---
   app.get("/api/tickets", async (c) => {
-    const eventId = c.req.query("eventId");
+    const actor = await requireAuth(c);
     const ownerIdentityId = c.req.query("ownerIdentityId");
-    const list = await ticketing.listTickets({ eventId, ownerIdentityId });
+    if (ownerIdentityId !== undefined && ownerIdentityId !== actor.id) {
+      throw new HttpError(403, "Tickets are only available for the signed-in account.");
+    }
+    const list = await readOwnedTickets(deps.db, actor, c.req.query("eventId"));
     return c.json({ tickets: list });
   });
 
   // --- Face-Value Exchange Pool & Anonymous Waitlist ---
   app.get("/api/events/:eventId/exchange", async (c) => {
-    const state = await exchange.listPoolState(c.req.param("eventId"));
+    const actor = await requireAuth(c);
+    const state = await readExchange(deps.db, actor, c.req.param("eventId"));
     return c.json(state);
   });
 
@@ -411,7 +455,12 @@ export function createApp(deps: AppDependencies) {
       sellerIdentityId: actor.id,
       requestedPriceCents: body.requestedPriceCents
     });
-    return c.json(result, 201);
+    const { listing, matchOutcome } = result;
+    return c.json({
+      listing: listingView(listing),
+      matchOutcome: matchOutcome.listingId === listing.id
+        ? { matched: matchOutcome.matched, mode: matchOutcome.mode } : { matched: false }
+    }, 201);
   });
 
   app.post("/api/exchange/listings/:listingId/withdraw", async (c) => {
@@ -440,7 +489,12 @@ export function createApp(deps: AppDependencies) {
       requestedQuantity: body.requestedQuantity,
       autoBuy: body.autoBuy
     });
-    return c.json(result, 201);
+    const { waitlistEntry, matchOutcome } = result;
+    return c.json({
+      waitlistEntry: waitlistView(waitlistEntry),
+      matchOutcome: matchOutcome.waitlistEntryId === waitlistEntry.id
+        ? { matched: matchOutcome.matched, mode: matchOutcome.mode } : { matched: false }
+    }, 201);
   });
 
   app.post("/api/waitlist/:entryId/claim", async (c) => {
@@ -449,12 +503,14 @@ export function createApp(deps: AppDependencies) {
       waitlistEntryId: c.req.param("entryId"),
       buyerIdentityId: actor.id
     });
-    return c.json({ outcome });
+    const { matched, mode, newTicketId, buyerOrderId } = outcome;
+    return c.json({ outcome: { matched, mode, newTicketId, buyerOrderId } });
   });
 
   // --- Controlled Direct Transfers (US 6-State Compliance) ---
   app.get("/api/events/:eventId/transfers", async (c) => {
-    const transfers = await exchange.listTransfers(c.req.param("eventId"));
+    const actor = await requireAuth(c);
+    const transfers = await readTransfers(deps.db, actor, c.req.param("eventId"));
     return c.json({ transfers });
   });
 
@@ -463,7 +519,7 @@ export function createApp(deps: AppDependencies) {
     const body = z
       .object({
         ticketId: z.string(),
-        toEmail: z.string().email()
+        toEmail: z.string().max(254).email()
       })
       .parse(await c.req.json());
     const transfer = await exchange.initiateControlledTransfer({
@@ -471,7 +527,8 @@ export function createApp(deps: AppDependencies) {
       fromIdentityId: actor.id,
       toEmail: body.toEmail
     });
-    return c.json({ transfer }, 201);
+    const { id, ticketId, fromIdentityId, status, expiresAt } = transfer;
+    return c.json({ transfer: { id, ticketId, fromIdentityId, status, expiresAt } }, 201);
   });
 
   app.post("/api/transfers/:transferId/accept", async (c) => {
@@ -480,7 +537,8 @@ export function createApp(deps: AppDependencies) {
       transferId: c.req.param("transferId"),
       recipientIdentityId: actor.id
     });
-    return c.json(result);
+    const { orderId, parentTicketId, ...newTicket } = result.newTicket;
+    return c.json({ newTicket: { ...newTicket, orderId: null } });
   });
 
   // --- Open FairPass Credentials & Offline Gate Scanner ---
@@ -501,7 +559,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/events/:eventId/gate/bundle", async (c) => {
-    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const bundle = await gate.getOfflineGateBundle(c.req.param("eventId"));
     return c.json(bundle);
   });
@@ -578,9 +636,14 @@ export function createApp(deps: AppDependencies) {
 
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
-    if (privateVenue) await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
-    return c.json(telemetry);
+    return c.json({
+      ...telemetry,
+      recentAuditTrail: telemetry.recentAuditTrail.map(({ id, action, createdAt }) => ({
+        id, action, createdAt, actorIdentityId: null, ticketId: null, metadata: {}
+      }))
+    });
   });
 
   return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks } };

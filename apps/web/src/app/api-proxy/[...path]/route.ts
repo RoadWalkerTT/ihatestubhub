@@ -4,12 +4,20 @@ import type { NextRequest } from "next/server";
 export const dynamic = "force-dynamic";
 
 async function forward(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  // Check the browser-facing origin here, before forwarding to an internal host.
+  const site = req.headers.get("sec-fetch-site");
+  const origin = req.headers.get("origin");
+  if ((site && site !== "same-origin" && site !== "none") ||
+      (origin && origin !== req.nextUrl.protocol + "//" + req.headers.get("host"))) {
+    return Response.json({ error: "Cross-origin request denied" }, { status: 403 });
+  }
   const { path } = await context.params;
   const upstreamBase = resolveUpstreamBase();
   const targetUrl = `${upstreamBase}/${path.join("/")}${req.nextUrl.search}`;
 
   const headers = new Headers();
-  for (const key of ["authorization", "cookie", "content-type", "x-forwarded-for", "stripe-signature"]) {
+  for (const key of ["authorization", "cookie", "content-type", "x-forwarded-for", "stripe-signature",
+    "x-expected-identity-id", "x-session-mode", "sec-fetch-site"]) {
     const val = req.headers.get(key);
     if (val) headers.set(key, val);
   }
@@ -35,7 +43,7 @@ async function forward(req: NextRequest, context: { params: Promise<{ path: stri
     );
   }
 
-  const outHeaders = new Headers();
+  const outHeaders = new Headers({ "cache-control": "private, no-store" });
   const contentType = upstreamRes.headers.get("content-type");
   if (contentType) outHeaders.set("content-type", contentType);
   const rateRemain = upstreamRes.headers.get("x-ratelimit-remaining");

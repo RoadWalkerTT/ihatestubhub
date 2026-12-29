@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { api, type EventRecord, type TicketRecord } from "@/lib/api";
+import type { Api, EventRecord, TicketRecord } from "@/lib/api";
 import type { UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, WalletIcon } from "./Icons";
 
@@ -53,11 +53,12 @@ function download(pass: Pass, event: EventRecord, ticket: TicketRecord, t: UiStr
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
+export function LivePass({ t, ticket, event, demo, issueFairPass, onIssued, onSell }: {
   t: UiStrings;
   ticket: TicketRecord;
   event: EventRecord;
   demo: boolean;
+  issueFairPass: Api["issueFairPass"];
   onIssued: (token: string, eventId: string) => void;
   onSell: (() => void) | undefined;
 }) {
@@ -90,7 +91,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
     let timer: ReturnType<typeof setTimeout>;
     async function issue() {
       try {
-        const result = await api.issueFairPass(ticket.id, bypass);
+        const result = await issueFairPass(ticket.id, bypass);
         if (cancelled) return;
         const url = await QRCode.toDataURL(result.token, { width: 320, margin: 2 });
         if (cancelled) return;
@@ -113,7 +114,7 @@ export function LivePass({ t, ticket, event, demo, onIssued, onSell }: {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [unlocked, ticket.id, ticket.credentialVersion, event.id, bypass, ttl, onIssued]);
+  }, [unlocked, ticket.id, ticket.credentialVersion, event.id, bypass, ttl, issueFairPass, onIssued]);
 
   const seconds = pass ? Math.max(0, Math.ceil((pass.expires - now) / 1000)) : 0;
   const active = unlocked && pass && seconds > 0 ? pass : null;
