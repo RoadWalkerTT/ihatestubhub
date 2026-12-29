@@ -1,6 +1,6 @@
 # P0.1 payment, ticket and account safety
 
-**Beta status** — Use synthetic accounts in a disposable demo. Live collection is closed. The next milestone is email sign-in and staff assignments for a single organizer. Read the [roadmap](../ROADMAP.md) before planning a pilot.
+**Beta status** — Use synthetic accounts in a disposable demo. Live collection is closed. See the [sign-in and staff access guide](STAFF_ACCESS.md) for the subsequent beta changes. Read the [roadmap](../ROADMAP.md) before planning a pilot.
 
 ## What happens on a claim
 
@@ -36,7 +36,7 @@ FROM (
 
 - The server allows simulated charging only in the isolated in-memory demo. Use `SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api` with mock payments, no database URL and no persistent PGlite directory. An unconfigured local development server also supports sample accounts without reset. Treat a public demo as shared. Anyone with access can use its demo identities.
 - With a persistent database, disable seeding and the demo. Mock charging is unavailable. The beta server rejects live payment settings, missing provider configuration and unknown providers. Stripe accepts test credentials only. Adyen and TapPay have sandbox refund adapters only. Their checkout, setup, auto-buy and live fallback payouts are unavailable.
-- There is no hosted payment completion, end-user reconciliation screen, automated repair for `SETTLING`, or production email delivery yet. Do not take real orders. Payment service calls and database commits are separate operations. Provider idempotency windows are finite. Never generate a new key to retry an unresolved charge.
+- There is no hosted payment completion, end-user reconciliation screen, or automated repair for `SETTLING` yet. Do not take real orders. Payment service calls and database commits are separate operations. Provider idempotency windows are finite. Never generate a new key to retry an unresolved charge.
 - For an unresolved test, compare the original purchase key, provider status, amount, currency, order and ticket count privately. Keep the reservation locked while any charge outcome is unknown. Do not paste payment references, credentials, addresses, receipts or ticket codes into public reports.
 
 ## Account boundaries
@@ -77,4 +77,4 @@ The artifact check inspects actual offline npm packages for the API, core and br
 | Terraform mock plans | Google Cloud 2, AWS 1 and Azure 2 passed without provisioning |
 | Local artifact check | Inspected 128 compiled files, 17 public and static browser files and 132 entries in three npm archives |
 
-These results apply to the local beta changes. Remote CI, live mail, external payment providers, physical scanners, prior releases and third-party copies remain unverified in this run.
+These results cover P0.1. GitHub Actions run 50 subsequently passed both jobs on the P0.1 branch, including all 25 steps. Real mail, external payment providers, physical scanners, prior releases and third-party copies remain outside these checks.

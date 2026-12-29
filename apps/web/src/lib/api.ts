@@ -8,6 +8,8 @@ import {
 // Keep the browser on the first-party proxy. The session cookie stays HttpOnly.
 export const API_BASE = "/api-proxy";
 
+export class AccessDenied extends Error {}
+
 export function createApi(expectedIdentityId: string | undefined, controller: AbortController) {
   const { signal } = controller;
   const headers: Record<string, string> = {
@@ -25,6 +27,7 @@ export function createApi(expectedIdentityId: string | undefined, controller: Ab
     });
     if (res.status === 401 && expectedIdentityId) controller.abort();
     signal.throwIfAborted();
+    if (res.status === 403) throw new AccessDenied("Access denied.");
     const data = (await res.json()) as T & { error?: string; reasonCode?: string; reasonMessage?: string };
     signal.throwIfAborted();
     if (!res.ok) {
@@ -38,6 +41,19 @@ export function createApi(expectedIdentityId: string | undefined, controller: Ab
 
 export type Api = ReturnType<typeof createApi>;
 
+export interface GateAssignment {
+  id: string;
+  eventId: string;
+  gateId: string;
+  status: "PENDING" | "ACTIVE";
+  expiresAt: string;
+}
+
+export interface StaffAssignment extends Omit<GateAssignment, "status"> {
+  email: string;
+  status: GateAssignment["status"] | "EXPIRED" | "REVOKED";
+}
+
 export interface HealthStatus {
   status: string;
   service: string;
@@ -47,6 +63,7 @@ export interface HealthStatus {
   coordinator: "redis" | "memory";
   paymentProvider: string;
   demoSandboxMode?: boolean;
+  emailSignInEnabled?: boolean;
   presets: string[];
 }
 
@@ -218,6 +235,19 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
     ),
   logout: () => request<{ loggedOut: boolean }>("/api/auth/logout", { method: "POST" }),
 
+  myAssignments: () => request<{ assignments: GateAssignment[] }>("/api/staff/me"),
+  acceptInvitation: (id: string) =>
+    request<{ assignment: GateAssignment }>(`/api/staff/${encodeURIComponent(id)}/accept`, { method: "POST" }),
+  listStaff: (eventId: string) =>
+    request<{ assignments: StaffAssignment[] }>(`/api/events/${encodeURIComponent(eventId)}/staff`),
+  inviteStaff: (eventId: string, email: string, gateId: string) =>
+    request<{ assignment: StaffAssignment }>(`/api/events/${encodeURIComponent(eventId)}/staff`, {
+      method: "POST", body: JSON.stringify({ email, gateId })
+    }),
+  revokeStaff: (eventId: string, id: string) =>
+    request<{ revoked: true }>(`/api/events/${encodeURIComponent(eventId)}/staff/${encodeURIComponent(id)}/revoke`,
+      { method: "POST" }),
+
   // --- Identities & Events ---
   listIdentities: () => request<{ identities: DemoPersona[] }>("/api/identities"),
   registerIdentity: (payload: {
@@ -334,7 +364,7 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
     }),
   syncOfflineGateBatch: (
     eventId: string,
-    scans: Array<{ token: string; gateId: string; scannedAtUnixSec: number }>
+    scans: Array<{ assignmentId?: string; token: string; gateId: string; scannedAtUnixSec: number }>
   ) =>
     request<{
       syncedCount: number;

@@ -18,6 +18,7 @@ import type { QueuedOfflineScan } from "@/lib/useOfflineQueue";
 interface VenueOpsViewProps {
   t: UiStrings;
   events: EventRecord[];
+  allowedGates: string[];
   selectedEventId: string;
   onSelectEventId: (eventId: string) => void;
   sessionIdentity: IdentityRecord | null;
@@ -55,6 +56,7 @@ function formatMetaValue(key: string, val: unknown, currency: string, intlLocale
 export function VenueOpsView({
   t,
   events,
+  allowedGates,
   selectedEventId,
   onSelectEventId,
   sessionIdentity,
@@ -82,17 +84,32 @@ export function VenueOpsView({
   const [opsTab, setOpsTab] = useState<"scanner" | "analytics">(sessionIdentity?.role === "ORGANIZER_ADMIN" ? "analytics" : "scanner");
   const [beacon, setBeacon] = useState("drand-public-beacon-20261220");
   const [cameraActive, setCameraActive] = useState(false);
-  const [gateId, setGateId] = useState("GATE-1");
-  const staff = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN";
-  const gateKey = staff ? "fairfirst.gateId.v2:" + sessionIdentity.id : null;
-  const canRecord = staff && !busy && !cameraActive && gateId.trim().length > 0;
-  useEffect(() => {
+  const organizer = sessionIdentity?.role === "ORGANIZER_ADMIN";
+  const staff = !!sessionIdentity && (organizer || allowedGates.length > 0);
+  const editable = organizer || (demo && staff);
+  const gateKey = editable ? "fairfirst.gateId.v2:" + sessionIdentity.id : null;
+  const [gateId, setGateId] = useState(() => {
     try {
-      if (gateKey) setGateId(sessionStorage.getItem(gateKey) || "GATE-1");
+      const saved = gateKey && sessionStorage.getItem(gateKey);
+      if (saved && (organizer || allowedGates.includes(saved))) return saved;
     } catch {
       // The gate label can still be used for this session.
     }
-  }, [gateKey]);
+    return organizer || allowedGates.includes("GATE-1") ? "GATE-1" : allowedGates[0] ?? "";
+  });
+  const allowed = organizer || allowedGates.includes(gateId.trim());
+  const canRecord = staff && allowed && !busy && !cameraActive && /^[A-Z0-9_-]{1,40}$/.test(gateId.trim());
+
+  function chooseGate(value: string) {
+    const gate = value.toUpperCase();
+    setGateId(gate);
+    onChangeScannerToken("");
+    try {
+      if (gateKey) sessionStorage.setItem(gateKey, gate.trim());
+    } catch {
+      // Storage can be unavailable on a managed device.
+    }
+  }
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const cameraCallbacks = useRef({ onChangeScannerToken, onNotify });
   useEffect(() => {
@@ -192,7 +209,7 @@ export function VenueOpsView({
         <div className="segmented-control">
           <button
             type="button"
-            disabled={!staff}
+            disabled={!organizer}
             className={`seg-btn ${opsTab === "analytics" ? "active" : ""}`}
             onClick={() => { setCameraActive(false); setOpsTab("analytics"); }}
           >
@@ -240,22 +257,20 @@ export function VenueOpsView({
               <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{t.scannerDesc}</p>
 
               {!staff && <strong style={{ fontSize: 13 }}>{t.staffRequired}</strong>}
-              <label className="row-wrap">
+              {staff && <label className="row-wrap">
                 <strong>{t.gateLabel}</strong>
-                <input
-                  className="field-input" maxLength={64} style={{ flex: 1, minWidth: 100 }}
-                  value={gateId} disabled={busy || cameraActive}
-                  onChange={e => {
-                    setGateId(e.target.value);
-                    onChangeScannerToken("");
-                    try {
-                      if (gateKey) sessionStorage.setItem(gateKey, e.target.value.trim());
-                    } catch {
-                      // Storage can be unavailable on a managed device.
-                    }
-                  }}
-                />
-              </label>
+                {!editable && allowedGates.length > 1 ? (
+                  <select data-assigned-gates className="field-input" value={gateId}
+                    disabled={busy || cameraActive} onChange={e => chooseGate(e.target.value)}>
+                    {allowedGates.map(gate => <option key={gate}>{gate}</option>)}
+                  </select>
+                ) : (
+                  <input className="field-input" maxLength={40} style={{ flex: 1, minWidth: 100 }}
+                    value={gateId} disabled={busy || cameraActive} readOnly={!editable}
+                    aria-invalid={!allowed} onChange={e => chooseGate(e.target.value)} />
+                )}
+              </label>}
+              {editable && !organizer && <p className="access-note">{allowedGates.join(" · ")}</p>}
               {cameraActive && (
                 <video
                   ref={videoRef}
@@ -291,7 +306,7 @@ export function VenueOpsView({
                 <button
                   type="button"
                   className="pill-btn navy sm"
-                  disabled={busy || cameraActive || !gateBundle || !scannerToken.trim()}
+                  disabled={!canRecord || !gateBundle || !scannerToken.trim()}
                   onClick={onOfflineVerify}
                 >
                   {t.offlineVerifyBtn}
@@ -419,7 +434,7 @@ export function VenueOpsView({
       )}
 
       {/* TAB B: ANTI-SCALPING TELEMETRY, LOTTERY ADMIN & COMPLIANCE */}
-      {opsTab === "analytics" && telemetry && selectedEvent && (
+      {organizer && opsTab === "analytics" && telemetry && selectedEvent && (
         <div>
           <div className="kpi-grid">
             <div className="kpi-card">

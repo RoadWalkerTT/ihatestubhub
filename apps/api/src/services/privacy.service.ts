@@ -5,6 +5,7 @@ import {
   authChallenges,
   authSessions,
   identities,
+  staffAssignments,
   ticketAuditEvents,
   tickets,
   ticketTransfers,
@@ -50,6 +51,8 @@ export class PrivacyService {
         ]))).limit(1);
       if (ticket || offer) throw new Error("GDPR erasure deferred: outstanding tickets or offers.");
 
+      await tx.update(staffAssignments).set({ status: "REVOKED", revokedAt: now })
+        .where(and(eq(staffAssignments.identityId, ident.id), inArray(staffAssignments.status, ["PENDING", "ACTIVE"])));
       await tx.update(waitlistEntries).set({ autoBuySetupIntentId: null })
         .where(eq(waitlistEntries.identityId, ident.id));
 
@@ -68,6 +71,9 @@ export class PrivacyService {
       await tx
         .update(identities)
         .set({
+          // Only a completed erasure retires the role. A suspended organizer
+          // must still prevent bootstrapping a second administrator.
+          role: "FAN",
           email: scrubbedEmail,
           displayName: "[ERASED PER GDPR ART. 17]",
           phoneHash: scrubbedPhoneHash,

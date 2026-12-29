@@ -1660,3 +1660,59 @@ a:focus-visible {
   .site-footer > div { align-items: start; flex-direction: column; }
   .site-footer ul:first-of-type { margin-left: 0; }
 }
+
+/* Account sign-in and event-specific staff access */
+.access-panel {
+  margin-top: 22px;
+}
+.account-grid .account-row,
+.access-panel .account-row {
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.access-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 0;
+}
+.access-form .field-input,
+.access-form .field-select {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 400;
+}
+.access-note,
+.access-form [role="alert"] {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.access-form [role="alert"] {
+  color: #991b1b;
+}
+.access-grid {
+  display: grid;
+  align-items: end;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.8fr) auto;
+}
+@media (max-width: 960px) {
+  .access-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .access-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.email-entry {
+  width: min(100%, 450px);
+  margin: 0 auto;
+}
+.account-grid .access-panel {
+  margin-top: 0;
+}

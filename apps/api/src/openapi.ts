@@ -2,6 +2,21 @@
  * Machine-readable OpenAPI 3.1 specification for the ihatestubhub API.
  * Served live at GET /openapi.json for mobile SDK & external ticketer client generation.
  */
+const security = [{ bearerAuth: [] }, { cookieAuth: [] }];
+const eventPath = { name: "eventId", in: "path", required: true, schema: { type: "string" } };
+const assignmentPath = { name: "id", in: "path", required: true, schema: { type: "string" } };
+const emailField = { type: "string", format: "email", maxLength: 254 };
+const gateField = { type: "string", pattern: "^[A-Za-z0-9_-]{1,40}$" };
+const authErrors = {
+  "401": { description: "Missing, stale or revoked session" },
+  "403": { description: "Missing event, gate or organizer access" }
+};
+function jsonBody(properties: Record<string, unknown>) {
+  return { required: true, content: { "application/json": {
+    schema: { type: "object", properties, required: Object.keys(properties) }
+  } } };
+}
+
 export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
@@ -67,10 +82,18 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/auth/otp/request": {
-      post: { summary: "Request time-limited 6-digit OTP verification challenge" }
+      post: {
+        summary: "Request a six-digit email code. Resend after 60 seconds.",
+        requestBody: jsonBody({ email: emailField }),
+        responses: { "201": { description: "Opaque challengeId and expiresAt, independent of account or delivery status" } }
+      }
     },
     "/api/auth/otp/verify": {
-      post: { summary: "Verify OTP and replace the current browser session" }
+      post: {
+        summary: "Use a code once within ten minutes and five attempts to replace the browser session",
+        requestBody: jsonBody({ challengeId: { type: "string" }, code: { type: "string", pattern: "^[0-9]{6}$" } }),
+        responses: { "200": { description: "Session issued" }, "400": { description: "Invalid or expired code" } }
+      }
     },
     "/api/auth/passkey/register": {
       post: {
@@ -169,19 +192,50 @@ export const OPENAPI_SPEC = {
         security: [{ bearerAuth: [] }, { cookieAuth: [] }]
       }
     },
+    "/api/staff/me": {
+      get: { summary: "My pending invitations and active assignments", security,
+        responses: { "200": { description: "Assignment ID, event, gate, status and invitation expiration" }, ...authErrors } }
+    },
+    "/api/staff/{id}/accept": {
+      post: { summary: "Accept an invitation as its signed-in recipient", security, parameters: [assignmentPath],
+        responses: { "200": { description: "Active assignment" }, "409": { description: "Invitation unavailable" }, ...authErrors } }
+    },
+    "/api/events/{eventId}/staff": {
+      parameters: [eventPath],
+      get: { summary: "Organizer roster for one event", security,
+        responses: { "200": { description: "Assignments and recipient addresses" }, ...authErrors } },
+      post: { summary: "Invite an operator for one event and gate for acceptance within 48 hours", security,
+        requestBody: jsonBody({ email: emailField, gateId: gateField }),
+        responses: { "201": { description: "Invitation recorded" }, "409": { description: "Invitation unavailable" },
+          "503": { description: "Email unavailable" }, ...authErrors } }
+    },
+    "/api/events/{eventId}/staff/{id}/revoke": {
+      post: { summary: "Revoke a pending or active gate assignment", security, parameters: [eventPath, assignmentPath],
+        responses: { "200": { description: "Revoked" }, "409": { description: "Assignment unavailable" }, ...authErrors } }
+    },
     "/api/events/{eventId}/gate/bundle": {
-      get: { summary: "Staff event verification bundle and revocation list", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
+      get: { summary: "Event verification bundle for assigned operators and organizers", security, parameters: [eventPath],
+        responses: { "200": { description: "Verification data and revocations for one event" }, ...authErrors } }
     },
     "/api/events/{eventId}/gate/checkin": {
       post: {
-        summary: "Verify FairPass and commit gate check-in with signed receipt (GATE_STAFF or ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+        summary: "Check in with an active event and gate assignment or organizer access",
+        parameters: [eventPath], requestBody: jsonBody({ token: { type: "string", minLength: 10, maxLength: 4096 }, gateId: gateField }),
+        security, responses: { "200": { description: "Admitted with signed receipt" },
+          "409": { description: "Entry denied" }, ...authErrors }
       }
     },
     "/api/events/{eventId}/gate/sync-batch": {
       post: {
-        summary: "Reconcile batched offline gate scans and audit cross-gate collisions (GATE_STAFF or ORGANIZER_ADMIN)",
-        security: [{ bearerAuth: [] }, { cookieAuth: [] }]
+        summary: "Sync up to 200 scans. Operators must provide the current assignmentId per scan.",
+        parameters: [eventPath], requestBody: jsonBody({ scans: { type: "array", minItems: 1, maxItems: 200, items: {
+          type: "object", required: ["token", "gateId", "scannedAtUnixSec"],
+          properties: { token: { type: "string", minLength: 10, maxLength: 4096 }, gateId: gateField,
+            assignmentId: { type: "string", minLength: 1, maxLength: 64, description: "Required except for organizers" },
+            scannedAtUnixSec: { type: "integer", minimum: 1, description: "During the grant and at most 60 seconds ahead of server time" } }
+        } } }),
+        security, responses: { "200": { description: "Per-scan outcomes in submission order" },
+          "400": { description: "Invalid batch" }, ...authErrors }
       }
     },
     "/api/admin/jobs/expire-offers": {
@@ -206,7 +260,8 @@ export const OPENAPI_SPEC = {
       }
     },
     "/api/events/{eventId}/telemetry": {
-      get: { summary: "Venue telemetry and audit ledger for staff", security: [{ bearerAuth: [] }, { cookieAuth: [] }] }
+      get: { summary: "Venue telemetry and audit ledger for organizers", security, parameters: [eventPath],
+        responses: { "200": { description: "Venue telemetry" }, ...authErrors } }
     }
   }
 } as const;

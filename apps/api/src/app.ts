@@ -13,6 +13,10 @@ import { OPENAPI_SPEC } from "./openapi.js";
 import { AnalyticsService } from "./services/analytics.service.js";
 import { AuthService, type UserRole } from "./services/auth.service.js";
 import { ExchangeService } from "./services/exchange.service.js";
+import type { MailDelivery } from "./adapters/mail.js";
+import {
+  gateLabel, InvitationUnavailable, MailUnavailable, StaffAccessDenied, staffEmail, StaffService
+} from "./services/staff.service.js";
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
@@ -36,6 +40,7 @@ export interface AppDependencies {
   webhookSecret?: string;
   demoSandboxMode?: boolean;
   localDemoSignIn?: boolean;
+  mail?: MailDelivery;
 }
 
 class HttpError extends Error {
@@ -68,7 +73,9 @@ export function createApp(deps: AppDependencies) {
   const gate = new GateService(deps.db);
   const privacy = new PrivacyService(deps.db);
   const analytics = new AnalyticsService(deps.db);
-  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSignIn });
+  const mail = isSandboxDatabase(deps.db) ? undefined : deps.mail;
+  const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSignIn, mail });
+  const staffAccess = new StaffService(deps.db, mail, demoSignIn);
   const webhooks = new WebhookService(deps.db, deps.webhookSecret,
     paymentAdapter instanceof MockPaymentAdapter && (!production || demoSandboxMode) ? "mock-psp" : "stripe");
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
@@ -88,6 +95,9 @@ export function createApp(deps: AppDependencies) {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.statusCode);
+    if (err instanceof StaffAccessDenied) return c.json({ error: "This event or gate is not assigned." }, 403);
+    if (err instanceof InvitationUnavailable) return c.json({ error: "The staff invitation is unavailable." }, 409);
+    if (err instanceof MailUnavailable) return c.json({ error: "Email delivery is unavailable." }, 503);
     if (err instanceof PaymentUnconfirmed) {
       return c.json({ error: "Payment not confirmed. Check payment status before retrying." }, 409);
     }
@@ -153,6 +163,7 @@ export function createApp(deps: AppDependencies) {
       service: "ihatestubhub-api",
       version: OPENAPI_SPEC.info.version,
       authMode: "session-otp-passkey",
+      emailSignInEnabled: !!mail,
       dbDriver: deps.dbDriver ?? "pglite",
       coordinator: deps.coordinatorDriver ?? "memory",
       paymentProvider: deps.paymentAdapter.providerName,
@@ -541,6 +552,35 @@ export function createApp(deps: AppDependencies) {
     return c.json({ newTicket: { ...newTicket, orderId: null } });
   });
 
+  // The organizer manages the installation. Staff authority is always scoped to a grant.
+  app.get("/api/staff/me", async c => {
+    const actor = await requireAuth(c);
+    return c.json({ assignments: await staffAccess.mine(actor.id) });
+  });
+
+  app.post("/api/staff/:id/accept", async c => {
+    const actor = await requireAuth(c);
+    return c.json({ assignment: await staffAccess.accept(actor.id, c.req.param("id")) });
+  });
+
+  app.get("/api/events/:eventId/staff", async c => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json({ assignments: await staffAccess.roster(c.req.param("eventId")) });
+  });
+
+  app.post("/api/events/:eventId/staff",
+    rateLimiter.middleware({ keyPrefix: "staff-invite", windowMs: 60_000, maxRequests: 20 }), async c => {
+      const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+      const { email, gateId } = z.object({ email: staffEmail, gateId: gateLabel }).strict().parse(await c.req.json());
+      const assignment = await staffAccess.invite(actor.id, c.req.param("eventId")!, email, gateId);
+      return c.json({ assignment }, 201);
+    });
+
+  app.post("/api/events/:eventId/staff/:id/revoke", async c => {
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json(await staffAccess.revoke(actor.id, c.req.param("eventId"), c.req.param("id")));
+  });
+
   // --- Open FairPass Credentials & Offline Gate Scanner ---
   app.post("/api/tickets/:ticketId/fairpass", async (c) => {
     const actor = await requireAuth(c);
@@ -559,50 +599,48 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/events/:eventId/gate/bundle", async (c) => {
-    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
-    const bundle = await gate.getOfflineGateBundle(c.req.param("eventId"));
+    const actor = await requireAuth(c);
+    const eventId = c.req.param("eventId");
+    const bundle = await staffAccess.withGateAccess(actor.id, eventId, { kind: "bundle" },
+      service => service.getOfflineGateBundle(eventId));
     return c.json(bundle);
   });
 
   app.post("/api/events/:eventId/gate/checkin", async (c) => {
-    const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    const staff = await requireAuth(c);
+    const eventId = c.req.param("eventId");
     const body = z
       .object({
-        token: z.string().min(10),
-        gateId: z.string().trim().min(1).max(64).default("GATE-NORTH-01")
+        token: z.string().min(10).max(4096),
+        gateId: gateLabel
       })
       .parse(await c.req.json());
 
-    const result = await gate.checkInAtGate({
-      staffId: staff.id,
-      eventId: c.req.param("eventId"),
-      token: body.token,
-      gateId: body.gateId
-    });
+    const result = await staffAccess.withGateAccess(staff.id, eventId, { kind: "online", gateId: body.gateId },
+      service => service.checkInAtGate({ staffId: staff.id, eventId, token: body.token, gateId: body.gateId }));
     return c.json(result, result.admitted ? 200 : 409);
   });
 
   app.post("/api/events/:eventId/gate/sync-batch", async (c) => {
-    const staff = await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    const staff = await requireAuth(c);
+    const eventId = c.req.param("eventId");
     const body = z
       .object({
         scans: z
           .array(
             z.object({
-              token: z.string().min(10),
-              gateId: z.string().trim().min(1).max(64),
-              scannedAtUnixSec: z.number().int().positive()
+              token: z.string().min(10).max(4096),
+              gateId: gateLabel,
+              assignmentId: z.string().min(1).max(64).optional(),
+              scannedAtUnixSec: z.number().int().positive().max(Math.floor(Date.now() / 1000) + 60)
             })
           )
-          .min(1)
+          .min(1).max(200)
       })
       .parse(await c.req.json());
 
-    const summary = await gate.syncOfflineCheckInBatch({
-      staffId: staff.id,
-      eventId: c.req.param("eventId"),
-      scans: body.scans
-    });
+    const summary = await staffAccess.withGateAccess(staff.id, eventId, { kind: "batch", scans: body.scans },
+      service => service.syncOfflineCheckInBatch({ staffId: staff.id, eventId, scans: body.scans }));
     return c.json(summary);
   });
 
@@ -636,7 +674,7 @@ export function createApp(deps: AppDependencies) {
 
   // --- Organizer Anti-Scalping Telemetry & Audit Trail ---
   app.get("/api/events/:eventId/telemetry", async (c) => {
-    await requireRole(c, ["GATE_STAFF", "ORGANIZER_ADMIN"]);
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
     const telemetry = await analytics.getEventTelemetry(c.req.param("eventId"));
     return c.json({
       ...telemetry,
@@ -646,5 +684,5 @@ export function createApp(deps: AppDependencies) {
     });
   });
 
-  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks } };
+  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks, staffAccess } };
 }

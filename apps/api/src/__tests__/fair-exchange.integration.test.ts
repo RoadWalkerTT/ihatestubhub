@@ -28,7 +28,7 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
       identityAdapter,
       externalIssuerAdapter
     });
-    return { app, services, paymentAdapter, externalIssuerAdapter };
+    return { app, services, paymentAdapter, externalIssuerAdapter, db: dbHandle.db };
   }
 
   it("blocks VoIP burner numbers and duplicate identities", async () => {
@@ -376,8 +376,8 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
   });
 
   it("seeds demo scenarios and serves HTTP API endpoints cleanly", async () => {
-    const { app, services } = await setup();
-    await seedDemoData({ ticketing: services.ticketing, exchange: services.exchange });
+    const { app, services, db } = await setup();
+    await seedDemoData({ db, ticketing: services.ticketing, exchange: services.exchange });
 
     const healthRes = await app.request("/health");
     expect(healthRes.status).toBe(200);
@@ -390,8 +390,8 @@ describe("Fair-Value Exchange & Anti-Scalping Integration Suite (PostgreSQL / PG
     const bananaEvent = eventsJson.events.find((e) => e.slug === "banana-ball-savannah-2026");
     expect(bananaEvent).toBeDefined();
 
-    const staff = (await services.ticketing.listIdentities()).find(i => i.role === "GATE_STAFF")!;
-    const session = await services.auth.mintSession(staff.id);
+    const admin = (await services.ticketing.listIdentities()).find(i => i.role === "ORGANIZER_ADMIN")!;
+    const session = await services.auth.mintSession(admin.id);
     const telRes = await app.request(`/api/events/${bananaEvent!.id}/telemetry`, {
       headers: { authorization: "Bearer " + session.sessionToken }
     });

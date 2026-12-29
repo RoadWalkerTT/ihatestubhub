@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### P0.2 beta
+- Add manual six-digit email sign-in, expiry, resend and attempt limits, a private simulated inbox and an optional server-side Resend adapter. The isolated demo sends no email.
+- Add [first organizer setup and gate assignments](docs/STAFF_ACCESS.md). Invite individual staff, accept within 48 hours, revoke pending or active access and restrict rosters and telemetry to organizers.
+- Check every admission against the event and gate, bind staff queues to their original assignment and lock tickets consistently during overlapping batch sync. Keep rejected scans for review.
+- Test login, staff permissions, stale responses and concurrent operations with PGlite, PostgreSQL and Chromium.
+
 ### P0.1 beta
 - Verify charge evidence before issuing paid tickets and bind a payment reference to one order. Commit claims, inventory, tickets and audit together. Hold ambiguous exchanges for reconciliation and release seller refunds after the swap commits.
 - Scope ticket, transfer and exchange responses to the signed-in account. Rotate sessions, reject stale requests and separate offline scans by operator and event.

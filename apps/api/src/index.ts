@@ -1,6 +1,7 @@
 import { parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createMailDelivery } from "./adapters/mail.js";
 import { createPaymentAdapter } from "./adapters/configured-payment.js";
 import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
@@ -24,7 +25,8 @@ async function main() {
       throw new Error("Cloud deployments require DATABASE_URL and REDIS_URL.");
     }
   }
-  const localDemo = process.env.NODE_ENV !== "production" && !databaseUrl && !pgliteDataDir &&
+  const configuredMail = createMailDelivery(process.env);
+  const localDemo = !configuredMail && process.env.NODE_ENV !== "production" && !databaseUrl && !pgliteDataDir &&
     process.env.DEMO_SANDBOX_MODE === undefined && process.env.SEED_DEMO_DATA !== "false" &&
     (process.env.PAYMENT_PROVIDER ?? "mock") === "mock";
   const isolatedDemo = localDemo || demoSandboxMode;
@@ -55,11 +57,13 @@ async function main() {
     coordinatorDriver: coordinator.driver,
     pingCoordinator: coordinator.ping,
     demoSandboxMode,
+    mail: configuredMail,
     localDemoSignIn: localDemo
   });
 
   if (isolatedDemo && process.env.SEED_DEMO_DATA !== "false") {
     await seedDemoData({
+      db: dbHandle.db,
       ticketing: services.ticketing,
       exchange: services.exchange
     });

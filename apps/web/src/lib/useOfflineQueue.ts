@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 export interface QueuedOfflineScan {
   eventId: string;
+  assignmentId?: string;
   token: string;
   gateId: string;
   scannedAtUnixSec: number;
@@ -31,7 +32,8 @@ function accessQueue(operatorId: string, change?: Change) {
         const current = read.result ?? [];
         if (!Array.isArray(current) || !current.every(s => s && typeof s.eventId === "string" &&
           typeof s.token === "string" && typeof s.ticketId === "string" &&
-          typeof s.gateId === "string" && Number.isInteger(s.scannedAtUnixSec))) {
+          typeof s.gateId === "string" && (s.assignmentId === undefined || typeof s.assignmentId === "string") &&
+          Number.isInteger(s.scannedAtUnixSec))) {
           tx.abort();
           return;
         }
@@ -100,10 +102,12 @@ export function useOfflineQueue(operatorId: string | null, eventId: string, sign
     },
     reconcile(batch: QueuedOfflineScan[], results: { status: string; reasonCode?: string; ticketId?: string }[]) {
       // The API returns results in input order, including rejections without a ticket ID.
-      const outcomes = new Map(batch.map((s, i) => [s.token, results[i]]));
+      const outcomes = new Map(batch.map((s, i) => [s.token, { scan: s, result: results[i] }]));
       return commit(current => current.flatMap(scan => {
-        const result = outcomes.get(scan.token);
-        if (scan.eventId !== eventId || !result) return [scan];
+        const match = outcomes.get(scan.token);
+        if (scan.eventId !== eventId || !match?.result || match.scan.gateId !== scan.gateId ||
+            match.scan.assignmentId !== scan.assignmentId) return [scan];
+        const { result } = match;
         if (result.status === "SYNCED" && result.ticketId === scan.ticketId) return [];
         return [{ ...scan, reason: result.reasonCode ?? result.status }];
       }));

@@ -107,8 +107,8 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
   });
 
   it("enforces OTP/Passkey sessions and strict RBAC across FAN, GATE_STAFF, and ORGANIZER_ADMIN", async () => {
-    const { app, services } = await setup();
-    await seedDemoData({ ticketing: services.ticketing, exchange: services.exchange });
+    const { app, services, db } = await setup();
+    await seedDemoData({ db, ticketing: services.ticketing, exchange: services.exchange });
 
     const eventsRes = await app.request("/api/events");
     const { events } = (await eventsRes.json()) as { events: Array<{ id: string; slug: string }> };
@@ -391,8 +391,8 @@ describe("Phase 2 Production Hardening Suite (Auth/RBAC, Expiry Worker, Webhooks
   });
 
   it("accepts one receipt when two gates check in the same pass concurrently", async () => {
-    const { services } = await setup();
-    await seedDemoData({ ticketing: services.ticketing, exchange: services.exchange });
+    const { services, db } = await setup();
+    await seedDemoData({ db, ticketing: services.ticketing, exchange: services.exchange });
     const [event] = await services.ticketing.listEvents();
     const ticket = (await services.ticketing.listTickets({ eventId: event!.id })).find(t => t.status === "ACTIVE")!;
     const pass = await services.gate.issueLiveFairPass({

@@ -107,7 +107,7 @@ describe("HTTP account isolation", () => {
     expect((await services.auth.requestOtp(DEMO_PERSONAS.gate)).devPreviewCode === undefined).toBe(true);
   });
 
-  it("requires a staff role for venue data even in the disposable demo", async () => {
+  it("blocks unassigned fans from venue data even in the disposable demo", async () => {
     const { get, post, path, owner, admin, session } = await setup(true);
     const fan = await session(owner.id);
     const organizer = await session(admin.id);
@@ -115,9 +115,10 @@ describe("HTTP account isolation", () => {
       expect((await get(path + route, fan)).status).toBe(403);
       expect((await get(path + route, organizer)).status).toBe(200);
     }
-    for (const route of [path + "/gate/checkin", path + "/gate/sync-batch", "admin/jobs/release-settlements"]) {
-      expect((await post(route, fan)).status).toBe(403);
-    }
+    const scan = { gateId: "EAST", token: "FP1.invalid.token", scannedAtUnixSec: 1 };
+    expect((await post(path + "/gate/checkin", fan, scan)).status).toBe(403);
+    expect((await post(path + "/gate/sync-batch", fan, { scans: [scan] })).status).toBe(403);
+    expect((await post("admin/jobs/release-settlements", fan)).status).toBe(403);
   });
 
   it("reports an ambiguous payment without exposing provider errors or issuing the ticket", async () => {

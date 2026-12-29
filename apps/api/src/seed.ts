@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { isSandboxDatabase, type AppDb } from "./db/client.js";
-import { events, identities, ticketAuditEvents } from "./db/schema.js";
+import { events, identities, staffAssignments, ticketAuditEvents } from "./db/schema.js";
 import { ExchangeService } from "./services/exchange.service.js";
 import { TicketingService } from "./services/ticketing.service.js";
 import type { IdentityVerificationAdapter } from "./adapters/identity.js";
@@ -30,6 +31,7 @@ export async function resetDemoSandbox(
     await tx.delete(events);
     await tx.delete(identities);
     await seedDemoData({
+      db: tx,
       ticketing: new TicketingService(tx, payment, identity),
       exchange: new ExchangeService(tx, payment)
     });
@@ -46,6 +48,7 @@ export async function resetDemoSandbox(
  * 6. JP    (JPY): Tokyo Budokan Live (0-Decimal JPY + Japan Ticket Resale Prohibition Act Notice)
  */
 export async function seedDemoData(services: {
+  db: AppDb;
   ticketing: TicketingService;
   exchange: ExchangeService;
 }) {
@@ -61,7 +64,7 @@ export async function seedDemoData(services: {
     role: "ORGANIZER_ADMIN"
   });
 
-  await services.ticketing.registerIdentity({
+  const gate = await services.ticketing.registerIdentity({
     email: DEMO_PERSONAS.gate,
     displayName: "Turnstile Gate Staff (Global Ops)",
     phoneNumber: "+14158820002",
@@ -335,4 +338,13 @@ export async function seedDemoData(services: {
     requestedQuantity: 1,
     autoBuy: true
   });
+
+  // The demo scanner uses the same grant checks as an invited operator.
+  const acceptedAt = new Date();
+  await services.db.insert(staffAssignments).values([banana, nyc, paris, london, taipei, tokyo].flatMap(({ event }) =>
+    ["GATE-1", "EAST-02", "NORTH-03"].map(gateId => ({
+      id: "staff_" + randomUUID(), identityId: gate.id, eventId: event.id, gateId, status: "ACTIVE",
+      acceptedAt, expiresAt: new Date(acceptedAt.getTime() + 48 * 3600_000)
+    }))
+  ));
 }

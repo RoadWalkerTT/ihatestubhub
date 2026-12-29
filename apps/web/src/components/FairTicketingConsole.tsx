@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SiteContext, SiteFooter } from "./Site";
 import { type SiteConfig, verifyFairPassOffline, type FairPassVerificationResult } from "@ihatestubhub/core";
 import {
+  AccessDenied,
   createApi,
   type Api,
   type DemoPersona,
@@ -22,6 +23,7 @@ import { HomeView } from "./HomeView";
 import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
+import { useAssignments } from "@/lib/useAssignments";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { VenueOpsView } from "./VenueOpsView";
 
@@ -64,29 +66,42 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   const [activeView, setActiveView] = useState<AppView>(initialEvent ? "marketplace" : "home");
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
   const [marketSlug, setMarketSlug] = useState(initialEvent);
-  const [opsSelectedEventId, setOpsSelectedEventId] = useState<string>("");
+  const [preferredOpsEventId, setOpsSelectedEventId] = useState<string>("");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [identities, setIdentities] = useState<DemoPersona[]>([]);
   const [session, setSession] = useState(() => createSession(null));
   const current = useRef(session);
   const { api, identity: sessionIdentity, controller: { signal } } = session;
-  const operatorId = sessionIdentity?.role === "GATE_STAFF" || sessionIdentity?.role === "ORGANIZER_ADMIN"
-    ? sessionIdentity.id : null;
   const [events, setEvents] = useState<EventRecord[]>([]);
+  const [guestRevision, setGuestRevision] = useState(0);
+  const { assignments, refresh: refreshAssignments, clear: clearAssignments, failed: assignmentError } =
+    useAssignments(api, signal, !!sessionIdentity && features.venueOps);
+  const organizer = sessionIdentity?.role === "ORGANIZER_ADMIN";
+  const demo = !!health?.demoSandboxMode || identities.length > 0;
+  const active = assignments.filter(a => a.status === "ACTIVE");
+  const preview = demo && sessionIdentity?.role === "FAN" && !active.length;
+  const venueEvents = organizer || preview ? events : events.filter(e => active.some(a => a.eventId === e.id));
+  const opsSelectedEventId = venueEvents.find(e => e.id === preferredOpsEventId)?.id ?? venueEvents[0]?.id ?? "";
+  const grants = active.filter(a => a.eventId === opsSelectedEventId);
+  const grantScope = organizer ? "admin" : grants.map(a => a.id).sort().join("/");
+  const operatorId = sessionIdentity && (organizer || grants.length) ? sessionIdentity.id : null;
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const walletRequest = useRef(0);
   const opsRequest = useRef(0);
   const [gateBundleState, setGateBundleState] = useState<OfflineGateBundle | null>(null);
-  const gateBundle = gateBundleState?.eventId === opsSelectedEventId ? gateBundleState : null;
+  const gateBundle = operatorId && gateBundleState?.eventId === opsSelectedEventId ? gateBundleState : null;
   const [telemetry, setTelemetry] = useState<TelemetryResponse | null>(null);
 
   const [scannerToken, setScannerToken] = useState("");
   const [offlineResult, setOfflineResult] = useState<FairPassVerificationResult | null>(null);
   const [onlineReceipt, setOnlineReceipt] = useState<string | null>(null);
-  const { offlineQueue, enqueue, reconcile, storageError } = useOfflineQueue(operatorId, opsSelectedEventId, signal);
+  const { offlineQueue: ownQueue, enqueue, reconcile, storageError } = useOfflineQueue(operatorId, opsSelectedEventId, signal);
 
+  // Never submit an old assignment's records under a replacement grant.
+  const offlineQueue = ownQueue.filter(scan => organizer ? !scan.assignmentId :
+    grants.some(a => a.id === scan.assignmentId && a.gateId === scan.gateId));
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(true);
 
@@ -189,14 +204,35 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     return idRes.identities.find(i => i.email === "alice.chen@fans.example");
   }, []);
 
+  const resetScanner = useCallback(() => {
+    opsRequest.current++;
+    setGateBundleState(null);
+    setTelemetry(null);
+    setScannerToken("");
+    setOfflineResult(null);
+    setOnlineReceipt(null);
+  }, []);
+  useEffect(resetScanner, [grantScope, resetScanner]);
+
   const loadOpsData = useCallback(async (eventId: string) => {
-    if (!eventId) return;
+    if (!eventId || signal.aborted) return;
     const requestId = ++opsRequest.current;
-    const [bundle, metrics] = await Promise.all([api.getGateBundle(eventId), api.getTelemetry(eventId)]);
-    if (signal.aborted || requestId !== opsRequest.current) return;
-    setGateBundleState(bundle);
-    setTelemetry(metrics);
-  }, [api, signal]);
+    try {
+      const [bundle, metrics] = await Promise.all([
+        api.getGateBundle(eventId), organizer ? api.getTelemetry(eventId) : null
+      ]);
+      if (signal.aborted || requestId !== opsRequest.current) return;
+      setGateBundleState(bundle);
+      setTelemetry(metrics);
+    } catch (err) {
+      if (signal.aborted || requestId !== opsRequest.current) return;
+      if (err instanceof AccessDenied) {
+        resetScanner();
+        clearAssignments();
+      }
+      throw err;
+    }
+  }, [api, signal, organizer, resetScanner, clearAssignments]);
 
   useEffect(() => {
     let cancelled = false;
@@ -227,6 +263,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   useEffect(() => {
     function invalidate() {
       if (current.current !== session) return;
+      setGuestRevision(n => n + 1);
       const guest = replaceSession(null);
       // Another tab can change accounts before the public catalog has loaded.
       if (loadingEvents) void loadBootstrap(guest.api).catch(() => {
@@ -288,7 +325,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
         if (!signal.aborted) setNotice({ type: "err", text: err.message });
       });
     }
-  }, [activeDetailEventId, loadOpsData, signal]);
+  }, [activeDetailEventId, loadOpsData, signal, grantScope]);
 
   function changeScannerToken(token: string) {
     if (signal.aborted) return;
@@ -311,17 +348,25 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     }
   }
 
-  async function runAction(fn: () => Promise<string>): Promise<boolean> {
+  async function runAction(fn: (isCurrent: () => boolean) => Promise<string>): Promise<boolean> {
+    // Access may be withdrawn while the server is processing a scan. Do not
+    // install an old receipt or start another bundle request after revocation.
+    const request = opsRequest.current;
+    const isCurrent = () => !signal.aborted && (activeView !== "ops" || request === opsRequest.current);
     setBusy(true);
     setNotice(null);
     try {
-      const msg = await fn();
-      if (signal.aborted) return false;
+      const msg = await fn(isCurrent);
+      if (!isCurrent()) return false;
       setNotice({ type: "ok", text: msg });
       await refreshAfterAction();
       return !signal.aborted;
     } catch (err) {
-      if (signal.aborted) return false;
+      if (!isCurrent()) return false;
+      if (activeView === "ops" && err instanceof AccessDenied) {
+        resetScanner();
+        clearAssignments();
+      }
       setNotice({
         type: "err",
         text: err instanceof Error ? err.message : t.actionFailed
@@ -505,7 +550,17 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
       {activeView === "account" && (
         <AccountView
-          key={sessionIdentity?.id ?? "guest"}
+          key={sessionIdentity?.id ?? `guest-${guestRevision}`}
+          api={api}
+          events={events}
+          assignments={assignments}
+          refreshAssignments={refreshAssignments}
+          assignmentError={assignmentError}
+          onSignIn={identity => {
+            if (current.current !== session || signal.aborted || session.expectedId || sessionIdentity) return;
+            replaceSession(identity);
+            announceChange();
+          }}
           t={t}
           health={health}
           identities={identities}
@@ -538,9 +593,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
 
       {features.venueOps && activeView === "ops" && (
         <VenueOpsView
-          key={sessionIdentity?.id ?? "guest"}
+          key={`${sessionIdentity?.id ?? "guest"}:${grantScope}`}
           t={t}
-          events={events}
+          events={venueEvents}
+          allowedGates={grants.map(a => a.gateId)}
           selectedEventId={opsSelectedEventId}
           onSelectEventId={(eventId) => {
             changeScannerToken("");
@@ -556,7 +612,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           offlineQueue={offlineQueue}
           storageError={storageError}
           busy={busy}
-          demo={!!sessionIdentity && health?.demoSandboxMode === true}
+          demo={!!sessionIdentity && demo}
           onSwitchRoleEmail={switchIdentity}
           onOfflineVerify={() => {
             setNotice(null);
@@ -577,6 +633,8 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           }}
           onQueueOfflineScan={async (gateId) => {
             if (!operatorId || !offlineResult?.valid || !offlineResult.payload) return;
+            const assignment = grants.find(a => a.gateId === gateId);
+            if (!organizer && !assignment) return;
             const now = Math.floor(Date.now() / 1000);
             if (!gateBundle || now >= offlineResult.payload.exp) {
               setOfflineResult(null);
@@ -584,12 +642,14 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
               return;
             }
             setBusy(true);
+            const request = opsRequest.current;
             const saved = await enqueue({
               eventId: gateBundle.eventId, token: scannerToken.trim(),
-              gateId, scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
+              assignmentId: organizer ? undefined : assignment?.id, gateId, scannedAtUnixSec: now, ticketId: offlineResult.payload.tid
             });
             if (signal.aborted) return;
             setBusy(false);
+            if (request !== opsRequest.current) return;
             setOfflineResult(null);
             if (!saved) {
               setNotice({ type: "err", text: t.queueStorageError });
@@ -599,11 +659,13 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             setNotice({ type: "ok", text: `${t.msgOfflineQueued} (${offlineResult.payload.tid})` });
           }}
           onCommitGateCheckIn={(gateId) => {
-            if (!opsSelectedEventId || !scannerToken.trim()) return;
+            if (!operatorId || !opsSelectedEventId || !scannerToken.trim()) return;
+            if (!organizer && !grants.some(a => a.gateId === gateId)) return;
             setOnlineReceipt(null);
             setOfflineResult(null);
-            void runAction(async () => {
+            void runAction(async isCurrent => {
               const res = await api.gateCheckIn(opsSelectedEventId, scannerToken.trim(), gateId);
+              if (!isCurrent()) return "";
               if (!res.admitted || !res.receipt?.signatureHex) throw new Error(t.gateDeniedStamp);
               setScannerToken("");
               setOnlineReceipt(
@@ -615,17 +677,19 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           onSyncOfflineQueue={() => {
             if (!operatorId || !opsSelectedEventId || offlineQueue.length === 0) return;
             void runAction(async () => {
+              const batch = offlineQueue.slice(0, 200);
               const res = await api.syncOfflineGateBatch(
                 opsSelectedEventId,
-                offlineQueue.map(({ token, gateId, scannedAtUnixSec }) => ({
+                batch.map(({ token, gateId, assignmentId, scannedAtUnixSec }) => ({
+                  assignmentId,
                   token,
                   gateId,
                   scannedAtUnixSec
                 }))
               );
-              if (!await reconcile(offlineQueue, res.results)) throw new Error(t.queueStorageError);
-              if (res.syncedCount !== offlineQueue.length) {
-                throw new Error(`${t.scanRetained} (${offlineQueue.length - res.syncedCount})`);
+              if (!await reconcile(batch, res.results)) throw new Error(t.queueStorageError);
+              if (res.syncedCount !== batch.length) {
+                throw new Error(`${t.scanRetained} (${batch.length - res.syncedCount})`);
               }
               return `${t.msgOfflineSynced} (${res.syncedCount})`;
             });

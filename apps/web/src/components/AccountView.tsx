@@ -1,14 +1,22 @@
 "use client";
 
+import { EmailSignIn, requestEmailCode, type EmailChallenge } from "./EmailSignIn";
+import { MyAssignments, StaffManager } from "./StaffAccess";
 import { getInitials, useSite } from "./Site";
 import { useState } from "react";
-import { API_BASE, formatCents, type DemoPersona, type HealthStatus, type IdentityRecord } from "@/lib/api";
+import { API_BASE, formatCents, type Api, type EventRecord, type GateAssignment, type DemoPersona, type HealthStatus, type IdentityRecord } from "@/lib/api";
 import { verificationLabel, type UiStrings } from "@/lib/i18n";
 import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
 
 interface AccountViewProps {
   t: UiStrings;
   health: HealthStatus | null;
+  api: Api;
+  events: EventRecord[];
+  assignments: GateAssignment[];
+  refreshAssignments: () => Promise<void>;
+  assignmentError: boolean;
+  onSignIn: (identity: IdentityRecord) => void;
   identities: DemoPersona[];
   sessionIdentity: IdentityRecord | null;
   busy: boolean;
@@ -28,9 +36,15 @@ interface AccountViewProps {
 export function AccountView({
   t,
   health,
+  api,
+  events,
+  assignments,
+  refreshAssignments,
+  assignmentError,
+  onSignIn,
   identities,
   sessionIdentity,
-  busy,
+  busy: sessionBusy,
   retrySignOut,
   onSignOut,
   onSwitchIdentity,
@@ -38,7 +52,11 @@ export function AccountView({
   onGdprErase,
   onResetSandbox
 }: AccountViewProps) {
-  const { site } = useSite();
+  const { site, features } = useSite();
+  const [challenge, setChallenge] = useState<EmailChallenge | null>(null);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState("");
+  const busy = sessionBusy || registering;
   const [demoEmail, setDemoEmail] = useState("");
   const [showRegister, setShowRegister] = useState(false);
   const [name, setName] = useState("");
@@ -48,9 +66,43 @@ export function AccountView({
 
   const visibleIdentities = identities.filter((i) => !i.email.endsWith("@anonymized.invalid"));
 
+  const demo = !!health?.demoSandboxMode || visibleIdentities.length > 0;
+  const guest = !demo && !sessionIdentity && !retrySignOut;
+  const manual = guest && health?.emailSignInEnabled === true;
+  const access = { t, api, events, busy, refresh: refreshAssignments };
+
+  function closeRegistration() {
+    setShowRegister(false);
+    setName("");
+    setEmail("");
+    setPhone("");
+    setGovId("");
+    setRegisterError("");
+  }
+
+  async function register() {
+    const payload = { displayName: name, email: email.trim(), phoneNumber: phone, govIdToken: govId || undefined };
+    if (demo) {
+      if (await onRegisterFan(payload)) closeRegistration();
+      return;
+    }
+    if (busy || !manual) return;
+    setRegistering(true);
+    setRegisterError("");
+    try {
+      const { identity } = await api.registerIdentity(payload);
+      setChallenge(await requestEmailCode(api, identity.email));
+      closeRegistration();
+    } catch {
+      setRegisterError(t.actionFailed);
+    } finally {
+      setRegistering(false);
+    }
+  }
+
   return (
     <div className="page-container">
-      <div className="account-grid">
+      <div className={manual ? "email-entry" : "account-grid"}>
         {/* CARD 1: PROFILE INFO (Matches Fans First Screenshot #6 Top Card!) */}
         <div className="navy-cap-card">
           <div className="profile-hero-cap">
@@ -59,7 +111,7 @@ export function AccountView({
             </div>
             <div>
               <div className="display" style={{ fontSize: 20, fontWeight: 800 }}>
-                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? (retrySignOut ? t.sessionUnknown : t.guest)}
+                {sessionIdentity?.displayName.split("(")[0]?.trim() ?? (retrySignOut ? t.sessionUnknown : manual ? t.emailSignIn : t.guest)}
               </div>
               {sessionIdentity && <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
                 {t.memberIdPrefix} #{sessionIdentity.id.slice(-8)} ·{" "}
@@ -85,7 +137,7 @@ export function AccountView({
                 </span>
               </div>
 
-              <div className="account-row">
+              {sessionIdentity.verificationLevel !== "EMAIL_ONLY" && <div className="account-row">
                 <div>
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 700 }}>
                     {t.phoneLabel}
@@ -96,7 +148,7 @@ export function AccountView({
                   <CheckCircleIcon size={16} />
                   <span>{t.verifiedLabel}</span>
                 </span>
-              </div>
+              </div>}
 
               <div className="account-row">
                 <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{t.kycTierLabel}</span>
@@ -111,19 +163,22 @@ export function AccountView({
               </div>
             </div>}
             <div style={{ padding: "16px 22px 20px" }} className="stack-sm">
+              {guest && health && !manual && <p role="status">{t.mailUnavailable}</p>}
+              {manual && <EmailSignIn api={api} t={t} busy={busy || showRegister}
+                challenge={challenge} onChallenge={setChallenge} onSignIn={onSignIn} />}
               {(sessionIdentity || retrySignOut) && (
                 <button type="button" className="pill-btn white full sm" disabled={busy} onClick={onSignOut}>
                   {t.signOut}
                 </button>
               )}
-              <button
+              {(demo || (manual && !challenge)) && <button
                 type="button"
-                className="pill-btn navy full sm"
+                className={`pill-btn ${manual ? "white" : "navy"} full sm`}
                 disabled={busy}
                 onClick={() => setShowRegister(true)}
               >
                 {t.registerNewFanBtn}
-              </button>
+              </button>}
 
               {sessionIdentity?.role === "FAN" && (
                 <button
@@ -141,7 +196,7 @@ export function AccountView({
         </div>
 
         {/* CARD 2: MANAGE PAYMENTS (Matches Fans First Screenshot #6 Bottom Card!) */}
-        {sessionIdentity && <div className="navy-cap-card">
+        {sessionIdentity?.role === "FAN" && <div className="navy-cap-card">
           <div className="navy-cap-header">
             <span>{t.managePaymentsTitle}</span>
             <WalletIcon size={20} />
@@ -187,7 +242,13 @@ export function AccountView({
             </div>
           </div>
         </div>}
+        {features.venueOps && sessionIdentity && sessionIdentity.role !== "ORGANIZER_ADMIN" && (
+          <MyAssignments {...access} assignments={assignments} failed={assignmentError} />
+        )}
       </div>
+      {features.venueOps && sessionIdentity?.role === "ORGANIZER_ADMIN" && (
+        <StaffManager {...access} canInvite={demo || !!health?.emailSignInEnabled} />
+      )}
 
       {/* LIVE DEMO PERSONA & SANDBOX SWITCHER */}
       {(health?.demoSandboxMode || visibleIdentities.length > 0) && <div className="navy-cap-card" style={{ marginTop: 22 }}>
@@ -279,7 +340,7 @@ export function AccountView({
               <button
                 type="button"
                 style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer" }}
-                onClick={() => setShowRegister(false)}
+                disabled={registering} aria-label={t.closeBtn} onClick={closeRegistration}
               >
                 <CloseIcon size={20} />
               </button>
@@ -287,25 +348,29 @@ export function AccountView({
             <div className="modal-body">
               <input
                 className="field-input"
-                placeholder={t.registerNamePlaceholder}
+                aria-label={t.registerNamePlaceholder} placeholder={t.registerNamePlaceholder}
+                autoComplete="name" maxLength={100} disabled={registering}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
               <input
                 className="field-input"
-                placeholder={t.registerEmailPlaceholder}
+                aria-label={t.registerEmailPlaceholder} placeholder={t.registerEmailPlaceholder}
+                autoComplete="email" type="email" maxLength={254} disabled={registering}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
               <input
                 className="field-input"
-                placeholder={t.registerPhonePlaceholder}
+                aria-label={t.registerPhonePlaceholder} placeholder={t.registerPhonePlaceholder}
+                autoComplete="tel" type="tel" maxLength={32} disabled={registering}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
               />
               <input
                 className="field-input"
-                placeholder={t.registerGovPlaceholder}
+                aria-label={t.registerGovPlaceholder} placeholder={t.registerGovPlaceholder}
+                autoComplete="off" maxLength={256} disabled={registering}
                 value={govId}
                 onChange={(e) => setGovId(e.target.value)}
               />
@@ -313,23 +378,11 @@ export function AccountView({
                 type="button"
                 className="pill-btn green full"
                 disabled={busy}
-                onClick={async () => {
-                  const ok = await onRegisterFan({
-                    displayName: name,
-                    email,
-                    phoneNumber: phone,
-                    govIdToken: govId || undefined
-                  });
-                  if (ok) {
-                    setShowRegister(false);
-                    setName("");
-                    setEmail("");
-                    setGovId("");
-                  }
-                }}
+                onClick={() => void register()}
               >
-                {t.registerSubmitBtn}
+                {demo ? t.registerSubmitBtn : t.sendCode}
               </button>
+              {registerError && <p role="alert">{registerError}</p>}
             </div>
           </div>
         </div>

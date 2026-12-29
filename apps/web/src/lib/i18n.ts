@@ -8,6 +8,7 @@ export function verificationLabel(level: string | undefined, t: UiStrings) {
 
 export interface UiStrings {
   refreshFailed: string;
+  mailUnavailable: string;
   otpRequired: string;
   carrier: string;
   govId: string;
@@ -26,6 +27,28 @@ export interface UiStrings {
   guest: string;
   signOut: string;
   demoSignIn: string;
+  emailSignIn: string;
+  sendCode: string;
+  codeLabel: string;
+  codeHelp: string;
+  verifyCode: string;
+  resendCode: string;
+  changeEmail: string;
+  sendFailed: string;
+  invalidCode: string;
+  codeExpired: string;
+  assignmentsTitle: string;
+  acceptInvitation: string;
+  invitationUnavailable: string;
+  staffEvent: string;
+  staffEmail: string;
+  assignedGate: string;
+  inviteStaff: string;
+  invited: string;
+  invitePending: string;
+  accessRevoked: string;
+  revokeAccess: string;
+  confirmRevoke: string;
   sessionUnknown: string;
   ready: string;
   regionFilter: string;
@@ -323,10 +346,33 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     exchangeOnly: "Exchange only",
     govId: "ID verified",
     carrier: "Mobile verified",
-    otpRequired: "Enter the code sent to your email or phone.",
+    mailUnavailable: "Email sign-in is unavailable. Contact the organizer.",
+    otpRequired: "Enter the code sent to your email.",
     refreshFailed: "Saved. Refresh to see the latest data.",
     label: "EN",
     intlLocale: "en-US",
+    emailSignIn: "Sign in by email",
+    sendCode: "Send code",
+    codeLabel: "6-digit code",
+    codeHelp: "If this email is registered, check your inbox for a code. It expires in 10 minutes.",
+    verifyCode: "Verify code",
+    resendCode: "Resend code",
+    changeEmail: "Change email",
+    sendFailed: "Could not send a code. Try again later.",
+    invalidCode: "Could not verify this code. Use the latest code or request a new one.",
+    codeExpired: "This code expired. Request a new one.",
+    assignmentsTitle: "My gate assignments",
+    acceptInvitation: "Accept invitation",
+    invitationUnavailable: "Could not accept this invitation. Check with the organizer.",
+    staffEvent: "Staff event",
+    staffEmail: "Staff email",
+    assignedGate: "Assigned gate",
+    inviteStaff: "Send invitation",
+    invited: "Invitation created",
+    invitePending: "Pending",
+    accessRevoked: "Revoked",
+    revokeAccess: "Revoke",
+    confirmRevoke: "Confirm revocation",
     upcomingEvents: "Upcoming events",
     faceValueFrom: "Face value from",
     noEvents: "No upcoming events.",
@@ -566,10 +612,33 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     exchangeOnly: "僅限官方轉售",
     govId: "已驗證身分證件",
     carrier: "已驗證手機",
+    mailUnavailable: "暫時無法使用電郵登入，請聯絡主辦方。",
     otpRequired: "請輸入收到的驗證碼。",
     refreshFailed: "已儲存，請重新整理以查看最新資料。",
     label: "繁中",
     intlLocale: "zh-TW",
+    emailSignIn: "以電郵登入",
+    sendCode: "傳送驗證碼",
+    codeLabel: "六位數驗證碼",
+    codeHelp: "如果此電郵已註冊，請查收最新的驗證碼。驗證碼在 10 分鐘內有效。",
+    verifyCode: "確認驗證碼",
+    resendCode: "重新傳送驗證碼",
+    changeEmail: "更改電郵",
+    sendFailed: "暫時無法傳送驗證碼，請稍後重試。",
+    invalidCode: "驗證失敗。請使用最新的驗證碼或重新申請。",
+    codeExpired: "驗證碼已過期，請重新申請。",
+    assignmentsTitle: "我的閘口指派",
+    acceptInvitation: "接受邀請",
+    invitationUnavailable: "無法接受此邀請，請聯絡主辦方。",
+    staffEvent: "指派場次",
+    staffEmail: "員工電郵",
+    assignedGate: "指派閘口",
+    inviteStaff: "傳送邀請",
+    invited: "已建立邀請",
+    invitePending: "待接受",
+    accessRevoked: "已撤銷",
+    revokeAccess: "撤銷",
+    confirmRevoke: "確認撤銷",
     upcomingEvents: "即將舉行的活動",
     faceValueFrom: "最低票面價",
     noEvents: "目前沒有即將舉行的活動。",
@@ -809,10 +878,33 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     exchangeOnly: "Bourse uniquement",
     govId: "Identité vérifiée",
     carrier: "Téléphone vérifié",
+    mailUnavailable: "La connexion par e-mail est indisponible. Contactez l’organisateur.",
     otpRequired: "Saisissez le code reçu.",
     refreshFailed: "Enregistré. Actualisez pour afficher les données.",
     label: "FR",
     intlLocale: "fr-FR",
+    emailSignIn: "Se connecter par e-mail",
+    sendCode: "Envoyer le code",
+    codeLabel: "Code à 6 chiffres",
+    codeHelp: "Si cette adresse est enregistrée, consultez vos e-mails. Le code expire dans 10 minutes.",
+    verifyCode: "Vérifier le code",
+    resendCode: "Renvoyer le code",
+    changeEmail: "Changer d’adresse",
+    sendFailed: "Envoi du code impossible. Réessayez plus tard.",
+    invalidCode: "Vérification impossible. Utilisez le dernier code ou demandez-en un autre.",
+    codeExpired: "Ce code a expiré. Demandez-en un autre.",
+    assignmentsTitle: "Mes accès aux portes",
+    acceptInvitation: "Accepter l’invitation",
+    invitationUnavailable: "Invitation indisponible. Contactez l’organisateur.",
+    staffEvent: "Événement du personnel",
+    staffEmail: "E-mail du personnel",
+    assignedGate: "Porte attribuée",
+    inviteStaff: "Envoyer l’invitation",
+    invited: "Invitation créée",
+    invitePending: "En attente",
+    accessRevoked: "Révoqué",
+    revokeAccess: "Révoquer",
+    confirmRevoke: "Confirmer la révocation",
     upcomingEvents: "Événements à venir",
     faceValueFrom: "Prix facial dès",
     noEvents: "Aucun événement à venir.",
@@ -1052,10 +1144,33 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     exchangeOnly: "Nur Ticketbörse",
     govId: "Ausweis bestätigt",
     carrier: "Mobiltelefon bestätigt",
+    mailUnavailable: "Die Anmeldung per E-Mail ist nicht verfügbar. Bitte den Veranstalter kontaktieren.",
     otpRequired: "Bitte geben Sie den erhaltenen Code ein.",
     refreshFailed: "Gespeichert. Bitte Ansicht aktualisieren.",
     label: "DE",
     intlLocale: "de-DE",
+    emailSignIn: "Per E-Mail anmelden",
+    sendCode: "Code senden",
+    codeLabel: "6-stelliger Code",
+    codeHelp: "Falls diese E-Mail registriert ist, finden Sie den Code im Postfach. Er gilt 10 Minuten.",
+    verifyCode: "Code prüfen",
+    resendCode: "Code erneut senden",
+    changeEmail: "E-Mail ändern",
+    sendFailed: "Code konnte nicht gesendet werden. Versuchen Sie es später erneut.",
+    invalidCode: "Prüfung fehlgeschlagen. Verwenden Sie den neuesten Code oder fordern Sie einen neuen an.",
+    codeExpired: "Der Code ist abgelaufen. Fordern Sie einen neuen an.",
+    assignmentsTitle: "Meine Einlassbereiche",
+    acceptInvitation: "Einladung annehmen",
+    invitationUnavailable: "Einladung nicht verfügbar. Wenden Sie sich an den Veranstalter.",
+    staffEvent: "Veranstaltung",
+    staffEmail: "E-Mail der Einlasskraft",
+    assignedGate: "Zugewiesener Eingang",
+    inviteStaff: "Einladung senden",
+    invited: "Einladung erstellt",
+    invitePending: "Ausstehend",
+    accessRevoked: "Entzogen",
+    revokeAccess: "Entziehen",
+    confirmRevoke: "Entzug bestätigen",
     upcomingEvents: "Nächste Veranstaltungen",
     faceValueFrom: "Originalpreis ab",
     noEvents: "Keine anstehenden Veranstaltungen.",
@@ -1295,10 +1410,33 @@ export const LOCALES: Record<LocaleKey, UiStrings> = {
     exchangeOnly: "公式リセールのみ",
     govId: "本人確認済み",
     carrier: "携帯電話認証済み",
+    mailUnavailable: "メールでログインできません。主催者にお問い合わせください。",
     otpRequired: "届いた認証コードを入力してください。",
     refreshFailed: "保存しました。画面を更新してください。",
     label: "日本語",
     intlLocale: "ja-JP",
+    emailSignIn: "メールでログイン",
+    sendCode: "コードを送信",
+    codeLabel: "6 桁のコード",
+    codeHelp: "登録済みのメールアドレスに届くコードを入力してください。有効期限は 10 分です。",
+    verifyCode: "コードを確認",
+    resendCode: "コードを再送",
+    changeEmail: "メールアドレスを変更",
+    sendFailed: "コードを送信できません。しばらくしてからもう一度お試しください。",
+    invalidCode: "認証に失敗しました。最新のコードを使うか再送してください。",
+    codeExpired: "コードの有効期限が切れました。再送してください。",
+    assignmentsTitle: "担当ゲート",
+    acceptInvitation: "招待を承諾",
+    invitationUnavailable: "招待を承諾できません。主催者にお問い合わせください。",
+    staffEvent: "担当イベント",
+    staffEmail: "スタッフのメールアドレス",
+    assignedGate: "割り当てるゲート",
+    inviteStaff: "招待を送信",
+    invited: "招待を作成しました",
+    invitePending: "未承諾",
+    accessRevoked: "取り消し済み",
+    revokeAccess: "取り消す",
+    confirmRevoke: "取り消しを確定",
     upcomingEvents: "今後のイベント",
     faceValueFrom: "最低定価",
     noEvents: "今後のイベントはありません。",

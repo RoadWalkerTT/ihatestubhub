@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -7,6 +8,7 @@ import {
   timestamp,
   uniqueIndex
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { PolicyConfig } from "@ihatestubhub/core";
 
 export const identities = pgTable("identities", {
@@ -32,10 +34,11 @@ export const authChallenges = pgTable("auth_challenges", {
     .references(() => identities.id, { onDelete: "cascade" }),
   kind: text("kind").notNull(), // OTP | PASSKEY
   codeHash: text("code_hash").notNull(),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
+}, t => [index("challenge_identity_kind_time").on(t.identityId, t.kind, t.createdAt)]);
 
 export const authSessions = pgTable("auth_sessions", {
   id: text("id").primaryKey(),
@@ -66,6 +69,22 @@ export const events = pgTable("events", {
   externalIssuerWebhookUrl: text("external_issuer_webhook_url"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
+
+export const staffAssignments = pgTable("staff_assignments", {
+  id: text("id").primaryKey(),
+  identityId: text("identity_id").notNull().references(() => identities.id, { onDelete: "cascade" }),
+  eventId: text("event_id").notNull().references(() => events.id, { onDelete: "cascade" }),
+  gateId: text("gate_id").notNull(),
+  status: text("status").notNull().default("PENDING"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true })
+}, t => [
+  uniqueIndex("staff_current_gate").on(t.identityId, t.eventId, t.gateId)
+    .where(sql`${t.status} IN ('PENDING', 'ACTIVE')`),
+  index("staff_event").on(t.eventId)
+]);
 
 export const ticketTiers = pgTable("ticket_tiers", {
   id: text("id").primaryKey(),

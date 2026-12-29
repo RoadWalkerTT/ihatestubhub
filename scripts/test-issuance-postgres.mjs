@@ -31,7 +31,10 @@ try {
       await sleep(400);
     }
   }
-  const result = spawnSync("npm", ["run", "test", "--workspace=@ihatestubhub/api", "--", "issuance.integration.test.ts"], {
+  const result = spawnSync("npm", [
+    "run", "test", "--workspace=@ihatestubhub/api", "--", "--no-file-parallelism",
+    "email-otp.integration.test.ts", "staff.integration.test.ts", "issuance.integration.test.ts"
+  ], {
     stdio: "inherit", env: {
       ...process.env, DATABASE_URL: "", ISSUANCE_TEST_PORT: port, ISSUANCE_TEST_PASSWORD: password
     }

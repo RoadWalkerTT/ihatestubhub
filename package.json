@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "organizer:init": "node apps/api/dist/provision-organizer.js",
     "site:check": "node scripts/check-site.mjs",
     "security:scan": "node scripts/check-secrets.mjs",
     "security:history": "node scripts/check-git-privacy.mjs --all",

@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POLICY_PRESETS } from "@ihatestubhub/core";
 import { DefaultIdentityAdapter } from "../adapters/identity.js";
 import { MockPaymentAdapter, PaymentUnconfirmed, type ChargeResult } from "../adapters/payment.js";
-import { createDatabase, type DatabaseHandle } from "../db/client.js";
+import { createLocalTestDatabase } from "./local-database.js";
+import type { DatabaseHandle } from "../db/client.js";
 import {
   events, exchangeListings, identities, lotteryEntries, orders, pendingSettlements,
   ticketAuditEvents, tickets, ticketTiers, waitlistEntries
@@ -17,16 +18,7 @@ let handle: DatabaseHandle;
 let fanSequence = 0;
 
 beforeAll(async () => {
-  // Only the dedicated local runner supplies both. Never inherit DATABASE_URL.
-  const { ISSUANCE_TEST_PORT: port, ISSUANCE_TEST_PASSWORD: password } = process.env;
-  if (port !== undefined || password !== undefined) {
-    if (!port || !/^\d{1,5}$/.test(port) || !password || !/^[a-f0-9]{64}$/.test(password))
-      throw new Error("Invalid local issuance test environment.");
-    handle = await createDatabase({ databaseUrl: `postgres://postgres:${password}@127.0.0.1:${port}/issuance_test` });
-    expect(handle.driver).toBe("postgres");
-  } else {
-    handle = await createDatabase();
-  }
+  handle = await createLocalTestDatabase();
 });
 afterAll(async () => { await handle?.close(); });
 

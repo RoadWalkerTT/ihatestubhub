@@ -213,27 +213,32 @@ export class GateService {
       reasonCode?: string;
     }> = [];
 
-    for (const scan of input.scans) {
+    const valid: Array<{ index: number; pass: FairPassPayload; gateId: string; at: Date }> = [];
+    for (const [index, scan] of input.scans.entries()) {
       const verified = verifyFairPassOffline(scan.token, {
         eventPublicKeyHex: event.ed25519PublicKeyHex,
         expectedEventId: event.id,
         nowUnixSec: scan.scannedAtUnixSec
       });
-      const { gateId } = scan;
       if (!verified.valid || !verified.payload) {
-        results.push({ gateId, status: "REJECTED", reasonCode: verified.reasonCode });
+        results[index] = { gateId: scan.gateId, status: "REJECTED", reasonCode: verified.reasonCode };
         continue;
       }
-      const entry = await this.recordEntry(
-        event, verified.payload, gateId, new Date(scan.scannedAtUnixSec * 1000), true, input.staffId
-      );
+      valid.push({ index, pass: verified.payload, gateId: scan.gateId, at: new Date(scan.scannedAtUnixSec * 1000) });
+    }
+
+    // Overlapping batches must lock tickets in the same order. Use the signed ID,
+    // breaking ties by scan order and returning every result at its original index.
+    valid.sort((a, b) => a.pass.tid < b.pass.tid ? -1 : a.pass.tid > b.pass.tid ? 1 : a.index - b.index);
+    for (const { index, pass, gateId, at } of valid) {
+      const entry = await this.recordEntry(event, pass, gateId, at, true, input.staffId);
       if (entry.admitted) {
-        results.push({ gateId, status: "SYNCED", ticketId: entry.ticketId });
+        results[index] = { gateId, status: "SYNCED", ticketId: entry.ticketId };
       } else {
-        results.push({
-          gateId, ticketId: verified.payload.tid, reasonCode: entry.reasonCode,
+        results[index] = {
+          gateId, ticketId: pass.tid, reasonCode: entry.reasonCode,
           status: entry.reasonCode === "DUPLICATE_SCAN" ? "CONFLICT_DUPLICATE" : "REJECTED"
-        });
+        };
       }
     }
 

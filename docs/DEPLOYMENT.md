@@ -72,7 +72,7 @@ Services:
 
 **Beta release gate** — Keep live sales closed. The server accepts provider test settings only. These steps prepare a private rehearsal. They cannot enable a complete paid checkout in this version.
 
-1. Use `NODE_ENV=production`, `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false`. Keep service secrets in private storage. Production email delivery is pending.
+1. Use `NODE_ENV=production`, `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false`. Keep service secrets in private storage. Follow the [organizer and mail setup](STAFF_ACCESS.md). The local inbox test does not establish external delivery.
 2. Prepare PostgreSQL 16+ and Redis 7+. Before starting against existing data, review the [payment reference check](PAYMENT_SAFETY.md#inventory-and-settlement). Compose and Fly start without seed data.
 3. Keep `PAYMENT_PROVIDER=mock` for an infrastructure check. Simulated charges are disabled on persistent installations. Use only disposable in-memory demos for walkthroughs.
 4. Before any paid pilot, verify customer and staff sign-in, hosted test checkout, webhook replay, refunds and dispute handling in a dedicated provider sandbox. Check each event policy with the organizer.

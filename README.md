@@ -7,7 +7,7 @@
 
 Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
-> **Beta · P0.1** — Rehearse with synthetic accounts and mock payments in the isolated demo. The server rejects live payment configuration. Production email and hosted checkout are pending. Review [payment, ticket and account safety](./docs/PAYMENT_SAFETY.md) before running an existing database.
+> **Beta · P0.2** — [Email sign-in and staff access](./docs/STAFF_ACCESS.md) are ready for a local rehearsal with a simulated inbox. Real delivery and hosted checkout still need verification. Live charging stays disabled. Review [payment, ticket and account safety](./docs/PAYMENT_SAFETY.md) before running an existing database.
 
 ---
 
@@ -176,9 +176,9 @@ Other cloud deployment blueprints (Render `render.yaml`, Fly.io `fly.api.toml` /
 
 ## Scan tickets at the venue
 
-Staff open **Venue Ops → Gate Scanner (Staff)** on a phone over HTTPS, choose the event, enter a gate ID and tap **Start Camera**. Scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for a signed receipt showing the gate and seat. The default mobile homepage also links to the scanner.
+Staff open **Venue Ops → Gate Scanner (Staff)** on a phone over HTTPS, choose their assigned event and gate and tap **Start Camera**. Scan the guest's current FairPass QR and select **Commit Entry (Staff)**. Wait for a signed receipt showing the gate and seat. The default mobile homepage also links to the scanner.
 
-Use the sandbox **Gate staff** button to rehearse. Production requires provisioned staff accounts and a sign-in integration. [The venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans and offline queues. Offline gates cannot detect each other's scans until they synchronize.
+Use the sandbox **Gate staff** button to rehearse. For a private rehearsal, [set up an organizer](./docs/STAFF_ACCESS.md) and invite each operator to a specific event and gate. [The venue guide](./docs/VENUE_SCANNING.md) covers setup, duplicate scans and offline queues. Offline gates cannot detect each other's scans until they synchronize.
 
 ## Roadmap
 
