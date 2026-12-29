@@ -59,6 +59,7 @@ export const events = pgTable("events", {
   city: text("city").notNull(),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
   draftRequestKey: text("draft_request_key").unique("event_draft_request"),
+  paidAdmission: boolean("paid_admission").notNull().default(false),
   freeAdmission: boolean("free_admission").notNull().default(false),
   publicationStatus: text("publication_status").$type<"DRAFT" | "PUBLISHED">().notNull().default("PUBLISHED"),
   allocationMode: text("allocation_mode").$type<"DIRECT" | "LOTTERY">().notNull().default("LOTTERY"),
@@ -273,3 +274,45 @@ export const pendingSettlements = pgTable("pending_settlements", {
   settlementRefId: text("settlement_ref_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
+
+export const checkoutStatuses = [
+  "CREATING", "OPEN", "PROCESSING", "EXPIRED", "CANCELLED", "PAID", "REVIEW",
+  "REFUND_PENDING", "REFUNDED", "DISPUTED", "LOST"
+] as const;
+export type CheckoutStatus = typeof checkoutStatuses[number];
+
+const instant = (name: string) => timestamp(name, { withTimezone: true });
+export const checkouts = pgTable("checkouts", {
+  id: text("id").primaryKey(),
+  identityId: text("identity_id").notNull().references(() => identities.id),
+  requestId: text("request_id").notNull(),
+  eventId: text("event_id").notNull().references(() => events.id),
+  tierId: text("tier_id").notNull().references(() => ticketTiers.id),
+  lotteryEntryId: text("lottery_entry_id").references(() => lotteryEntries.id),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull(),
+  status: text("status").$type<CheckoutStatus>().notNull(),
+  sessionId: text("session_id").unique(),
+  paymentIntentId: text("payment_intent_id").unique(),
+  orderId: text("order_id").unique().references(() => orders.id),
+  inventoryHeld: boolean("inventory_held").notNull(),
+  cancelRequested: boolean("cancel_requested").notNull().default(false),
+  refundRequestedAt: instant("refund_requested_at"),
+  refundedCents: integer("refunded_cents").notNull().default(0),
+  expiresAt: instant("expires_at").notNull(),
+  createdAt: instant("created_at").notNull().defaultNow(),
+  nextCheckAt: instant("next_check_at").notNull().defaultNow()
+}, t => [
+  uniqueIndex("checkout_request").on(t.identityId, t.requestId),
+  index("checkout_event_buyer").on(t.eventId, t.identityId),
+  index("checkout_retry").on(t.nextCheckAt, t.status)
+]);
+
+// Only normalized lifecycle information. Never persist signed bodies, URLs or customer fields.
+export const paymentSignals = pgTable("payment_signals", {
+  id: text("id").primaryKey(),
+  intent: text("intent").notNull(),
+  objectId: text("object_id").notNull(),
+  kind: text("kind").notNull(),
+  outcome: text("outcome").notNull()
+}, t => [index("signal_intent").on(t.intent)]);

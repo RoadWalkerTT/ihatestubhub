@@ -1,6 +1,7 @@
 "use client";
 
 import { FreePoster } from "./FreePoster";
+import { paymentCopy } from "@/lib/paymentCopy";
 import { freeCopy } from "@/lib/freeCopy";
 import { FreeAdmission, type FreeActions } from "./FreeAdmission";
 import { PosterArt, useSite } from "./Site";
@@ -90,11 +91,12 @@ export function MarketplaceView({
     if (selectedSlug) window.scrollTo({ top: 0, behavior: "instant" });
   }, [selectedSlug, step]);
 
+  const guided = events.length > 0 && events.every(event => event.freeAdmission || event.paidAdmission);
   const freeOnly = events.length > 0 && events.every(event => event.freeAdmission);
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
-      if (!freeOnly && !matchesRegion(ev.policyConfig.jurisdictionCode, regionFilter)) return false;
+      if (!guided && !matchesRegion(ev.policyConfig.jurisdictionCode, regionFilter)) return false;
       if (!q) return true;
       return (
         ev.name.toLowerCase().includes(q) ||
@@ -103,7 +105,7 @@ export function MarketplaceView({
         ev.currency.toLowerCase().includes(q)
       );
     });
-  }, [events, searchQuery, regionFilter, freeOnly]);
+  }, [events, searchQuery, regionFilter, guided]);
 
   function openEventSelection(ev: EventRecord) {
     setChosenTierId(ev.tiers[0]?.id ?? "");
@@ -117,7 +119,7 @@ export function MarketplaceView({
   // 4-STEP TICKET SELECTION FLOW (Matches Screenshot #4!)
   // ========================================================
   if (loading) return <div className="page-container" role="status">{t.loadingEvents}</div>;
-  if (selectedEvent?.freeAdmission) {
+  if (selectedEvent?.freeAdmission || selectedEvent?.paidAdmission) {
     return <FreeAdmission key={selectedEvent.id} event={selectedEvent} t={t} identity={sessionIdentity}
       busy={busy} actions={free} back={() => onSelectEventForFlow(null)} view={onGoToTickets} />;
   }
@@ -524,8 +526,8 @@ export function MarketplaceView({
     <div>
       <section className="market-hero">
         <div className="market-hero-inner">
-          <h1 className="market-hero-title">{freeOnly ? freeText.title : t.marketHeroTitle}</h1>
-          <p className="market-hero-sub">{freeOnly ? freeText.rules : t.marketHeroSub}</p>
+          <h1 className="market-hero-title">{freeOnly ? freeText.title : guided ? paymentCopy(t).events : t.marketHeroTitle}</h1>
+          <p className="market-hero-sub">{freeOnly ? freeText.rules : guided ? paymentCopy(t).intro : t.marketHeroSub}</p>
 
           <div className="market-search-bar">
             <div className="market-search-input-wrap">
@@ -542,7 +544,7 @@ export function MarketplaceView({
             </span>
           </div>
 
-          {!freeOnly && <div className="region-chips" role="group" aria-label={t.regionFilter}>
+          {!guided && <div className="region-chips" role="group" aria-label={t.regionFilter}>
             {regions.map((r) => (
               <button
                 key={r.key}
@@ -561,13 +563,13 @@ export function MarketplaceView({
         {selectedSlug && <p role="status" className="toast-banner err">{t.eventUnavailable}</p>}
         <div className="section-heading">
           <span>{t.featuredEventsTitle}</span>
-          {!freeOnly && <span className="tag-pill green">{t.trust1Title}</span>}
+          {!guided && <span className="tag-pill green">{t.trust1Title}</span>}
         </div>
 
         {!filteredEvents.length && !selectedSlug && <p role="status">{t.noEvents}</p>}
         <div className="featured-grid">
           {filteredEvents.map((ev) => {
-            if (ev.freeAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => openEventSelection(ev)} />;
+            if (ev.freeAdmission || ev.paidAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => openEventSelection(ev)} />;
               const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
             const scalperEst = Math.round(
               (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000

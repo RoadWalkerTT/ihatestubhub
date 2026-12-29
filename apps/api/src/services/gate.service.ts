@@ -39,7 +39,7 @@ export class GateService {
     if (!ev || ev.publicationStatus !== "PUBLISHED") throw new Error("Event not found.");
 
     // Guided free events make the rotating credential available on issuance.
-    const revealed = ev.freeAdmission || isCredentialRevealed(
+    const revealed = ev.freeAdmission || ev.paidAdmission || isCredentialRevealed(
       ev.startsAt,
       ev.policyConfig.credentialRevealHoursBeforeStart,
       now

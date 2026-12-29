@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { Api, EventRecord, FreeEventInput } from "@/lib/api";
+import { formatCents, parseMajorInputToMinorUnits, type Api, type EventRecord, type EventDraft } from "@/lib/api";
+import { checkoutWindowMs, paymentCopy } from "@/lib/paymentCopy";
 import { requestedLocale } from "@/lib/catalog";
 import { freeEventLabels } from "@/lib/freeEventLabels";
 import type { UiStrings } from "@/lib/i18n";
@@ -14,23 +15,27 @@ interface Props {
   api: Api;
   t: UiStrings;
   busy: boolean;
+  currency?: string;
   onChanged: () => Promise<void>;
 }
 
 interface DraftProps {
   labels: typeof freeEventLabels.en;
+  currency?: string;
+  t: UiStrings;
   disabled: boolean;
-  onSave: (input: FreeEventInput) => void;
+  onSave: (input: EventDraft) => void;
   onCancel: () => void;
 }
 
-function DraftForm({ labels, disabled, onSave, onCancel }: DraftProps) {
+function DraftForm({ labels, t, currency, disabled, onSave, onCancel }: DraftProps) {
+  const pay = paymentCopy(t);
   const { features } = useSite();
   const zoneList = useId();
   const [requestId] = useState(() => crypto.randomUUID());
   const [zones] = useState(() => ["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [])]);
   const [localZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const [error, setError] = useState<"badInput" | "badTime" | null>(null);
+  const [error, setError] = useState<"badInput" | "badTime" | "badPrice" | "cutoff" | null>(null);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -50,8 +55,14 @@ function DraftForm({ labels, disabled, onSave, onCancel }: DraftProps) {
     } catch {
       return setError("badTime");
     }
+    const priceCents = currency ? parseMajorInputToMinorUnits(value("price"), currency) : undefined;
+    if (currency) {
+      if (priceCents == null || priceCents < 100 || priceCents > 9_999_999) return setError("badPrice");
+      if (Date.parse(startsAt) <= Date.now() + checkoutWindowMs) return setError("cutoff");
+    }
     setError(null);
     onSave({
+      priceCents,
       requestId, name, venueName, city, startsAt, venueTimeZone, capacity: Number(value("capacity")),
       allocationMode: features.lottery && value("allocation") === "LOTTERY" ? "LOTTERY" : "DIRECT"
     });
@@ -87,7 +98,15 @@ function DraftForm({ labels, disabled, onSave, onCancel }: DraftProps) {
             {features.lottery && <option value="LOTTERY">{labels.lottery}</option>}
           </select>
         </label>
-        {error && <p className={styles.wide} role="alert">{labels[error]}</p>}
+        {currency && <>
+          <label>{pay.price} ({currency})
+            <input className="field-input" name="price" type="text" inputMode="decimal" maxLength={8} required />
+          </label>
+          <p className="access-note">{pay.rule}</p>
+        </>}
+        {error && <p className={styles.wide} role="alert">
+          {error === "badPrice" || error === "cutoff" ? pay[error] : labels[error]}
+        </p>}
         <div className={`row-wrap ${styles.wide}`}>
           <button className="pill-btn navy" type="submit">{labels.save}</button>
           <button className="pill-btn white" type="button" onClick={onCancel}>{labels.cancel}</button>
@@ -97,14 +116,17 @@ function DraftForm({ labels, disabled, onSave, onCancel }: DraftProps) {
   );
 }
 
-type Action = { kind: "refresh" } | { kind: "create"; input: FreeEventInput } | { kind: "publish" | "draw"; id: string };
+type Action = { kind: "refresh" } | { kind: "create"; input: EventDraft } | { kind: "publish" | "draw"; id: string };
 
-export function FreeEvents({ api, t, busy, onChanged }: Props) {
+export function FreeEvents({ api, t, busy, currency, onChanged }: Props) {
+  const paid = currency && ["USD", "EUR", "GBP", "AUD"].includes(currency);
+  const pay = paymentCopy(t);
   const { features } = useSite();
   const locale = requestedLocale(t.intlLocale === "zh-TW" ? "zh-TW" : t.intlLocale.split("-")[0], "en");
   const labels = freeEventLabels[locale];
   const [events, setEvents] = useState<EventRecord[]>([]);
-  const [creating, setCreating] = useState(false);
+  const title = paid || events.some(event => event.paidAdmission) ? pay.events : labels.title;
+  const [creating, setCreating] = useState<"paid" | "free" | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [working, setWorking] = useState(true);
   const [error, setError] = useState<"loadError" | "updateError" | "refreshFailed" | null>(null);
@@ -143,12 +165,12 @@ export function FreeEvents({ api, t, busy, onChanged }: Props) {
     try {
       if (action.kind === "create" || action.kind === "publish") {
         const { event } = action.kind === "create"
-          ? await api.createFreeEvent(action.input)
+          ? await api.createEventDraft(action.input)
           : await api.publishEvent(action.id);
         if (request !== version.current) return;
         saved = true;
         setEvents(current => [event, ...current.filter(row => row.id !== event.id)]);
-        if (action.kind === "create") setCreating(false);
+        if (action.kind === "create") setCreating(null);
         else await onChanged();
       } else {
         if (action.kind === "draw") {
@@ -173,14 +195,18 @@ export function FreeEvents({ api, t, busy, onChanged }: Props) {
 
   const disabled = locked || !!error;
   return (
-    <section className="navy-cap-card access-panel" aria-label={labels.title} aria-busy={working}>
-      <h2 className="navy-cap-header">{labels.title}<TicketIcon size={20} /></h2>
+    <section className="navy-cap-card access-panel" aria-label={title} aria-busy={working}>
+      <h2 className="navy-cap-header">{title}<TicketIcon size={20} /></h2>
       <div className={styles.toolbar}>
-        <p className="access-note">{labels.intro}</p>
+        <p className="access-note">{paid ? pay.intro : labels.intro}</p>
         <div className="row-wrap">
           {!creating && <button type="button" className="pill-btn navy sm" disabled={disabled}
-            onClick={() => { setConfirming(null); setCreating(true); }}>
+            onClick={() => { setConfirming(null); setCreating("free"); }}>
             {labels.create}
+          </button>}
+          {!creating && paid && <button type="button" className="pill-btn navy sm" disabled={disabled}
+            onClick={() => { setConfirming(null); setCreating("paid"); }}>
+            {pay.create}
           </button>}
           <button type="button" className="pill-btn white sm" disabled={locked}
             onClick={() => void update({ kind: "refresh" })}>
@@ -189,15 +215,16 @@ export function FreeEvents({ api, t, busy, onChanged }: Props) {
         </div>
       </div>
       {error && <p className={styles.error} role="alert">{error === "refreshFailed" ? t.refreshFailed : labels[error]}</p>}
-      {creating && <DraftForm labels={labels} disabled={disabled} onCancel={() => setCreating(false)}
+      {creating && <DraftForm labels={labels} t={t} currency={creating === "paid" ? currency : undefined}
+        disabled={disabled || (creating === "paid" && !paid)} onCancel={() => setCreating(null)}
         onSave={input => void update({ kind: "create", input })} />}
       {events.map(event => {
         const { id, lotteryEntryCount, startsAt, venueTimeZone, tiers: [tier] } = event;
         const draft = event.publicationStatus === "DRAFT";
         const lottery = event.allocationMode === "LOTTERY";
         const drawn = lottery && event.lotteryStatus === "DRAWN";
-        const closed = Date.parse(startsAt) <= now;
-        const available = !closed && (!lottery || features.lottery);
+        const closed = Date.parse(startsAt) <= now + (event.paidAdmission ? checkoutWindowMs : 0);
+        const available = !closed && (!lottery || features.lottery) && (!event.paidAdmission || !!paid);
         return (
           <article key={id} aria-label={event.name} className={styles.row}>
             <div className={styles.info}>
@@ -210,12 +237,14 @@ export function FreeEvents({ api, t, busy, onChanged }: Props) {
             </div>
             <div className={styles.counts}>
               <strong>{lottery ? labels.lottery : labels.direct}</strong>
+              {event.paidAdmission && <strong>{pay.test} · {event.currency} {formatCents(tier.faceValueCents, event.currency, t.intlLocale)}</strong>}
               <p>{labels.capacity} · {tier.totalCapacity}</p>
               {lottery && !draft && <p>{labels.entries} · {lotteryEntryCount}</p>}
               {(!lottery || drawn) && !draft && <p>{labels.allocated} · {tier.allocatedCount}</p>}
             </div>
             <div className={styles.actions}>
               {closed && <strong>{labels.closed}</strong>}
+              {event.paidAdmission && !closed && !paid && <strong>{pay.test} · {t.disabled}</strong>}
               {!closed && lottery && !features.lottery && <strong>{labels.lottery} · {t.disabled}</strong>}
               {draft && available && <>
                 <p>{labels.review}</p>
@@ -228,7 +257,7 @@ export function FreeEvents({ api, t, busy, onChanged }: Props) {
                 {drawn && <strong>{labels.drawn}</strong>}
                 {lottery && !drawn && (
                   confirming === id ? <>
-                    <p>{labels.drawWarning}</p>
+                    <p>{labels.drawWarning} {event.paidAdmission && pay.rule}</p>
                     <div className="row-wrap">
                       <button type="button" className="pill-btn navy sm" disabled={disabled}
                         onClick={() => void update({ kind: "draw", id })}>

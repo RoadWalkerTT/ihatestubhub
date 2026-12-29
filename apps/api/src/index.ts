@@ -2,7 +2,7 @@ import { parseSiteConfig } from "@ihatestubhub/core";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createMailDelivery } from "./adapters/mail.js";
-import { createPaymentAdapter } from "./adapters/configured-payment.js";
+import { createHostedProvider, createPaymentAdapter } from "./adapters/configured-payment.js";
 import { createCoordinator } from "./adapters/cache.js";
 import { WebhookExternalIssuerAdapter } from "./adapters/external-issuer.js";
 import { DefaultIdentityAdapter } from "./adapters/identity.js";
@@ -35,6 +35,7 @@ async function main() {
       (process.env.SEED_DEMO_DATA === "true" && !isolatedDemo)) {
     throw new Error("Demo data requires an isolated in-memory database and mock payments.");
   }
+  const hostedProvider = createHostedProvider(process.env, paymentAdapter, !!configuredMail);
   const dbHandle = await createDatabase({
     sandbox: isolatedDemo,
     databaseUrl,
@@ -49,6 +50,7 @@ async function main() {
     db: dbHandle.db,
     defaultCurrency: site.currency,
     paymentAdapter,
+    hostedProvider,
     identityAdapter,
     externalIssuerAdapter,
     distributedLock: coordinator.lock,
@@ -68,6 +70,11 @@ async function main() {
       exchange: services.exchange
     });
   }
+
+  // A slow checkout must not delay scanner or exchange maintenance.
+  const recoveryTimer = hostedProvider ? setInterval(() => {
+    void services.checkout.recoverDue().catch(() => console.warn("Checkout worker unavailable."));
+  }, 30_000) : undefined;
 
   // Keep transfer recovery independent from payment and waitlist failures.
   const maintenanceTimer = setInterval(async () => {
@@ -98,6 +105,7 @@ async function main() {
   });
 
   const shutdown = async () => {
+    clearInterval(recoveryTimer);
     clearInterval(maintenanceTimer);
     server.close();
     await coordinator.close();

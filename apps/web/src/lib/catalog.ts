@@ -18,7 +18,7 @@ export function marketEvents(events: EventRecord[], features: SiteConfig["featur
   if (!features.marketplace) return [];
   return events.filter(event =>
     event.publicationStatus !== "DRAFT" &&
-    (event.freeAdmission
+    (event.freeAdmission || event.paidAdmission
       ? features.wallet && (event.allocationMode === "DIRECT" || features.lottery)
       : event.lotteryStatus === "DRAWN" || (features.lottery && event.lotteryStatus === "OPEN")) &&
     event.tiers.length > 0

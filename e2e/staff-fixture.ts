@@ -13,6 +13,7 @@ type StaffSite = {
   eventIds: string[];
   invitations: Extract<InboxMessage, { type: "invitation" }>[];
   mobile(): Promise<Page>;
+  approvePayment(): Promise<void>;
   openGuest(page: Page): Promise<void>;
   signIn(page: Page, email: string, alreadyOpen?: boolean): Promise<void>;
   registerFan(page: Page, email: string, phone: string): Promise<void>;
@@ -21,11 +22,14 @@ type StaffSite = {
 
 // Each test has a loopback server, a fresh in-memory database and a private inbox.
 // Don't let traces or failure screenshots capture codes, tickets or cookies.
-export const test = base.extend<{ empty: boolean; site: StaffSite }>({
+export const test = base.extend<{ empty: boolean; hosted: boolean; site: StaffSite }>({
   empty: [false, { option: true }],
-  site: async ({ empty, browser, page: admin }, use, info) => {
+  hosted: [false, { option: true }],
+  site: async ({ empty, hosted, browser, page: admin }, use, info) => {
     const pages: Page[] = [];
-    const server = fork(join(process.cwd(), "e2e/staff-server.mjs"), empty ? ["--empty"] : [], {
+    const flags = empty ? ["--empty"] : [];
+    if (hosted) flags.push("--hosted");
+    const server = fork(join(process.cwd(), "e2e/staff-server.mjs"), flags, {
       env: { NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" },
       stdio: ["ignore", "ignore", "ignore", "ipc"]
     });
@@ -39,10 +43,22 @@ export const test = base.extend<{ empty: boolean; site: StaffSite }>({
       const api = origin + "/api-proxy/api";
       const codes = new Map<string, string>();
       const invitations: Extract<InboxMessage, { type: "invitation" }>[] = [];
-      server.on("message", (message: InboxMessage) => {
+      let paymentApproved: boolean | undefined;
+      server.on("message", (message: InboxMessage | { type: "approval"; ok: boolean }) => {
+        if (message.type === "approval") {
+          paymentApproved = message.ok;
+          return;
+        }
         if (message.type === "code") codes.set(message.to, message.code);
         else invitations.push(message);
       });
+
+      async function approvePayment() {
+        if (!hosted) throw new Error("No hosted checkout fixture.");
+        paymentApproved = undefined;
+        server.send({ type: "approve" });
+        await expect.poll(() => paymentApproved).toBe(true);
+      }
 
       let warnings = 0;
       async function observe(page: Page) {
@@ -140,7 +156,7 @@ export const test = base.extend<{ empty: boolean; site: StaffSite }>({
         expect(role).toBe("FAN");
       }
 
-      await use({ api, origin, eventIds, invitations, mobile, openGuest, signIn, registerFan, signOut });
+      await use({ api, origin, eventIds, invitations, mobile, openGuest, signIn, registerFan, signOut, approvePayment });
       for (const page of pages) {
         expect((await page.pageErrors()).length).toBe(0);
         await expect(page.locator("nextjs-portal [data-nextjs-dialog-overlay]")).toHaveCount(0);

@@ -7,6 +7,8 @@
 
 Languages: **English** | [繁體中文 (Traditional Chinese)](./README.zh-TW.md)
 
+> **Beta · P0.4 A–E** — [Rehearse paid events locally](./docs/PAID_PILOT.md) with synthetic accounts. Includes direct and lottery checkout, order recovery, refunds, dispute handling and an organizer payment dashboard. The hosted integration is opt-in and Stripe test-only. External verification is pending.
+
 > **Beta · P0.3** — [Run a free event](./docs/FREE_EVENTS.md) from private draft through direct or lottery allocation, mobile ticket and gate admission. The [sign-in and staffing guide](./docs/STAFF_ACCESS.md) explains organizer setup and invitations. Local tests use a simulated inbox and camera. Real delivery and physical devices need separate trials. Live charging stays disabled. Review [payment and account safety](./docs/PAYMENT_SAFETY.md) before running an existing database.
 
 ---

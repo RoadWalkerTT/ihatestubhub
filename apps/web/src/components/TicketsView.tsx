@@ -2,6 +2,9 @@
 
 import { useSite } from "./Site";
 import { useEffect, useMemo, useState } from "react";
+import type { PaymentControls } from "@/lib/usePayments";
+import { paymentCopy } from "@/lib/paymentCopy";
+import { Payments } from "./Payments";
 import { LivePass } from "./LivePass";
 import { WalletClaims, type Claim } from "./WalletClaims";
 import { calculateResaleBreakdown } from "@ihatestubhub/core";
@@ -39,6 +42,7 @@ interface TicketsViewProps {
   preferredEventId?: string;
   demo: boolean;
   wallet: Wallet | null;
+  payments: PaymentControls | null;
   onClaim: Claim;
   allListings: ExchangeListingRecord[];
   incomingTransfers: TransferRecord[];
@@ -63,6 +67,7 @@ export function TicketsView({
   preferredEventId,
   demo,
   wallet,
+  payments,
   onClaim,
   allListings,
   incomingTransfers,
@@ -156,13 +161,16 @@ export function TicketsView({
   }
 
   const statusLabels: Record<string, string> = {
-    ACTIVE: t.active, LISTED_IN_POOL: t.listed, TRANSFERRED_OUT: t.transferred,
+    FROZEN: paymentCopy(t).frozen, ACTIVE: t.active, LISTED_IN_POOL: t.listed, TRANSFERRED_OUT: t.transferred,
     TRANSFER_PENDING: t.transferPending, MATCHING_LOCKED: t.held,
     EXPIRED: t.expired, RESERVED: t.held, CHECKED_IN: t.checkedIn, REVOKED: t.revoked
   };
   const outgoing = new Map(wallet?.outgoingTransfers?.map(row => [row.ticketId, row.id]));
   const activeById = new Map(activeTickets
-    .filter(ticket => eventMap.has(ticket.eventId) && !eventMap.get(ticket.eventId)?.freeAdmission)
+    .filter(ticket => {
+      const event = eventMap.get(ticket.eventId);
+      return event && !event.freeAdmission && !event.paidAdmission;
+    })
     .map(ticket => [ticket.id, ticket]));
   const selected = selectedIds.filter((id) => activeById.has(id));
   const [reviewIds, setReviewIds] = useState<string[]>([]);
@@ -225,7 +233,8 @@ export function TicketsView({
         )}
       </div>
 
-      {wallet && <WalletClaims wallet={wallet} events={eventMap} t={t} now={nowMs} busy={busy} onClaim={onClaim} />}
+      {payments && <Payments t={t} payments={payments} events={events} busy={busy} />}
+      {wallet && <WalletClaims payments={payments} wallet={wallet} events={eventMap} t={t} now={nowMs} busy={busy} onClaim={onClaim} />}
 
       {/* Incoming Controlled Transfers Banner */}
       {incomingTransfers.length > 0 && (
@@ -336,7 +345,7 @@ export function TicketsView({
 
                 <LivePass key={currentPassTicket.id + ":" + currentPassTicket.credentialVersion}
                   t={t} event={currentPassEvent} ticket={currentPassTicket} demo={demo}
-                  issueFairPass={issueFairPass} onIssued={onPassTokenIssued} onSell={features.marketplace && !currentPassEvent.freeAdmission ? () => openSellModal(currentPassTicket) : undefined} />
+                  issueFairPass={issueFairPass} onIssued={onPassTokenIssued} onSell={features.marketplace && !currentPassEvent.freeAdmission && !currentPassEvent.paidAdmission ? () => openSellModal(currentPassTicket) : undefined} />
 
                 <div className="pass-meta-grid">
                   <div
@@ -547,7 +556,7 @@ export function TicketsView({
                           </div>
 
                           <div className="row-wrap">
-                            {isActive && !event.freeAdmission && (
+                            {isActive && !event.freeAdmission && !event.paidAdmission && (
                               <>
                                 {features.marketplace && (
                                   <button

@@ -37,7 +37,7 @@ FROM (
 
 - The server allows simulated charging only in the isolated in-memory demo. Use `SEED_DEMO_DATA=true DEMO_SANDBOX_MODE=true npm run dev:api` with mock payments, no database URL and no persistent PGlite directory. An unconfigured local development server also supports sample accounts without reset. Treat a public demo as shared. Anyone with access can use its demo identities.
 - With a persistent database, disable seeding and the demo. Mock charging is unavailable. The beta server rejects live payment settings, missing provider configuration and unknown providers. Stripe accepts test credentials only. Adyen and TapPay have sandbox refund adapters only. Their checkout, setup, auto-buy and live fallback payouts are unavailable.
-- There is no hosted payment completion, end-user reconciliation screen, or automated repair for `SETTLING` yet. Do not take real orders. Payment service calls and database commits are separate operations. Provider idempotency windows are finite. Never generate a new key to retry an unresolved charge.
+- The new [hosted test checkout and payment dashboard](PAID_PILOT.md) cover guided paid primary sales only. The older exchange path still requires manual investigation of unresolved `SETTLING` offers. Do not take real orders. Payment service calls and database commits are separate operations. Provider idempotency windows are finite. Never generate a new key to retry an unresolved charge.
 - For an unresolved test, compare the original purchase key, provider status, amount, currency, order and ticket count privately. Keep the reservation locked while any charge outcome is unknown. Do not paste payment references, credentials, addresses, receipts or ticket codes into public reports.
 
 ## Account boundaries

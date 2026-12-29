@@ -1,6 +1,8 @@
 "use client";
 
 import { EmailSignIn, requestEmailCode, type EmailChallenge } from "./EmailSignIn";
+import type { PaymentControls } from "@/lib/usePayments";
+import { Payments } from "./Payments";
 import { FreeEvents } from "./FreeEvents";
 import { MyAssignments, StaffManager } from "./StaffAccess";
 import { getInitials, useSite } from "./Site";
@@ -12,6 +14,7 @@ import { CheckCircleIcon, CloseIcon, ShieldIcon, WalletIcon } from "./Icons";
 interface AccountViewProps {
   t: UiStrings;
   health: HealthStatus | null;
+  payments: PaymentControls | null;
   api: Api;
   events: EventRecord[];
   assignments: GateAssignment[];
@@ -38,6 +41,7 @@ interface AccountViewProps {
 export function AccountView({
   t,
   health,
+  payments,
   api,
   events,
   assignments,
@@ -250,8 +254,10 @@ export function AccountView({
         )}
       </div>
       {features.marketplace && features.wallet && sessionIdentity?.role === "ORGANIZER_ADMIN" && (
-        <FreeEvents api={api} t={t} busy={busy} onChanged={onEventsChanged} />
+        <FreeEvents api={api} t={t} busy={busy} onChanged={onEventsChanged}
+          currency={health?.hostedCheckout ? health.defaultCurrency : undefined} />
       )}
+      {payments && <Payments t={t} payments={payments} events={events} busy={busy} />}
       {features.venueOps && sessionIdentity?.role === "ORGANIZER_ADMIN" && (
         <StaffManager {...access} canInvite={demo || !!health?.emailSignInEnabled} />
       )}

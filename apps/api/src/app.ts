@@ -20,7 +20,10 @@ import {
 import { GateService } from "./services/gate.service.js";
 import { PrivacyService } from "./services/privacy.service.js";
 import { FreeEventConflict, TicketingService } from "./services/ticketing.service.js";
-import { WebhookService } from "./services/webhook.service.js";
+import { bodyLimit } from "hono/body-limit";
+import { CheckoutConflict, CheckoutService } from "./services/checkout.service.js";
+import type { HostedProvider } from "./adapters/hosted.js";
+import { RetryWebhook, WebhookService } from "./services/webhook.service.js";
 import {
   listingView, readEntries, readExchange, readOwnedTickets, readTransfers, readWallet, waitlistView
 } from "./services/wallet.js";
@@ -38,6 +41,7 @@ export interface AppDependencies {
   pingCoordinator?: () => Promise<void>;
   coordinatorDriver?: "redis" | "memory";
   webhookSecret?: string;
+  hostedProvider?: HostedProvider;
   demoSandboxMode?: boolean;
   localDemoSignIn?: boolean;
   mail?: MailDelivery;
@@ -61,7 +65,8 @@ const venueZone = z.string().max(80).regex(/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-
     return false;
   }
 });
-const freeDraft = z.object({
+const guidedDraft = z.object({
+  priceCents: z.number().int().min(100).max(9_999_999).optional(),
   requestId: z.string().uuid().optional(),
   name: eventLabel, city: eventLabel, venueName: eventLabel, venueTimeZone: venueZone,
   startsAt: z.string().max(40).datetime().transform(value => new Date(value)),
@@ -92,8 +97,10 @@ export function createApp(deps: AppDependencies) {
   const mail = isSandboxDatabase(deps.db) ? undefined : deps.mail;
   const auth = new AuthService(deps.db, { allowSandboxOtpPreview: demoSignIn, mail });
   const staffAccess = new StaffService(deps.db, mail, demoSignIn);
+  const checkout = new CheckoutService(deps.db, deps.hostedProvider);
+  const defaultCurrency = deps.defaultCurrency ?? "USD";
   const webhooks = new WebhookService(deps.db, deps.webhookSecret,
-    paymentAdapter instanceof MockPaymentAdapter && (!production || demoSandboxMode) ? "mock-psp" : "stripe");
+    paymentAdapter instanceof MockPaymentAdapter && (!production || demoSandboxMode) ? "mock-psp" : "stripe", deps.hostedProvider ? checkout : undefined);
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
 
   const app = new Hono();
@@ -111,6 +118,8 @@ export function createApp(deps: AppDependencies) {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.statusCode);
+    if (err instanceof CheckoutConflict) return c.json({ error: "Checkout unavailable. Refresh payment status." }, 409);
+    if (err instanceof RetryWebhook) return c.json({ error: "Payment reconciliation pending." }, 503);
     if (err instanceof FreeEventConflict) return c.json({ error: "This event action is no longer available." }, 409);
     if (err instanceof StaffAccessDenied) return c.json({ error: "This event or gate is not assigned." }, 403);
     if (err instanceof InvitationUnavailable) return c.json({ error: "The staff invitation is unavailable." }, 409);
@@ -180,6 +189,7 @@ export function createApp(deps: AppDependencies) {
       service: "ihatestubhub-api",
       version: OPENAPI_SPEC.info.version,
       authMode: "session-otp-passkey",
+      defaultCurrency, hostedCheckout: checkout.enabled(defaultCurrency),
       emailSignInEnabled: !!mail,
       dbDriver: deps.dbDriver ?? "pglite",
       coordinator: deps.coordinatorDriver ?? "memory",
@@ -363,14 +373,15 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/organizer/events", async c => {
     const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
-    const body = freeDraft.parse(await c.req.json());
-    const event = await ticketing.createFreeDraft({ ...body, actorId: actor.id, currency: deps.defaultCurrency });
+    const body = guidedDraft.parse(await c.req.json());
+    if (body.priceCents && !checkout.enabled(defaultCurrency)) throw new CheckoutConflict();
+    const event = await ticketing.createGuidedDraft({ ...body, actorId: actor.id, currency: deps.defaultCurrency });
     return c.json({ event }, 201);
   });
 
   app.post("/api/organizer/events/:eventId/publish", async c => {
     const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
-    const event = await ticketing.publishFreeEvent(c.req.param("eventId"), actor.id);
+    const event = await ticketing.publishGuidedEvent(c.req.param("eventId"), actor.id, checkout.enabled(defaultCurrency));
     return c.json({ event });
   });
 
@@ -482,6 +493,43 @@ export function createApp(deps: AppDependencies) {
       order: { id, subtotalCents, serviceFeeCents, totalChargedCents, paidAt, status },
       tickets: result.tickets
     }, 201);
+  });
+
+  for (const path of ["/api/checkouts", "/api/checkouts/*", "/api/organizer/payments/*"]) {
+    app.use(path, rateLimiter.middleware({ keyPrefix: "checkout", windowMs: 60_000, maxRequests: 90 }));
+  }
+
+  app.post("/api/checkouts", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    const selection = z.object({
+      requestId: z.string().uuid(), eventId: z.string().min(1).max(80),
+      tierId: z.string().min(1).max(80), lotteryEntryId: z.string().min(1).max(80).optional()
+    }).strict().parse(await c.req.json());
+    return c.json(await checkout.start(actor.id, selection));
+  });
+  app.get("/api/checkouts", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    return c.json({ checkouts: await checkout.list(actor.id) });
+  });
+  app.post("/api/checkouts/:id/sync", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    return c.json(await checkout.sync(c.req.param("id"), actor.id));
+  });
+  app.post("/api/checkouts/:id/cancel", async c => {
+    const actor = await requireRole(c, ["FAN"]);
+    return c.json(await checkout.cancel(c.req.param("id"), actor.id));
+  });
+  app.get("/api/organizer/payments", async c => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json({ checkouts: await checkout.list() });
+  });
+  app.post("/api/organizer/payments/:id/sync", async c => {
+    await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json(await checkout.sync(c.req.param("id")));
+  });
+  app.post("/api/organizer/payments/:id/refund", async c => {
+    const actor = await requireRole(c, ["ORGANIZER_ADMIN"]);
+    return c.json(await checkout.refund(c.req.param("id"), actor.id));
   });
 
   app.get("/api/wallet", async (c) => {
@@ -718,7 +766,9 @@ export function createApp(deps: AppDependencies) {
     return c.json(result);
   });
 
-  app.post("/webhooks/stripe", async (c) => {
+  app.post("/webhooks/stripe", bodyLimit({
+    maxSize: 512 * 1024, onError: c => c.json({ error: "Notification too large." }, 413)
+  }), async (c) => {
     const rawBody = await c.req.text();
     const sig = c.req.header("stripe-signature");
     const result = await webhooks.handleStripeWebhook(rawBody, sig);
@@ -745,5 +795,5 @@ export function createApp(deps: AppDependencies) {
     });
   });
 
-  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks, staffAccess } };
+  return { app, services: { ticketing, exchange, gate, privacy, analytics, auth, webhooks, staffAccess, checkout } };
 }

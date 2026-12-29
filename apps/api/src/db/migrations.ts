@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
 -- zone alone authorizes the free admission workflow.
 ALTER TABLE events ADD COLUMN IF NOT EXISTS draft_request_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS event_draft_request ON events(draft_request_key);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS paid_admission BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS free_admission BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS publication_status TEXT NOT NULL DEFAULT 'PUBLISHED'
   CHECK (publication_status IN ('DRAFT', 'PUBLISHED'));
@@ -120,6 +121,40 @@ CREATE TABLE IF NOT EXISTS orders (
 
 -- One confirmed payment cannot fund two orders, even across separate API processes.
 CREATE UNIQUE INDEX IF NOT EXISTS order_payment_once ON orders(payment_provider, payment_intent_id);
+
+CREATE TABLE IF NOT EXISTS checkouts (
+  id TEXT PRIMARY KEY,
+  identity_id TEXT NOT NULL REFERENCES identities(id),
+  request_id TEXT NOT NULL,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+  lottery_entry_id TEXT REFERENCES lottery_entries(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('CREATING','OPEN','PROCESSING','EXPIRED','CANCELLED',
+    'PAID','REVIEW','REFUND_PENDING','REFUNDED','DISPUTED','LOST')),
+  session_id TEXT UNIQUE,
+  payment_intent_id TEXT UNIQUE,
+  order_id TEXT UNIQUE REFERENCES orders(id),
+  inventory_held BOOLEAN NOT NULL,
+  cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+  refund_requested_at TIMESTAMPTZ,
+  refunded_cents INTEGER NOT NULL DEFAULT 0 CHECK (refunded_cents BETWEEN 0 AND amount_cents),
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  next_check_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_request ON checkouts(identity_id, request_id);
+CREATE INDEX IF NOT EXISTS checkout_event_buyer ON checkouts(event_id, identity_id);
+CREATE INDEX IF NOT EXISTS checkout_retry ON checkouts(next_check_at, status);
+CREATE TABLE IF NOT EXISTS payment_signals (
+  id TEXT PRIMARY KEY,
+  intent TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  outcome TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signal_intent ON payment_signals(intent);
 
 CREATE TABLE IF NOT EXISTS tickets (
   id TEXT PRIMARY KEY,

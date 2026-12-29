@@ -1,0 +1,98 @@
+.card {
+  margin: 22px 0;
+  overflow-wrap: anywhere;
+  color: var(--navy-900);
+  font-size: 14px;
+}
+
+.card h2, .card button {
+  white-space: normal;
+  gap: 8px;
+  height: auto;
+}
+
+.card button {
+  min-height: 40px;
+}
+
+.toolbar, .totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  padding: 14px 22px;
+  color: var(--text-secondary);
+}
+
+.toolbar p {
+  flex: 1 1 260px;
+}
+
+.toolbar button {
+  margin-left: auto;
+}
+
+.totals {
+  background: var(--navy-50);
+  margin: 0;
+  font-size: 13px;
+}
+
+.totals dd {
+  margin: 3px 0 0;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  font-size: 16px;
+}
+
+.search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  color: var(--text-secondary);
+}
+
+.search input { min-width: 0; width: 100%; }
+
+.list {
+  max-height: 52vh;
+  overflow: auto;
+}
+
+.row {
+  padding: 16px 22px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) minmax(0, 1.4fr);
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--border-light);
+}
+
+.info {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.info strong {
+  font-size: 15px;
+  color: var(--navy-900);
+}
+
+@media (max-width: 760px) {
+  .row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    padding: 16px;
+  }
+  .row > :last-child {
+    grid-column: 1 / -1;
+  }
+  .card button {
+    min-height: 44px;
+  }
+}

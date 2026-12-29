@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { EventRecord, IdentityRecord, Wallet } from "@/lib/api";
+import { formatCents, type EventRecord, type IdentityRecord, type Wallet } from "@/lib/api";
+import type { PaymentControls } from "@/lib/usePayments";
+import { checkoutWindowMs, paymentCopy } from "@/lib/paymentCopy";
 import { freeCopy } from "@/lib/freeCopy";
 import type { UiStrings } from "@/lib/i18n";
 import { formatVenueTime } from "@/lib/venueTime";
@@ -10,6 +12,7 @@ import styles from "./FreeAdmission.module.css";
 
 export interface FreeActions {
   wallet: Wallet | null;
+  payments: PaymentControls;
   onTake: (event: EventRecord) => Promise<boolean>;
   onRefresh: () => Promise<void>;
   onSignIn: () => void;
@@ -25,6 +28,9 @@ export function FreeAdmission({ event, t, identity, busy, actions, back, view }:
   view: () => void;
 }) {
   const c = freeCopy(t);
+  const pay = paymentCopy(t);
+  const paid = !!event.paidAdmission;
+  const checkout = paid && actions.payments.existing(event.id);
   const [now, setNow] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -37,15 +43,21 @@ export function FreeAdmission({ event, t, identity, busy, actions, back, view }:
   const entry = actions.wallet?.entries.find(row => row.eventId === event.id);
   const tier = event.tiers[0]!;
   const left = Math.max(0, tier.totalCapacity - tier.allocatedCount);
-  const expired = now >= Date.parse(event.startsAt);
+  const expired = now + (paid ? checkoutWindowMs : 0) >= Date.parse(event.startsAt);
   const direct = event.allocationMode === "DIRECT";
   const drawn = event.lotteryStatus === "DRAWN";
   const status = ticket?.status === "CHECKED_IN" ? c.admitted
-    : ticket || (direct && confirmed) ? c.ready
+    : paid && checkout && checkout.status !== "PAID" ? pay.states[checkout.status]
+    : ticket?.status === "FROZEN" ? pay.frozen
+    : ticket?.status === "REVOKED" ? t.revoked
+    : ticket?.status === "ACTIVE" || (direct && confirmed) ? c.ready
+    : checkout ? pay.states[checkout.status]
     : entry?.status === "NOT_SELECTED" ? c.lost
     : expired ? c.closed
-    : entry?.status === "WON" ? c.won
+    : entry?.status === "WON" ? paid ? pay.won : c.won
     : entry || confirmed ? c.pending
+    : paid && !actions.payments.available ? pay.unavailable
+    : paid && actions.payments.failed ? pay.failure
     : direct && !left ? c.full
     : drawn ? c.closed
     : identity && identity.role !== "FAN" ? c.fan : null;
@@ -62,6 +74,10 @@ export function FreeAdmission({ event, t, identity, busy, actions, back, view }:
 
   async function take() {
     setFailed(false);
+    if (paid && direct) {
+      if (!await actions.payments.update({ event })) setFailed(true);
+      return;
+    }
     if (await actions.onTake(event)) setConfirmed(true);
     else {
       setFailed(true);
@@ -76,7 +92,7 @@ export function FreeAdmission({ event, t, identity, busy, actions, back, view }:
       </button>
       <article className={styles.ticket}>
         <header>
-          <span className="tag-pill gold"><TicketIcon size={15} /> {c.free} · {direct ? c.direct : t.lottery}</span>
+          <span className="tag-pill gold"><TicketIcon size={15} /> {paid ? pay.test : c.free} · {direct ? c.direct : t.lottery}</span>
           <h1>{event.name}</h1>
           <div>{event.venueName} · {event.city}</div>
         </header>
@@ -87,14 +103,17 @@ export function FreeAdmission({ event, t, identity, busy, actions, back, view }:
             </time></dd></div>
             <div><dt>{direct ? c.left : c.capacity}</dt><dd>{direct ? left : tier.totalCapacity}</dd></div>
           </dl>
-          <p>{c.rules}</p>
+          {paid && <div className="row-between">{pay.price}
+            <b>{event.currency} {formatCents(tier.faceValueCents, event.currency, t.intlLocale)}</b>
+          </div>}
+          <p>{paid ? pay.rule : c.rules}</p>
           {status && <strong role="status">{status}</strong>}
-          {failed && !ticket && !entry && <p role="alert">{c.failure}</p>}
+          {failed && !ticket && !entry && <p role="alert">{paid ? pay.failure : c.failure}</p>}
           {(!status || !identity) && (!identity
             ? <button className="pill-btn navy full" onClick={actions.onSignIn}>{c.login}</button>
-            : <button className="pill-btn green full" disabled={locked || !actions.wallet}
-                onClick={() => void take()}>{direct ? c.take : c.enter}</button>)}
-          {(ticket || entry || confirmed) && (
+            : <button className="pill-btn green full" disabled={locked || !actions.wallet || (paid && actions.payments.disabled)}
+                onClick={() => void take()}>{paid ? direct ? pay.checkout : pay.enter : direct ? c.take : c.enter}</button>)}
+          {(ticket || entry || confirmed || checkout || (paid && failed)) && (
             <button className="pill-btn navy full" disabled={busy} onClick={view}>{c.wallet}</button>
           )}
           <button className="pill-btn white full sm" disabled={locked} onClick={() => void refresh()}>

@@ -42,7 +42,7 @@ export async function publicEvents(query: NonNullable<ReturnType<typeof catalogQ
       decimals: getCurrencySpec(event.currency).decimals,
       ...(event.venueTimeZone ? { venueTimeZone: event.venueTimeZone } : {}),
       entry: event.allocationMode === "DIRECT" ? "direct" as const :
-        event.freeAdmission && event.lotteryStatus === "DRAWN" ? "results" as const :
+        (event.freeAdmission || event.paidAdmission) && event.lotteryStatus === "DRAWN" ? "results" as const :
         event.lotteryStatus === "DRAWN" ? "waitlist" as const : "lottery" as const,
       artwork: Object.hasOwn(eventArtwork, event.slug) ? eventArtwork[event.slug] : null
     }));

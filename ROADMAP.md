@@ -14,14 +14,27 @@ See the [changelog](CHANGELOG.md) for earlier releases, including ticket policy,
 
 1. **P0.1 · Payment, issuance and account safety — local and GitHub CI checks passed.** [Safety notes](docs/PAYMENT_SAFETY.md) cover payment evidence, once-only issuance and transfers, settlement recovery, sign-out and stale requests. GitHub Actions run 50 passed both jobs on the P0.1 branch. Live charging stays closed.
 2. **P0.2 · Sign-in and staff access — local and GitHub CI checks passed.** GitHub Actions run 51 passed both jobs and all 25 steps on the P0.2 branch. The [operator guide](docs/STAFF_ACCESS.md) covers first organizer setup, one-use email codes and invitations by event and gate. The automated inbox is private and simulated. Verify delivery, missed codes and revocation with independent real inboxes before a public pilot.
-3. **P0.3 · One free event — local checks passed.** [Run a free event](docs/FREE_EVENTS.md). An organizer can save a private draft, publish, assign staff and draw a lottery. Fans can claim a direct ticket or collect a win. The wallet issues a rotating QR and the gate records one signed admission per ticket. Tests cover venue time and daylight saving changes, cutoff enforcement, duplicate requests, account erasure, simultaneous admissions and transfer recovery on eligible older events. Run CI on the reviewed P0.3 branch, then repeat with real inboxes and physical scanners.
-4. **P0.4 · Paid pilot — next local milestone.** Add a durable reservation and checkout status, hosted test payments, verified webhook recovery, late-payment handling, refunds, dispute closure and organizer reconciliation. Test duplicate delivery and restart before an independent provider sandbox trial. Require one paid order and the exact ticket count per confirmed purchase.
+3. **P0.3 · One free event — local and GitHub CI checks passed.** GitHub Actions run 52 passed both jobs and all 25 steps on the P0.3 branch. [Run a free event](docs/FREE_EVENTS.md). An organizer can save a private draft, publish, assign staff and draw a lottery. Fans can claim a direct ticket or collect a win. The wallet issues a rotating QR and the gate records one signed admission per ticket. Tests cover venue time and daylight saving changes, cutoff enforcement, duplicate requests, account erasure, simultaneous admissions and transfer recovery on eligible older events. Repeat with real inboxes and physical scanners.
+4. **P0.4 · [Paid pilot](docs/PAID_PILOT.md) — A–E implemented locally.** Keep live payment collection disabled. The next gates are branch CI and P0.4-F in a dedicated Stripe sandbox. See the acceptance criteria below.
 5. **P0.5 · Venue rehearsal.** Add device enrollment and retirement to the existing operator, event, gate and assignment checks. Verify credential refresh, camera permission recovery, disconnected duplicate scans, supervisor review and scanner retirement. Repeat on physical phones before any venue claim.
 6. **Self-hosting and usability.** Rehearse fresh installation, diagnostics, independent restore and operator handoff. Time first-time organizers publishing in 15 minutes and fans buying in 3 minutes. Record human trials separately from automation. Verify sustained API p95 below 500 ms for registration and checkout under documented load.
 
+### Paid pilot checkpoints
+
+| Phase | What to verify | Evidence |
+| --- | --- | --- |
+| A · Inventory | Hold the last place once. A cancellation or confirmed unpaid expiry releases a direct hold. A winner keeps the original allocation. | Local database tests |
+| B · Checkout | Publish a priced draft, open hosted test checkout and issue one ticket only after verifying the exact payment. | Simulated SDK and browser |
+| C · Recovery | Restore after a lost response or restart, replay a signed event and flag late money without issuing a second ticket. | Local database and signed fixture tests |
+| D · Refunds and disputes | Freeze the pass, verify a full refund or dispute closure and reject stale credentials. | Simulated provider, gate and webhook tests |
+| E · Reconciliation | Filter by reference, event or status, check per-currency totals and retry a status read as organizer. | Local Chromium rehearsal |
+| F · External verification | Run a new direct purchase and lottery win with independent inboxes, public HTTPS, Stripe-hosted test payments and a registered endpoint. Rehearse replay, restart, cancellation, refund and dispute closure, reconcile and remove temporary resources. | Pending explicit sandbox setup |
+
+Before F, run privacy and artifact checks, push the reviewed P0.4 branch and verify its exact GitHub Actions run. Keep physical scanner testing under P0.5. No historical sandbox result establishes readiness for this rebuild.
+
 ### Before opening a free pilot
 
-- Confirm P0.3 CI, review the publication scope and retain the existing checks for historical references, caches and prior artifacts. Keep formal releases on hold where verification is outstanding.
+- Review the publication scope and retain the existing checks for historical references, caches and prior artifacts. Keep formal releases on hold where verification is outstanding.
 - Use an authorized private installation with a public HTTPS origin and separate organizer, fan and operator mailboxes. Record delivery and sign-out without retaining inboxes, QR data or credentials.
 - Repeat both admission paths with physical phones and verify denial on a second scan. Complete the offline and conflict drills under P0.5 before relying on disconnected lanes.
 

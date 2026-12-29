@@ -70,7 +70,7 @@ export function LivePass({ t, ticket, event, demo, issueFairPass, onIssued, onSe
   const ttl = event.policyConfig.credentialTokenTtlSeconds;
   const unlockAt = Date.parse(event.startsAt) - event.policyConfig.credentialRevealHoursBeforeStart * 3600000;
   const bypass = demo && preview;
-  const unlocked = !!event.freeAdmission || bypass || now >= unlockAt;
+  const unlocked = !!event.freeAdmission || !!event.paidAdmission || bypass || now >= unlockAt;
 
   useEffect(() => {
     const tick = () => setNow(Date.now());

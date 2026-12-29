@@ -1,6 +1,7 @@
 "use client";
 
 import { FreePoster } from "./FreePoster";
+import { paymentCopy } from "@/lib/paymentCopy";
 import { freeCopy } from "@/lib/freeCopy";
 import { PosterArt, useSite } from "./Site";
 import { formatCents, type EventRecord, type TicketRecord } from "@/lib/api";
@@ -135,7 +136,7 @@ export function HomeView({
             <div className="hero-pass-preview">
               <div className="hero-pass-cap">
                 <span>{t.homePassPreviewTag}</span>
-                <span>{nextEvent.freeAdmission ? freeText.free : nextEvent.policyConfig.jurisdictionCode}</span>
+                <span>{nextEvent.freeAdmission ? freeText.free : nextEvent.paidAdmission ? paymentCopy(t).test : nextEvent.policyConfig.jurisdictionCode}</span>
               </div>
               <div className="hero-pass-body">
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>
@@ -271,7 +272,7 @@ export function HomeView({
 
           <div className="featured-grid">
             {events.slice(0, 4).map((ev) => {
-              if (ev.freeAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => onGoToMarketplace(ev.slug)} />;
+              if (ev.freeAdmission || ev.paidAdmission) return <FreePoster key={ev.id} event={ev} t={t} open={() => onGoToMarketplace(ev.slug)} />;
               const lowest = Math.min(...ev.tiers.map((tier) => tier.faceValueCents));
               const scalperEst = Math.round(
                 (lowest * ev.policyConfig.estimatedSecondaryMarkupMultiplierBps) / 10000

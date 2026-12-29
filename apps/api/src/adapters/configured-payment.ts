@@ -1,9 +1,10 @@
+import { StripeHostedProvider } from "./hosted.js";
 import { AdyenPaymentAdapter } from "./adyen.js";
 import { MockPaymentAdapter, StripePaymentAdapter, type PaymentAdapter } from "./payment.js";
 import { TapPayPaymentAdapter } from "./tappay.js";
 
 // The beta server can run a disposable demo or a provider test integration.
-// Live collection stays closed until hosted confirmation and recovery are available.
+// Hosted Checkout is a separate, explicit test-only opt-in.
 export function createPaymentAdapter(env: NodeJS.ProcessEnv, isolatedDemo: boolean): PaymentAdapter {
   const provider = env.PAYMENT_PROVIDER ?? "mock";
   if (provider === "mock") return new MockPaymentAdapter({ disabled: !isolatedDemo });
@@ -24,4 +25,21 @@ export function createPaymentAdapter(env: NodeJS.ProcessEnv, isolatedDemo: boole
     });
   }
   throw new Error("Only complete sandbox payment configurations are supported.");
+}
+
+// The site used by the verified mail flow is also the only allowed browser
+// return origin. Never take a return URL from a request header or body.
+export function createHostedProvider(
+  env: NodeJS.ProcessEnv, adapter: PaymentAdapter, mailConfigured: boolean
+) {
+  const origin = env.STRIPE_CHECKOUT_ORIGIN?.trim();
+  if (!origin) return;
+  if (!(adapter instanceof StripePaymentAdapter) || env.PAYMENT_PROVIDER !== "stripe" ||
+      !env.STRIPE_WEBHOOK_SECRET?.trim() || !env.IDENTITY_PEPPER?.trim() ||
+      !(env.DATABASE_URL?.trim() || env.PGLITE_DATA_DIR?.trim()) || !mailConfigured ||
+      env.SEED_DEMO_DATA === "true" || env.DEMO_SANDBOX_MODE === "true" ||
+      origin.replace(/\/$/, "") !== env.PUBLIC_WEB_URL?.trim().replace(/\/$/, "")) {
+    throw new Error("Hosted pilot requires a private Stripe test installation with signed notifications, mail and durable storage.");
+  }
+  return new StripeHostedProvider(env.STRIPE_SECRET_KEY ?? "", origin);
 }

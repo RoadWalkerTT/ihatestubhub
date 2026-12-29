@@ -70,7 +70,7 @@ Services:
 
 ## Production Go-Live Checklist
 
-**Beta release gate** — Keep live sales closed. The server accepts provider test settings only. These steps prepare a private rehearsal. They cannot enable a complete paid checkout in this version.
+**Beta release gate** — Keep live sales closed. The server accepts provider test settings only. These steps prepare a private rehearsal. For an isolated test installation follow the [opt-in Stripe Checkout guide](PAID_PILOT.md#dedicated-test-installation). Leave `STRIPE_CHECKOUT_ORIGIN` empty for free events and infrastructure tests. The endpoint signing secret from a registered sandbox endpoint must replace any mock-only random value before testing delivery.
 
 1. Use `NODE_ENV=production`, `DEMO_SANDBOX_MODE=false` and `SEED_DEMO_DATA=false`. Keep service secrets in private storage. Follow the [organizer and mail setup](STAFF_ACCESS.md). The local inbox test does not establish external delivery.
 2. Prepare PostgreSQL 16+ and Redis 7+. Before starting against existing data, review the [payment reference check](PAYMENT_SAFETY.md#inventory-and-settlement). Compose and Fly start without seed data.

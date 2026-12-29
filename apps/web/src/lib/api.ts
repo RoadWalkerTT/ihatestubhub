@@ -62,6 +62,8 @@ export interface HealthStatus {
   dbDriver?: "postgres" | "pglite";
   coordinator: "redis" | "memory";
   paymentProvider: string;
+  hostedCheckout?: boolean;
+  defaultCurrency?: string;
   demoSandboxMode?: boolean;
   emailSignInEnabled?: boolean;
   presets: string[];
@@ -88,7 +90,8 @@ export interface TicketTierRecord {
   allocatedCount: number;
 }
 
-export interface FreeEventInput {
+export interface EventDraft {
+  priceCents?: number;
   requestId: string;
   name: string;
   venueName: string;
@@ -99,11 +102,32 @@ export interface FreeEventInput {
   allocationMode: "DIRECT" | "LOTTERY";
 }
 
+export interface Checkout {
+  id: string;
+  eventId: string;
+  tierId: string;
+  orderId: string | null;
+  amountCents: number;
+  refundedCents: number;
+  canRefund?: boolean;
+  currency: string;
+  createdAt: string;
+  expiresAt: string;
+  status: "CREATING" | "OPEN" | "PROCESSING" | "EXPIRED" | "CANCELLED" | "PAID" |
+    "REFUND_PENDING" | "REFUNDED" | "DISPUTED" | "LOST" | "REVIEW";
+}
+
+interface CheckoutResponse {
+  checkout: Checkout;
+  url?: string;
+}
+
 export interface EventRecord {
+  paidAdmission?: boolean;
   freeAdmission: boolean;
   venueTimeZone: string | null;
   publicationStatus: "DRAFT" | "PUBLISHED";
-  allocationMode: FreeEventInput["allocationMode"];
+  allocationMode: EventDraft["allocationMode"];
   id: string;
   slug: string;
   name: string;
@@ -277,7 +301,7 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
       body: JSON.stringify(payload)
     }),
   organizerEvents: () => request<{ events: EventRecord[] }>("/api/organizer/events"),
-  createFreeEvent: (input: FreeEventInput) =>
+  createEventDraft: (input: EventDraft) =>
     request<{ event: EventRecord }>("/api/organizer/events", { method: "POST", body: JSON.stringify(input) }),
   publishEvent: (eventId: string) =>
     request<{ event: EventRecord }>(`/api/organizer/events/${eventId}/publish`, { method: "POST" }),
@@ -285,6 +309,15 @@ const endpoints = (request: <T>(path: string, init?: RequestInit) => Promise<T>)
     request<{ tickets: TicketRecord[] }>(`/api/events/${eventId}/direct-claim`, {
       method: "POST", body: JSON.stringify({ tierId })
     }),
+  startCheckout: (input: { requestId: string; eventId: string; tierId: string; lotteryEntryId?: string }) =>
+    request<CheckoutResponse>("/api/checkouts", { method: "POST", body: JSON.stringify(input) }),
+  payments: (organizer: boolean) =>
+    request<{ checkouts: Checkout[] }>(organizer ? "/api/organizer/payments" : "/api/checkouts"),
+  updatePayment: (organizer: boolean, id: string, action: "cancel" | "refund" | "sync") =>
+    request<CheckoutResponse>(
+      (organizer ? "/api/organizer/payments/" : "/api/checkouts/") + encodeURIComponent(id) + "/" + action,
+      { method: "POST" }
+    ),
   listEvents: () => request<{ events: EventRecord[] }>("/api/events"),
   listLotteryEntries: (eventId: string) =>
     request<{ entries: LotteryEntryRecord[] }>(`/api/events/${eventId}/lottery`),

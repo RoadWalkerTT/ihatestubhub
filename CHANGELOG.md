@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### P0.4 A–E beta
+- Add an opt-in [paid pilot](docs/PAID_PILOT.md) for a single organizing team. Direct and lottery tickets share a durable checkout record, a server-set price and a 35-minute window.
+- Link a Stripe test Checkout Session to one reservation. Verify captured funds before issuing a ticket and recover from duplicate deliveries, transient failures and restarts.
+- Let fans resume or cancel checkout. Give organizers searchable payment history, totals by currency, status refresh and confirmed full refunds. Freeze disputed tickets and invalidate old passes when access changes.
+- Add regression checks for payment races, signature rotation, recovery, account switching and hosted redirects with a simulated provider. External sandbox verification remains open.
+
 ### P0.3 beta
 - Add [free events](docs/FREE_EVENTS.md) for a single organizer. Save and recover drafts, review venue time, publish, choose direct entry or a draw and invite staff after publication.
 - Issue one free ticket per fan and event without calling a payment provider. Show signed rotating QR passes immediately. Restrict free tickets to the original fan and reject duplicate entry.

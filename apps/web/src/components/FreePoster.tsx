@@ -1,4 +1,4 @@
-import type { EventRecord } from "@/lib/api";
+import { formatCents, type EventRecord } from "@/lib/api";
 import { freeCopy } from "@/lib/freeCopy";
 import type { UiStrings } from "@/lib/i18n";
 import { PosterArt } from "./Site";
@@ -33,7 +33,7 @@ export function FreePoster({ event, t, open }: { event: EventRecord; t: UiString
           </div>
         </div>
         <div className="poster-footer">
-          <span className="poster-price-main">{c.free}</span>
+          <span className="poster-price-main">{event.paidAdmission ? formatCents(tier.faceValueCents, event.currency, t.intlLocale) : c.free}</span>
           <span className="poster-cta">{t.viewDetailsBtn}</span>
         </div>
       </div>

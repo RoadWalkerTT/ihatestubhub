@@ -64,4 +64,4 @@ Follow the [venue guide](VENUE_SCANNING.md) for camera permissions and outages. 
 | Playwright | 24 passed with retries disabled, including the end-to-end free event rehearsal and two venue clock tests |
 | Linux containers | Web proxy, unseeded storage and PostgreSQL and Redis outage recovery passed |
 
-The browser rehearsal used Chromium with a 1366 × 900 desktop and 390 × 844 mobile viewport. P0.3 remains local. Independent inboxes, public HTTPS, physical scanner hardware, disconnected lanes and a first-time human operator require separate evidence. All versions before 1.0 are beta.
+The browser rehearsal used Chromium with a 1366 × 900 desktop and 390 × 844 mobile viewport. GitHub Actions run 52 passed all 25 steps on the P0.3 branch. See the [paid pilot](PAID_PILOT.md) for separate checkout requirements. Independent inboxes, public HTTPS, physical scanner hardware, disconnected lanes and a first-time human operator require separate evidence. All versions before 1.0 are beta.

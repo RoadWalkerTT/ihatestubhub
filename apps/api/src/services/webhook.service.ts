@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { CheckoutService } from "./checkout.service.js";
 import type { AppDb } from "../db/client.js";
 import {
   gateCheckins,
@@ -52,15 +54,11 @@ export function verifyStripeWebhookSignature(
   nowUnixSec = Math.floor(Date.now() / 1000)
 ): boolean {
   if (!signatureHeader) return false;
-  const parts = Object.fromEntries(
-    signatureHeader.split(",").map((kv) => {
-      const [k, v] = kv.split("=");
-      return [k?.trim(), v?.trim()];
-    })
-  );
-  const timestamp = Number(parts.t);
-  const v1 = parts.v1;
-  if (!Number.isFinite(timestamp) || !v1 || !/^[a-f0-9]{64}$/i.test(v1)) return false;
+  const fields = signatureHeader.split(",").map(field => field.trim());
+  const time = fields.filter(field => field.startsWith("t="));
+  if (time.length !== 1 || !/^t=\d+$/.test(time[0]!)) return false;
+  const timestamp = Number(time[0]!.slice(2));
+  if (!Number.isSafeInteger(timestamp)) return false;
   if (Math.abs(nowUnixSec - timestamp) > toleranceSeconds) return false;
 
   const expected = crypto
@@ -69,10 +67,22 @@ export function verifyStripeWebhookSignature(
     .digest("hex");
 
   const bufA = Buffer.from(expected, "hex");
-  const bufB = Buffer.from(v1, "hex");
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  // Stripe can send multiple signatures during endpoint secret rotation.
+  return fields.some(field => /^v1=[a-f0-9]{64}$/i.test(field) &&
+    crypto.timingSafeEqual(bufA, Buffer.from(field.slice(3), "hex")));
 }
+
+const reference = z.string().max(180).regex(/^[a-zA-Z0-9_-]+$/);
+const envelope = z.object({
+  id: reference, type: z.string().max(120), livemode: z.boolean().optional(),
+  data: z.object({ object: z.record(z.string(), z.unknown()) })
+});
+const checkoutTypes = new Set(["checkout.session.completed", "checkout.session.expired",
+  "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed"]);
+const disputes = new Set(["charge.dispute.created", "charge.dispute.closed", "charge.dispute.updated"]);
+const refunds = new Set(["charge.refunded", "refund.created", "refund.updated", "refund.failed", "charge.refund.updated"]);
+
+export class RetryWebhook extends Error {}
 
 export class WebhookService {
   private readonly webhookSecret: string;
@@ -80,7 +90,8 @@ export class WebhookService {
   constructor(
     private readonly db: AppDb,
     webhookSecret?: string,
-    private readonly paymentProvider: "stripe" | "mock-psp" = "stripe"
+    private readonly paymentProvider: "stripe" | "mock-psp" = "stripe",
+    private readonly checkout?: CheckoutService
   ) {
     const resolved = webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET?.trim();
     if (!resolved) {
@@ -99,7 +110,33 @@ export class WebhookService {
       throw new Error("Invalid Stripe webhook signature.");
     }
 
-    const event = JSON.parse(rawBody) as StripeWebhookPayload;
+    const body = envelope.parse(JSON.parse(rawBody));
+    if (body.livemode || (this.checkout && body.livemode !== false)) throw new Error("Expected test event.");
+    if (this.checkout) {
+      const { type, id, data: { object } } = body;
+      if (checkoutTypes.has(type)) {
+        const { checkoutId } = z.object({ checkoutId: z.string().uuid().optional() }).parse(object.metadata ?? {});
+        const session = reference.regex(/^cs_test_/).parse(object.id);
+        if (checkoutId) {
+          try { await this.checkout.sessionEvent(id, checkoutId, session); }
+          catch { throw new RetryWebhook(); }
+        }
+        return { processed: true };
+      }
+      if (disputes.has(type) || refunds.has(type)) {
+        const intent = reference.regex(/^pi_/).parse(object.payment_intent);
+        const kind = disputes.has(type) ? "dispute" : "refund";
+        const objectId = reference.regex(kind === "dispute" ? /^dp_/ : /^(re|ch)_/).parse(object.id);
+        const outcome = type === "charge.dispute.closed"
+          ? z.enum(["won", "lost", "warning_closed"]).parse(object.status) : "open";
+        try {
+          if (await this.checkout.financialEvent({
+            id, intent, kind, objectId, outcome: outcome === "warning_closed" ? "won" : outcome
+          })) return { processed: true };
+        } catch { throw new RetryWebhook(); }
+      }
+    }
+    const event = body as StripeWebhookPayload;
     if (event.type !== "charge.dispute.created") return { processed: true, action: event.type };
     const paymentIntentId = event.data.object.payment_intent;
     if (!event.id || typeof event.id !== "string" || !paymentIntentId || typeof paymentIntentId !== "string")

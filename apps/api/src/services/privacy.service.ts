@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import {
   authChallenges,
+  checkouts,
   authSessions,
   events,
   identities,
@@ -51,7 +52,10 @@ export class PrivacyService {
         .where(and(eq(tickets.ownerIdentityId, ident.id), inArray(tickets.status, [
           "RESERVED", "ACTIVE", "LISTED_IN_POOL", "MATCHING_LOCKED", "TRANSFER_PENDING"
         ]))).limit(1);
-      if (ticket || offer) throw new Error("GDPR erasure deferred: outstanding tickets or offers.");
+      const [unsettled] = await tx.select({ id: checkouts.id }).from(checkouts)
+        .where(and(eq(checkouts.identityId, ident.id), inArray(checkouts.status,
+          ["CREATING", "OPEN", "PROCESSING", "REVIEW", "REFUND_PENDING", "DISPUTED"]))).limit(1);
+      if (ticket || offer || unsettled) throw new Error("GDPR erasure deferred: outstanding tickets or offers.");
 
       // Registration and drawing take a shared identity lock. This exclusive
       // lock therefore sees either a pending entry or the final draw result.
@@ -59,11 +63,11 @@ export class PrivacyService {
       const [win] = await tx.select({ id: lotteryEntries.id }).from(lotteryEntries)
         .innerJoin(events, eq(events.id, lotteryEntries.eventId))
         .where(and(eq(lotteryEntries.identityId, ident.id), eq(lotteryEntries.status, "WON"),
-          eq(events.freeAdmission, true), gt(events.startsAt, now))).limit(1);
+          or(eq(events.freeAdmission, true), eq(events.paidAdmission, true)), gt(events.startsAt, now))).limit(1);
       if (win) throw new Error("GDPR erasure deferred: outstanding lottery win.");
       await tx.update(lotteryEntries).set({ status: "WITHDRAWN" })
         .where(and(eq(lotteryEntries.identityId, ident.id), eq(lotteryEntries.status, "PENDING"),
-          inArray(lotteryEntries.eventId, tx.select({ id: events.id }).from(events).where(eq(events.freeAdmission, true)))));
+          inArray(lotteryEntries.eventId, tx.select({ id: events.id }).from(events).where(or(eq(events.freeAdmission, true), eq(events.paidAdmission, true))))));
 
       await tx.update(staffAssignments).set({ status: "REVOKED", revokedAt: now })
         .where(and(eq(staffAssignments.identityId, ident.id), inArray(staffAssignments.status, ["PENDING", "ACTIVE"])));

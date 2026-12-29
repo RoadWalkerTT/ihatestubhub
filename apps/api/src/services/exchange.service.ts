@@ -72,7 +72,7 @@ export class ExchangeService {
     assertValidTicketTransition(tkt.status as TicketStatus, "LISTED_IN_POOL");
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
-    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
+    if (!ev || ev.freeAdmission || ev.paidAdmission) throw new Error("Exchange is unavailable for this event.");
 
     if (!isExchangeWindowOpen(ev.startsAt, ev.policyConfig, now)) {
       throw new Error("Official face-value exchange window is currently closed for this event.");
@@ -207,7 +207,7 @@ export class ExchangeService {
     eventId: string; tierId: string; identityId: string; requestedQuantity?: number; autoBuy?: boolean;
   }) {
     const [ev] = await this.db.select().from(events).where(eq(events.id, input.eventId)).for("share");
-    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
+    if (!ev || ev.freeAdmission || ev.paidAdmission) throw new Error("Exchange is unavailable for this event.");
 
     const [ident] = await this.db
       .select()
@@ -327,7 +327,7 @@ export class ExchangeService {
     now = new Date()
   ): Promise<ExchangeMatchOutcome> {
     const [ev] = await this.db.select().from(events).where(eq(events.id, eventId));
-    if (!ev || ev.freeAdmission) return { matched: false };
+    if (!ev || ev.freeAdmission || ev.paidAdmission) return { matched: false };
 
     // Phase A: Acquire atomic match reservation
     const reservation = await this.db.transaction(async (tx) => {
@@ -450,7 +450,7 @@ export class ExchangeService {
     }
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, listing.eventId));
-    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
+    if (!ev || ev.freeAdmission || ev.paidAdmission) throw new Error("Exchange is unavailable for this event.");
 
     // Reserve this exact offer before charging. A concurrent claim or expiry loses the race.
     const [reserved] = await this.db.update(exchangeListings).set({ status: "SETTLING", lockExpiresAt: null })
@@ -714,7 +714,7 @@ export class ExchangeService {
     assertValidTicketTransition(tkt.status as TicketStatus, "TRANSFER_PENDING");
 
     const [ev] = await this.db.select().from(events).where(eq(events.id, tkt.eventId));
-    if (!ev || ev.freeAdmission) throw new Error("Exchange is unavailable for this event.");
+    if (!ev || ev.freeAdmission || ev.paidAdmission) throw new Error("Exchange is unavailable for this event.");
 
     if (ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED") {
       throw new Error(
@@ -840,7 +840,7 @@ export class ExchangeService {
         eq(tickets.status, "TRANSFER_PENDING"), eq(tickets.ownerIdentityId, xfr.fromIdentityId))).for("update");
       if (!oldTicket) throw new Error("Ticket unavailable.");
       const [ev] = await tx.select().from(events).where(eq(events.id, oldTicket.eventId));
-      if (!ev || ev.freeAdmission || ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" ||
+      if (!ev || ev.freeAdmission || ev.paidAdmission || ev.policyConfig.transferMode !== "DIRECT_TRANSFER_ALLOWED" ||
           oldTicket.transferCount >= ev.policyConfig.maxTransferHops ||
           !await new ExchangeService(tx, this.paymentAdapter).canReceive(ev, recipient.id))
         throw new Error("Transfer is not permitted for this recipient.");

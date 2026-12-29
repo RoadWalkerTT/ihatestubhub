@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import {
   createLotteryCommitment,
   generateEventKeyPair,
@@ -50,7 +50,9 @@ interface EventInput {
   tiers: Array<{ name: string; faceValueCents: number; totalCapacity: number }>;
 }
 
-interface FreeEventSettings {
+export const CHECKOUT_WINDOW_MS = 35 * 60_000;
+
+interface GuidedSettings {
   requestId?: string;
   actorId: string;
   venueTimeZone: string;
@@ -59,9 +61,9 @@ interface FreeEventSettings {
 
 export class FreeEventConflict extends Error {}
 
-function checkAllocation(event: typeof events.$inferSelect, mode: FreeEventSettings["allocationMode"]) {
+function checkAllocation(event: typeof events.$inferSelect, mode: GuidedSettings["allocationMode"]) {
   if (event.publicationStatus !== "PUBLISHED" || event.allocationMode !== mode ||
-      (event.freeAdmission && event.startsAt.getTime() <= Date.now()))
+      ((event.freeAdmission || event.paidAdmission) && event.startsAt.getTime() <= Date.now() + (event.paidAdmission ? CHECKOUT_WINDOW_MS : 0)))
     throw new FreeEventConflict();
 }
 
@@ -113,24 +115,25 @@ export class TicketingService {
     return this.persistEvent(input);
   }
 
-  async createFreeDraft(input: {
-    name: string; venueName: string; city: string; startsAt: Date; capacity: number; currency?: string;
-  } & FreeEventSettings) {
+  async createGuidedDraft(input: {
+    name: string; venueName: string; city: string; startsAt: Date; capacity: number; currency?: string; priceCents?: number;
+  } & GuidedSettings) {
     const { actorId, allocationMode, venueTimeZone } = input;
-    if (!(input.startsAt.getTime() > Date.now())) throw new FreeEventConflict();
+    const price = input.priceCents ?? 0;
+    if (!(input.startsAt.getTime() > Date.now() + (price ? CHECKOUT_WINDOW_MS : 0))) throw new FreeEventConflict();
     const { event, tiers } = await this.persistEvent({
-      slug: "free-" + crypto.randomUUID(), name: input.name, venueName: input.venueName,
+      slug: (price ? "paid-" : "free-") + crypto.randomUUID(), name: input.name, venueName: input.venueName,
       city: input.city, startsAt: input.startsAt, currency: input.currency,
-      tiers: [{ name: "General", faceValueCents: 0, totalCapacity: input.capacity }],
+      tiers: [{ name: "General", faceValueCents: price, totalCapacity: input.capacity }],
       policyConfig: {
-        jurisdictionCode: "FREE", identityVerificationLevel: "EMAIL_ONLY", maxTicketsPerIdentity: 1,
+        jurisdictionCode: price ? "PILOT" : "FREE", identityVerificationLevel: "EMAIL_ONLY", maxTicketsPerIdentity: 1,
         transferMode: "DISABLED", maxTransferHops: 0
       }
     }, { actorId, allocationMode, venueTimeZone, requestId: input.requestId });
     return { ...event, tiers, lotteryEntryCount: 0 };
   }
 
-  private async persistEvent(input: EventInput, guided?: FreeEventSettings) {
+  private async persistEvent(input: EventInput, guided?: GuidedSettings) {
     const policy = PolicyConfigSchema.parse(input.policyConfig);
     const compliance = validatePolicyForJurisdiction(policy);
     if (!compliance.compliant) {
@@ -156,6 +159,8 @@ export class TicketingService {
               existing.city !== input.city || existing.venueName !== input.venueName ||
               existing.startsAt.getTime() !== input.startsAt.getTime() ||
               existing.venueTimeZone !== guided.venueTimeZone || existing.allocationMode !== guided.allocationMode ||
+              existing.currency !== (input.currency ?? "USD") ||
+              tiers[0]?.faceValueCents !== input.tiers[0]?.faceValueCents ||
               tiers[0]?.totalCapacity !== input.tiers[0]?.totalCapacity) throw new FreeEventConflict();
           return { event: this.sanitizeEvent(existing), tiers, complianceWarnings: compliance.warnings };
         }
@@ -171,7 +176,8 @@ export class TicketingService {
           startsAt: input.startsAt,
           publicationStatus: guided ? "DRAFT" : "PUBLISHED",
           draftRequestKey,
-          freeAdmission: !!guided,
+          freeAdmission: !!guided && input.tiers[0]!.faceValueCents === 0,
+          paidAdmission: !!guided && input.tiers[0]!.faceValueCents > 0,
           allocationMode: guided?.allocationMode ?? "LOTTERY",
           venueTimeZone: guided?.venueTimeZone ?? null,
           currency: input.currency ?? "USD",
@@ -206,7 +212,7 @@ export class TicketingService {
         eventId,
         ticketId: null,
         actorIdentityId: guided?.actorId ?? null,
-        action: guided ? "FREE_EVENT_DRAFT_CREATED" : "EVENT_CREATED",
+        action: guided ? (createdEvent!.paidAdmission ? "PAID_EVENT_DRAFT_CREATED" : "FREE_EVENT_DRAFT_CREATED") : "EVENT_CREATED",
         metadata: {
           jurisdictionCode: policy.jurisdictionCode,
           transferMode: policy.transferMode,
@@ -223,18 +229,18 @@ export class TicketingService {
     });
   }
 
-  async publishFreeEvent(eventId: string, actorId: string) {
+  async publishGuidedEvent(eventId: string, actorId: string, allowPaid: boolean) {
     return this.db.transaction(async tx => {
       const [event] = await tx.select().from(events).where(eq(events.id, eventId)).for("update");
-      if (!event || !event.freeAdmission || !event.venueTimeZone || event.publicationStatus !== "DRAFT" ||
-          event.startsAt.getTime() <= Date.now()) throw new FreeEventConflict();
+      if (!event || !(event.freeAdmission || (allowPaid && event.paidAdmission)) || !event.venueTimeZone || event.publicationStatus !== "DRAFT" ||
+          event.startsAt.getTime() <= Date.now() + (event.paidAdmission ? CHECKOUT_WINDOW_MS : 0)) throw new FreeEventConflict();
       const tiers = await tx.select().from(ticketTiers).where(eq(ticketTiers.eventId, eventId));
-      if (tiers.length !== 1 || tiers[0]!.faceValueCents !== 0) throw new FreeEventConflict();
+      if (tiers.length !== 1 || (event.paidAdmission ? tiers[0]!.faceValueCents < 100 : tiers[0]!.faceValueCents !== 0)) throw new FreeEventConflict();
       const [published] = await tx.update(events).set({ publicationStatus: "PUBLISHED" })
         .where(eq(events.id, eventId)).returning();
       await tx.insert(ticketAuditEvents).values({
         id: uid("aud"), eventId, actorIdentityId: actorId, ticketId: null,
-        action: "FREE_EVENT_PUBLISHED", metadata: { allocationMode: event.allocationMode }
+        action: event.paidAdmission ? "PAID_EVENT_PUBLISHED" : "FREE_EVENT_PUBLISHED", metadata: { allocationMode: event.allocationMode }
       });
       return { ...this.sanitizeEvent(published!), tiers, lotteryEntryCount: 0 };
     });
@@ -248,7 +254,7 @@ export class TicketingService {
 
   async listEvents(scope: "public" | "organizer" = "public") {
     const allEvents = await this.db.select().from(events)
-      .where(scope === "public" ? eq(events.publicationStatus, "PUBLISHED") : eq(events.freeAdmission, true))
+      .where(scope === "public" ? eq(events.publicationStatus, "PUBLISHED") : or(eq(events.freeAdmission, true), eq(events.paidAdmission, true)))
       .orderBy(events.startsAt);
     const allTiers = await this.db.select().from(ticketTiers);
     // The catalog needs totals only. Avoid loading every fan's entry for
@@ -299,7 +305,7 @@ export class TicketingService {
       .from(identities)
       .where(eq(identities.id, input.identityId)).for("share");
     // Wait for account erasure before accepting an entry or checking its deadline.
-    if (ev.freeAdmission) checkAllocation(ev, "LOTTERY");
+    if (ev.freeAdmission || ev.paidAdmission) checkAllocation(ev, "LOTTERY");
     if (!ident) throw new Error("Identity not found.");
     if (ident.role !== "FAN" || ident.isBanned) throw new Error("Identity is suspended by anti-scalping risk controls.");
 
@@ -371,7 +377,8 @@ export class TicketingService {
 
     // Serialize the draw with erasure. Take fan locks before tier locks, in
     // the same order as issuance, and keep them until winners are committed.
-    const eligible = ev.freeAdmission ? await this.db.select({
+    const guided = ev.freeAdmission || ev.paidAdmission;
+    const eligible = guided ? await this.db.select({
       id: lotteryEntries.id, tierId: lotteryEntries.tierId, identityId: lotteryEntries.identityId,
       requestedQuantity: lotteryEntries.requestedQuantity
     }).from(lotteryEntries).innerJoin(identities, eq(identities.id, lotteryEntries.identityId))
@@ -382,7 +389,7 @@ export class TicketingService {
       .select()
       .from(ticketTiers)
       .where(eq(ticketTiers.eventId, input.eventId)).for("update");
-    if (ev.freeAdmission) checkAllocation(ev, "LOTTERY");
+    if (ev.freeAdmission || ev.paidAdmission) checkAllocation(ev, "LOTTERY");
 
     const proofs = [];
 
@@ -392,7 +399,7 @@ export class TicketingService {
         .from(lotteryEntries)
         .where(and(eq(lotteryEntries.eventId, input.eventId), eq(lotteryEntries.tierId, tier.id)));
 
-      if (ev.freeAdmission && (tier.faceValueCents !== 0 || !entries.length)) throw new FreeEventConflict();
+      if (guided && ((ev.freeAdmission && tier.faceValueCents !== 0) || !entries.length)) throw new FreeEventConflict();
       const availableCapacity = Math.max(0, tier.totalCapacity - tier.allocatedCount);
       const proof = runVerifiableLotteryDraw({
         secretSeedHex: ev.lotterySecretSeedHex,
@@ -421,10 +428,10 @@ export class TicketingService {
       for (const wl of proof.waitlistOrder) {
         await this.db
           .update(lotteryEntries)
-          .set({ status: ev.freeAdmission ? "NOT_SELECTED" : "WAITLISTED", allocatedQuantity: 0 })
+          .set({ status: guided ? "NOT_SELECTED" : "WAITLISTED", allocatedQuantity: 0 })
           .where(eq(lotteryEntries.id, wl.entryId));
 
-        if (ev.freeAdmission) continue;
+        if (guided) continue;
         await this.db.insert(waitlistEntries).values({
           id: uid("wl"),
           eventId: input.eventId,
@@ -464,7 +471,7 @@ export class TicketingService {
         tierProofSummaries: proofs.map((p) => ({
           tierId: p.tierId,
           winners: p.proof.winners.length,
-          ...(ev.freeAdmission ? { notSelected: p.proof.waitlistOrder.length } : { waitlisted: p.proof.waitlistOrder.length }),
+          ...(guided ? { notSelected: p.proof.waitlistOrder.length } : { waitlisted: p.proof.waitlistOrder.length }),
           allocatedSeats: p.proof.totalAllocatedSeats
         }))
       }
@@ -525,6 +532,8 @@ export class TicketingService {
     if (!tier) throw new Error("Tier not found.");
     // Check the deadline after both potentially blocking locks. A scan, erasure
     // or status change must never reopen the same account's original entitlement.
+    // Only the hosted settlement transaction can mint a paid pilot ticket.
+    if (ev.paidAdmission) throw new PaymentUnconfirmed();
     if (freeDirect || ev.freeAdmission) {
       checkAllocation(ev, lotteryEntryId ? "LOTTERY" : "DIRECT");
       if (!ev.freeAdmission || (!lotteryEntryId && !freeDirect) || tier.faceValueCents !== 0 ||
@@ -587,77 +596,8 @@ export class TicketingService {
       paidAt = input.paidAtOverride ?? charge.paidAt;
     }
 
-    const [createdOrder] = await this.db
-      .insert(orders)
-      .values({
-        id: orderId,
-        eventId: ev.id,
-        identityId: input.identityId,
-        orderType: "PRIMARY",
-        subtotalCents,
-        serviceFeeCents: 0,
-        totalChargedCents: subtotalCents,
-        organizerSubsidyCents: 0,
-        paymentProvider,
-        paymentIntentId,
-        paidAt,
-        status: "PAID"
-      })
-      .returning();
-
-    let seatNum = issued + 1;
-
-    const mintedTickets = [];
-    for (let i = 0; i < input.quantity; i++) {
-      const seatLabel = `${tier.name.slice(0, 3).toUpperCase()}-R${Math.ceil(seatNum / 10)}-S${((seatNum - 1) % 10) + 1}`;
-      seatNum++;
-
-      const [tkt] = await this.db
-        .insert(tickets)
-        .values({
-          id: uid("tkt"),
-          eventId: ev.id,
-          tierId: tier.id,
-          orderId,
-          ownerIdentityId: input.identityId,
-          seatLabel,
-          faceValueCents: tier.faceValueCents,
-          status: "ACTIVE",
-          credentialVersion: 1,
-          transferCount: 0,
-          parentTicketId: null
-        })
-        .returning();
-
-      mintedTickets.push(tkt!);
-
-      await this.db.insert(ticketAuditEvents).values({
-        id: uid("aud"),
-        ticketId: tkt!.id,
-        eventId: ev.id,
-        actorIdentityId: input.identityId,
-        action: "TICKET_ISSUED_PRIMARY",
-        metadata: {
-          orderId,
-          faceValueCents: tier.faceValueCents,
-          seatLabel
-        }
-      });
-    }
-
-    if (lotteryEntryId) {
-      await this.db
-        .update(lotteryEntries)
-        .set({ status: "CLAIMED" })
-        .where(eq(lotteryEntries.id, lotteryEntryId));
-    } else {
-      await this.db
-        .update(ticketTiers)
-        .set({ allocatedCount: tier.allocatedCount + input.quantity })
-        .where(eq(ticketTiers.id, tier.id));
-    }
-
-    return { order: createdOrder!, tickets: mintedTickets };
+    return recordPrimaryOrder(this.db, input, tier, issued, lotteryEntryId, false,
+      { orderId, subtotalCents, paymentProvider, paymentIntentId, paidAt });
   }
 
   async listLotteryEntries(eventId: string) {
@@ -708,6 +648,7 @@ export class TicketingService {
       startsAt: ev.startsAt,
       publicationStatus: ev.publicationStatus,
       freeAdmission: ev.freeAdmission,
+      paidAdmission: ev.paidAdmission,
       allocationMode: ev.allocationMode,
       venueTimeZone: ev.venueTimeZone,
       currency: ev.currency,
@@ -720,4 +661,84 @@ export class TicketingService {
       createdAt: ev.createdAt
     };
   }
+}
+
+// Caller owns the buyer and tier locks. A direct hosted reservation already counts against capacity.
+export async function recordPrimaryOrder(
+  db: AppDb, input: PrimarySelection, tier: typeof ticketTiers.$inferSelect,
+  issued: number, lotteryEntryId: string | undefined, reserved: boolean,
+  payment: { orderId: string; subtotalCents: number; paymentProvider: string; paymentIntentId: string; paidAt: Date }
+) {
+  const { orderId, subtotalCents, paymentProvider, paymentIntentId, paidAt } = payment;
+  const [createdOrder] = await db
+    .insert(orders)
+    .values({
+      id: orderId,
+      eventId: input.eventId,
+      identityId: input.identityId,
+      orderType: "PRIMARY",
+      subtotalCents,
+      serviceFeeCents: 0,
+      totalChargedCents: subtotalCents,
+      organizerSubsidyCents: 0,
+      paymentProvider,
+      paymentIntentId,
+      paidAt,
+      status: "PAID"
+    })
+    .returning();
+
+  let seatNum = issued + 1;
+
+  const mintedTickets = [];
+  for (let i = 0; i < input.quantity; i++) {
+    const seatLabel = `${tier.name.slice(0, 3).toUpperCase()}-R${Math.ceil(seatNum / 10)}-S${((seatNum - 1) % 10) + 1}`;
+    seatNum++;
+
+    const [tkt] = await db
+      .insert(tickets)
+      .values({
+        id: uid("tkt"),
+        eventId: input.eventId,
+        tierId: tier.id,
+        orderId,
+        ownerIdentityId: input.identityId,
+        seatLabel,
+        faceValueCents: tier.faceValueCents,
+        status: "ACTIVE",
+        credentialVersion: 1,
+        transferCount: 0,
+        parentTicketId: null
+      })
+      .returning();
+
+    mintedTickets.push(tkt!);
+
+    await db.insert(ticketAuditEvents).values({
+      id: uid("aud"),
+      ticketId: tkt!.id,
+      eventId: input.eventId,
+      actorIdentityId: input.identityId,
+      action: "TICKET_ISSUED_PRIMARY",
+      metadata: {
+        orderId,
+        faceValueCents: tier.faceValueCents,
+        seatLabel
+      }
+    });
+  }
+
+  if (lotteryEntryId) {
+    await db
+      .update(lotteryEntries)
+      .set({ status: "CLAIMED" })
+      .where(eq(lotteryEntries.id, lotteryEntryId));
+  } else if (!reserved) {
+    await db
+      .update(ticketTiers)
+      .set({ allocatedCount: tier.allocatedCount + input.quantity })
+      .where(eq(ticketTiers.id, tier.id));
+  }
+
+  return { order: createdOrder!, tickets: mintedTickets };
 }

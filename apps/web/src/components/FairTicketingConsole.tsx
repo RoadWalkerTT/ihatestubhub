@@ -24,6 +24,7 @@ import { HomeView } from "./HomeView";
 import { CloseIcon } from "./Icons";
 import { MarketplaceView } from "./MarketplaceView";
 import { TicketsView, type TicketsSubMode } from "./TicketsView";
+import { usePayments } from "@/lib/usePayments";
 import { useAssignments } from "@/lib/useAssignments";
 import { useOfflineQueue } from "@/lib/useOfflineQueue";
 import { VenueOpsView } from "./VenueOpsView";
@@ -53,7 +54,8 @@ function announceChange() {
   }
 }
 
-export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
+export function FairTicketingConsole({ config, initialEvent, initialLocale, checkoutReturn }: {
+  checkoutReturn: boolean;
   config: SiteConfig;
   initialEvent: string | null;
   initialLocale: LocaleKey;
@@ -65,6 +67,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   useEffect(() => { strings.current = t; }, [t]);
 
   const [activeView, setActiveView] = useState<AppView>(initialEvent ? "marketplace" : "home");
+  const [returning, setReturning] = useState(checkoutReturn);
   const [ticketsSubMode, setTicketsSubMode] = useState<TicketsSubMode>("pass");
   const [preferredPass, setPreferredPass] = useState<string>();
   const [marketSlug, setMarketSlug] = useState(initialEvent);
@@ -260,6 +263,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
       if (cancelled || initial !== current.current) return;
       if (restored.identity) {
         replaceSession(restored.identity);
+        if (checkoutReturn && restored.identity.role === "FAN") setActiveView("tickets");
+      } else if (checkoutReturn) {
+        setActiveView("account");
+        setBusy(false);
       } else if (defaultFan && marker === null) {
         await changeAccount(async client => ({ identity: await authenticateWithOtp(client, defaultFan.email) }));
       } else {
@@ -273,7 +280,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
       }
     });
     return () => { cancelled = true; };
-  }, [loadBootstrap, authenticateWithOtp, replaceSession, changeAccount]);
+  }, [loadBootstrap, authenticateWithOtp, replaceSession, changeAccount, checkoutReturn]);
 
   useEffect(() => {
     function invalidate() {
@@ -304,6 +311,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
   // Keep refresh and copy-link behavior aligned with the selected event.
   useEffect(() => {
     const url = new URL(window.location.href);
+    url.searchParams.delete("checkout");
     if (activeView === "marketplace" && marketSlug) {
       url.searchParams.set("event", marketSlug);
       url.searchParams.set("locale", locale);
@@ -400,18 +408,26 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
     setOnlineReceipt(null);
   }, [health?.demoSandboxMode, signal]);
 
+  // Return links select a view only. A checkout cannot be settled or
+  // cancelled by following a link, even after restoring a valid session.
+  const hasPaid = events.some(e => e.paidAdmission);
+  const paymentScope = organizer && activeView === "account" && (hasPaid || health?.hostedCheckout)
+    ? "organizer" : sessionIdentity?.role === "FAN" && features.wallet && hasPaid &&
+      (activeView === "tickets" || activeView === "marketplace") ? "fan" : null;
+  const payments = usePayments(api, paymentScope, health?.hostedCheckout === true, t, runAction, refreshWallet);
+
   // Keep past passes available to their owners and gate staff. A shared link
   // can still show the closed state, without advertising an ended event.
   const [catalogTime, setCatalogTime] = useState(Date.now);
   useEffect(() => {
-    const upcoming = events.filter(e => e.freeAdmission && Date.parse(e.startsAt) > catalogTime);
+    const upcoming = events.filter(e => (e.freeAdmission || e.paidAdmission) && Date.parse(e.startsAt) > catalogTime);
     if (!upcoming.length) return;
     const next = Math.min(...upcoming.map(e => Date.parse(e.startsAt)));
     const timer = setTimeout(() => setCatalogTime(Date.now()), Math.max(1, Math.min(next - Date.now(), 2147483647)));
     return () => clearTimeout(timer);
   }, [events, catalogTime]);
   const visibleEvents = useMemo(() => marketEvents(events, features).filter(event =>
-    !event.freeAdmission || Date.parse(event.startsAt) > catalogTime ||
+    !(event.freeAdmission || event.paidAdmission) || Date.parse(event.startsAt) > catalogTime ||
     (activeView === "marketplace" && event.slug === marketSlug)
   ), [events, features, activeView, marketSlug, catalogTime]);
   const myTickets = wallet?.tickets ?? [];
@@ -427,6 +443,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
         sessionIdentity={sessionIdentity}
         activeTicketsCount={activeMyTickets.length}
         onSelectView={(v) => {
+          setReturning(false);
           setPreferredPass(undefined);
           setActiveView(v);
           if (v !== "marketplace") setMarketSlug(null);
@@ -479,9 +496,9 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           sessionIdentity={sessionIdentity}
           busy={busy}
           free={{
-            wallet,
+            wallet, payments,
             onSignIn: () => setActiveView("account"),
-            onRefresh: refreshAfterAction,
+            onRefresh: async () => { await Promise.all([refreshAfterAction(), payments.refresh()]); },
             onTake: event => runAction(async () => {
               const tierId = event.tiers[0]!.id;
               if (event.allocationMode === "DIRECT") {
@@ -512,7 +529,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             })
           }
           onGoToTickets={() => {
-            setPreferredPass(events.find(e => e.slug === marketSlug && e.freeAdmission)?.id);
+            setPreferredPass(events.find(e => e.slug === marketSlug && (e.freeAdmission || e.paidAdmission))?.id);
             setMarketSlug(null);
             setTicketsSubMode("pass");
             setActiveView("tickets");
@@ -536,6 +553,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           allListings={wallet?.listings ?? []}
           incomingTransfers={wallet?.transfers ?? []}
           wallet={wallet}
+          payments={paymentScope === "fan" ? payments : null}
           demo={health?.demoSandboxMode === true}
           onClaim={(kind, id) => void runAction(async () => {
             if (kind === "lottery") await api.claimLotteryWin(id);
@@ -604,6 +622,7 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
           api={api}
           events={events}
           assignments={assignments}
+          payments={paymentScope === "organizer" ? payments : null}
           onEventsChanged={refreshAfterAction}
           refreshAssignments={refreshAssignments}
           assignmentError={assignmentError}
@@ -611,7 +630,10 @@ export function FairTicketingConsole({ config, initialEvent, initialLocale }: {
             if (current.current !== session || signal.aborted || session.expectedId || sessionIdentity) return;
             replaceSession(identity);
             announceChange();
-            if (marketSlug && identity.role === "FAN") setActiveView("marketplace");
+            if (returning && identity.role === "FAN") {
+              setActiveView("tickets");
+              setReturning(false);
+            } else if (marketSlug && identity.role === "FAN") setActiveView("marketplace");
           }}
           t={t}
           health={health}

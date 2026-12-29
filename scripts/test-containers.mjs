@@ -94,6 +94,8 @@ try {
   assert.equal(health.coordinator, "redis");
   assert.equal(health.demoSandboxMode, false);
   assert.equal(health.paymentProvider, "mock-psp");
+  assert.equal(health.hostedCheckout, false);
+  assert.equal((await get("/api-proxy/api/organizer/payments")).status, 401);
   assert.deepEqual((await (await get("/api-proxy/api/events")).json()).events, []);
   assert.equal(health.version, "0.6.0");
   for (const path of ["gate/bundle", "telemetry"]) {

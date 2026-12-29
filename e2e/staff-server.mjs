@@ -22,11 +22,65 @@ async function listen(handler) {
   return `http://${hostname}:${server.address().port}`;
 }
 
+// The hosted checkout fixture accepts a payment only over the test runner's
+// private IPC channel. Navigating to the return page cannot change this state.
+function hostedFixture() {
+  const sessions = new Map();
+  const reference = () => randomUUID().replaceAll("-", "");
+  const session = (input, id) => {
+    const record = sessions.get(input.id);
+    if (!record || (id && id !== record.state.id) ||
+        record.amountCents !== input.amountCents || record.currency !== input.currency) {
+      throw new Error("Unknown test checkout.");
+    }
+    return record.state;
+  };
+
+  process.on("message", message => {
+    if (message.type !== "approve") return;
+    const open = [...sessions.values()].filter(row => row.state.status === "OPEN");
+    if (open.length === 1) {
+      open[0].state = {
+        id: open[0].state.id, status: "PAID", paymentIntentId: "pi_" + reference(),
+        refundedCents: 0, disputed: false
+      };
+    }
+    process.send({ type: "approval", ok: open.length === 1 });
+  });
+
+  return {
+    async create(input) {
+      if (!sessions.has(input.id)) {
+        const id = "cs_test_" + reference();
+        sessions.set(input.id, {
+          amountCents: input.amountCents, currency: input.currency,
+          state: { id, status: "OPEN", url: "https://checkout.stripe.com/c/pay/" + id }
+        });
+      }
+      return session(input);
+    },
+    async retrieve(input, id) { return session(input, id); },
+    async expire(input, id) {
+      if (session(input, id).status === "OPEN") sessions.get(input.id).state = { id, status: "EXPIRED" };
+      return session(input, id);
+    },
+    async refund(input, paymentIntentId, key) {
+      const state = session(input);
+      if (state.status !== "PAID" || paymentIntentId !== state.paymentIntentId || !key) {
+        throw new Error("Unexpected test refund.");
+      }
+      state.refundedCents = input.amountCents;
+      return "SUCCEEDED";
+    }
+  };
+}
+
 process.env.IDENTITY_PEPPER = randomUUID();
 const { db } = await createDatabase();
 const { app, services } = createApp({
   db, identityAdapter: new DefaultIdentityAdapter(randomUUID()),
   paymentAdapter: new MockPaymentAdapter({ disabled: true }), webhookSecret: randomUUID(),
+  hostedProvider: process.argv.includes("--hosted") ? hostedFixture() : undefined,
   mail: {
     async sendCode({ to, code }) {
       process.send({ type: "code", to, code });
